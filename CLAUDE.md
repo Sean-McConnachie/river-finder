@@ -81,7 +81,7 @@ geology, starting from three reference regions (Kaimai Range, Karangahake Gorge,
 - Plan: `docs/PLAN.md` · data: `docs/data-sources.md` · algorithms: `docs/flow-routing-algorithms.md`
 - Region definitions: `regions/*.toml` (bbox in WGS84, processing in EPSG:2193 NZTM)
 - Known runnability labels (status, grade, extent): `labels/known_runs.toml` (`labels.py`)
-- National data root: `config/national.toml` (`nz_dir()`; `data/nz` until the 1 m switch, `$RIVER_FINDER_NZ` overrides)
+- National data root: `config/national.toml` (`nz_dir()`; `data/nz1m` since the 1 m switch on 2026-11-28, `data/nz` is the 8 m scan; `$RIVER_FINDER_NZ` overrides)
 
 ## Build & Test
 

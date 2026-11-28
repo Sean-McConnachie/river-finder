@@ -62,6 +62,10 @@ def test_build_writes_site_and_artifact_and_links_data(tmp_path):
     assert (out / "r1.json").exists() and res["regions"] == 1
     assert "legacy page" not in (out / "index.html").read_text()
     assert '"basemapsKey":"k123"' in site and "k123" not in art  # keys only in the standalone site
+    # a data file the source no longer has (an earlier build's) is removed; the page and icons stay
+    (out / "r1_m_v4.txt").write_text("8 m scores")
+    webapp.build(out, data, basemaps_key="k123")
+    assert not (out / "r1_m_v4.txt").exists() and (out / "r1.json").exists() and (out / "favicon.svg").exists()
 
 
 def test_build_gives_the_site_the_logo_icon(tmp_path):

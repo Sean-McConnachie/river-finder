@@ -176,7 +176,13 @@ def write_static(out_dir: Path) -> int:
 
 
 def _link_data(src: Path, dst: Path) -> int:
-    """Hard-link (or copy) the region data files into ``dst``; returns how many."""
+    """Hard-link (or copy) the region data files into ``dst``; returns how many. Files of ``dst`` that ``src``
+    no longer has (an earlier build's: the 8 m cards' scores after the 1 m switch) are removed, so the Pages
+    deploy (``stage_pages`` copies the whole folder) never ships them."""
+    keep = {p.name for p in src.iterdir() if p.is_file()} | set(PAGE_FILES) | set(ICON_FILES)
+    for q in dst.iterdir():
+        if q.is_file() and q.name not in keep:
+            q.unlink()
     n = 0
     for p in sorted(src.iterdir()):
         if not p.is_file() or p.name in PAGE_FILES:

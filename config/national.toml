@@ -5,4 +5,4 @@
 #   data/nz    the 8 m scan (the live site until the switch)
 #   data/nz1m  the 1 m LiDAR rebuild (docs/nz1m-finish.md); `river-finder nz1m switch` sets it, `--back` resets it
 [data]
-root = "data/nz"
+root = "data/nz1m"

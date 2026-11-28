@@ -202,9 +202,46 @@ for the 8 m scan and for older merges. The cells of a dropped gid count for the 
 2. `uv run river-finder web build` (it now reads `data/nz1m/viewer_nz`), check it, `web pages --push`.
 3. Refresh the `rain-inputs` branch from `data/nz1m/rain-inputs/` ([`live-rain.md`](live-rain.md)): the hourly
    job checks the reach counts, so live rain fails ("mismatch") between the site switch and this refresh.
-4. `nz1m switch --back` returns to the 8 m scan (and the 8 m site files are still in `data/viewer_nz`, `data/web`).
+4. `nz1m switch --back` returns to the 8 m scan. The 8 m viewer data are still in `data/viewer_nz`; `web build`
+   writes `data/web` again from the root's viewer data and removes the files the root no longer has.
 
-## Retired later (after the comparison, not yet)
+## The national finish and the switch (rf-lxa.11, 2026-11-28)
+
+All 18 steps on the merged network (1,238,220 reaches) in 93 min, peak 5.8 GB, after two fixes:
+
+- `joins` crashed on the empty row groups of the two tiles with no reach in their core (q21y40, q24y38): skipped.
+- **The split on another network.** `map_sections` makes one river of sections that share a reach. On the 1 m
+  network two guides-v1 test rivers joined training rivers (the Manganui-a-te-ao the Makatote, whose take-out
+  is its put-in; the Stony the "Hangatuha (Stony River)", the same river), so the first v5 trained on them and
+  was evaluated on 47 of the 49 test rivers. `models.apply_split` gives every section the key the split gave
+  it, training leaves out every test reach (also one a training section covers) and `roles` marks a shared
+  reach as a test reach. v5 was trained again (`--steps v5 evaluate scores web`).
+
+v5 against v4 on the 49 guides-v1 test rivers (`models/evaluations-1m.json`, `models/evaluations.json`):
+
+| | v4 (8 m) | v5 (1 m) |
+|---|---|---|
+| AUC | 0.953 | 0.971 |
+| AUC, flood size matched | 0.830 | 0.879 |
+| AUC, style matched | 0.950 | 0.958 |
+| AUC, style x size matched | 0.854 | 0.880 |
+| median percentile | 98.9 | 99.4 |
+| test reaches in the top 10 % / 5 % | 84.6 % / 73.8 % | 91.7 % / 80.4 % |
+
+The reference areas (`analysis/reference_compare.json`): areas agree (median 1 m / 5 m ratio 1.00, Spearman
+0.997), 86-91 % of the 5 m reaches of 1 km2 or more matched, 9-11 % fewer km of channel of 1 km2 or more on
+the 1 m network, no truncated reach, named runs within 2 % of REC2. The section audit
+(`analysis/sections_audit.json`): of 346 sections 247 same, 82 changed, 16 moved, 1 new; the moved ones are
+mostly sub-km sections shifted 150-550 m; Taramakau (Jacksons to Kumara) now covers its 40 km (2.4 km on 8 m).
+Rakaia Gorge, Waihou near Putaruru and the Cascade still fall back to the name rule on both networks (their
+points do not join up): a label fix, not a network one.
+
+Switched 2026-11-28 (`config/national.toml` root `data/nz1m`), with the user's go-ahead. `data/kaimai/`,
+`data/karangahake/`, `data/tutamoe/` were deleted after the comparison (user decision). `web build` used to
+keep an earlier build's data files in `data/web` (the 8 m cards' scores, the reference areas), and the Pages
+deploy copies the whole folder: it now removes them.
+
+## Retired later (the 5 m outputs are gone; the code paths are still there)
 
 - The per-region 5 m pipeline: `river-finder run | score | xsec <region>`, `validate.py`, `export.py`,
   `data/kaimai/`, `data/karangahake/`, `data/tutamoe/`, `models.reference_frame` and the reference branches of
