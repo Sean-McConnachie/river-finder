@@ -12,6 +12,30 @@ height-to-area, and find runs that are not in the guides.
 - Reach types for style-matched evaluation: [`docs/MB1997_reach_classification_spec.pdf`](docs/MB1997_reach_classification_spec.pdf)
 - Reference regions: [`regions/`](regions/)
 
+## Safety and disclaimer
+
+**Leads only, not safety advice.** River Finder suggests rivers to look into. It does not say that any river is safe,
+runnable or open to the public. Judging whether a river can be paddled safely needs expert whitewater knowledge and
+judgement: scout, check flows and the forecast on the day, expect hazards the data cannot show (strainers, sieves,
+undercuts, waterfalls, rockfall, flood changes), get permission for access and paddle with experienced people. The
+data and models contain errors.
+
+River Finder is provided free, as is, with no warranty of any kind. You use it entirely at your own risk. River
+Finder, its authors and its data providers take no responsibility and accept no liability for any injury, death,
+loss or damage arising from the use of the site, the code or the data.
+
+## Data and licences
+
+River Finder is built from open data; each source keeps its own licence, and the site's Info page gives the credit
+each one asks for ([`docs/data-sources.md`](docs/data-sources.md#licences), checked 2026-11-28). In short: LINZ
+elevation, Basemaps, imagery and river names (CC BY 4.0; the 8 m DEM by Geographx), NIWA REC2 and flood
+statistics (CC BY-NC 4.0, **non-commercial**), NIWA large catchments and Stats NZ regional councils (CC BY 4.0), GNS
+Science geology (CC BY 4.0), ECMWF open data via Open-Meteo (CC BY 4.0), EOX Sentinel-2 cloudless (CC BY-NC-SA 4.0),
+OpenStreetMap via Overture Maps (ODbL), the Electricity Authority hydro reports (CC BY 4.0) and the NZ RiverGuide
+(CC BY-SA 3.0 NZ: `labels/guide_research.json` is shared under the same licence). The NIWA CliFlo rain-station list
+has no stated reuse licence (© NIWA). Because of the non-commercial licences, River Finder and its derived data are
+for non-commercial use only.
+
 ## Quick start
 
 ```bash

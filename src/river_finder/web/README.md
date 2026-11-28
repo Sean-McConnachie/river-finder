@@ -24,7 +24,7 @@ issue under epic `rf-aq6`) for any change to `core/`, `shell.html` or `webapp.py
 | `pages/top/` | Top-rivers agent | rf-aq6.5, brief `docs/ui/top-rivers.md` |
 
 Build order: `core/tokens.css`, `core/base.css`, `vendor/*.css`, `pages/<id>/*.css`; then
-`core/rf.js`, `core/data.js`, `core/rain.js`, `core/runs.js`, `core/detail.js`, `core/chart.js`, `pages/<id>/*.js` (name order),
+`core/rf.js`, `core/credits.js` (data credits and the safety disclaimer), `core/data.js`, `core/rain.js`, `core/runs.js`, `core/detail.js`, `core/chart.js`, `pages/<id>/*.js` (name order),
 `core/start.js`. A page may have several files; they load in name order.
 
 ## Build and preview

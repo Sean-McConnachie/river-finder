@@ -1,8 +1,38 @@
 # Data sources
 
 All checked in November 2026. NIWA and GNS Science merged into **Earth Sciences New Zealand**
-on 1 July 2025, so some NIWA/GNS URLs may move. Licences are mostly CC-BY-4.0; check each one
-before redistributing derived products.
+on 1 July 2025, so some NIWA/GNS URLs may move. The licences differ (see below): several are
+non-commercial, so the site and its derived data are for non-commercial use only.
+
+## Licences
+
+Checked on 2026-11-28 against each provider's own record: the ArcGIS item `licenseInfo` of each
+NIWA / Stats NZ / GNS service (`<service>/FeatureServer/info/iteminfo?f=json`), the STAC
+`collection.json` of the nz-elevation collections, the NZ RiverGuide API records (`attribution`),
+the EOX, ECMWF, Open-Meteo, Overture and Electricity Authority licence pages. The site shows the
+credits from `src/river_finder/web/core/credits.js` (Info page, map attribution, ML page); change
+them there.
+
+| Data | Licence | Credit the site gives |
+|---|---|---|
+| LINZ LiDAR 1 m DEM (national mosaic) | CC BY 4.0 | Elevation © Toitū Te Whenua LINZ, CC BY 4.0 |
+| LINZ contour-interpolated 8 m DEM | CC BY 4.0 | 8 m DEM by Geographx from LINZ Topo50 contours; © Toitū Te Whenua LINZ |
+| LINZ Basemaps (Topo50, aerial) | CC BY 4.0 | "LINZ CC BY 4.0" (what LINZ asked for with the Basemaps key) |
+| LINZ nz-imagery catalogue | CC BY 4.0 | © Toitū Te Whenua LINZ |
+| LINZ NZ River Name Lines (Pilot), layer 103632 | CC BY 4.0 | Sourced from the LINZ Data Service and licensed for reuse under CC BY 4.0 |
+| EOxCloudless 2025 | CC BY-NC-SA 4.0 | EOxCloudless https://cloudless.eox.at by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2025) |
+| NIWA REC2 (2019), NZ River Names REC2 (2021) | **CC BY-NC 4.0** | © NIWA (now Earth Sciences New Zealand) |
+| NIWA flood statistics, REC1 + HIRDS v3 layers, flow-recorder sites (2016) | **CC BY-NC 4.0** | © NIWA; NIWA accepts no liability arising from their use |
+| NIWA CliFlo rain stations (`Cliflo_Rain_Stations_WFL1`) | **none stated** ("Copyright NIWA ... check with the data owner") | © NIWA, with a note that no reuse licence is stated (user decision 2026-11-28: keep the layer with the notice) |
+| NIWA NZ Large Catchments | CC BY 4.0 | © NIWA |
+| Stats NZ Regional Council Boundaries (generalised) | CC BY 4.0 | © Stats NZ |
+| GNS Geological Map of NZ 1:250 000, 4th ed. (2023) | CC BY 4.0 | © GNS Science 2023, citing Heron (custodian) 2023, doi:10.21420/5XTJ-5718 |
+| ECMWF IFS open data via Open-Meteo | CC BY 4.0 (both) | © ECMWF, CC BY 4.0; weather data by Open-Meteo.com; modified (regridded, summed) |
+| OpenStreetMap via Overture Maps | ODbL 1.0 | © OpenStreetMap contributors, Overture Maps Foundation; available under the ODbL |
+| NZ RiverGuide (Whitewater NZ) | CC BY-SA 3.0 NZ | Credits: WWNZ and Graham Charles (NZ Whitewater 4th Edition 2006). CC BY-SA 3.0 NZ |
+| packraftingtrips.nz, FurtherFaster, Ruahine Whitewater Club, DOC, others | owners' copyright | summaries in our own words, linked only |
+| Electricity Authority Hydrological Modelling Dataset (Report 4) | CC BY 4.0 | © Electricity Authority |
+| MapLibre GL JS / Noto Sans glyphs | BSD-3-Clause / SIL OFL 1.1 | named on the Info page; licence files in `web/vendor/` |
 
 ## 0. National layers in use (Nov 2026)
 

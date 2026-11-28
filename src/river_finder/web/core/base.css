@@ -164,3 +164,14 @@ a:hover { text-decoration-thickness: 2px; }
 .rf-chart--empty { display: grid; gap: var(--sp-2); place-content: center; min-height: 140px; padding: var(--sp-4); text-align: center; border: 1px dashed var(--line-strong); border-radius: var(--radius-lg); background: repeating-linear-gradient(135deg, transparent 0 10px, var(--surface-2) 10px 11px); }
 .rf-chart-empty-title { font-weight: 600; }
 .rf-chart--empty .rf-note { margin: 0 auto; }
+
+/* Safety disclaimer (core/credits.js RF.safety.block): short in cards, details and Top rivers, full on Info and in the
+   welcome dialog. */
+.rf-safety { border-left: 3px solid var(--warn); background: var(--warn-soft); color: var(--fg); border-radius: 0 var(--radius) var(--radius) 0;
+  padding: var(--sp-2) var(--sp-3); font-size: var(--fs-sm); line-height: 1.45; margin: 0; }
+.rf-safety a { color: inherit; text-decoration: underline; }
+.rf-safety--full { padding: var(--sp-3) var(--sp-4); display: grid; gap: var(--sp-2); max-width: 80ch; }
+.rf-safety--full p { margin: 0; }
+.rf-safety--full ul { margin: 0; padding-left: 1.2em; display: grid; gap: 4px; }
+.rf-safety-title { font-size: var(--fs-md, 1rem); }
+.rf-safety-liability { padding-top: var(--sp-1); border-top: 1px solid color-mix(in srgb, var(--warn) 35%, transparent); }

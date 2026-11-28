@@ -231,6 +231,7 @@
     const midC = S.c[st.stem[st.stem.length >> 1]][0];
 
     const body = [
+      RF.safety.block("short"),
       el("div", { class: "det-summary" }, pills, ...desc, gen, apart, approxNote, hy ? hydroNote(hy) : null),
       section("Key numbers", statsTable(st, score, air, rankRow(R, ms, sc?.pct?.length ? sc : null, f))),
       section("Long profile", ...profile(S, st.stem, highlight), stemNote),
@@ -248,8 +249,7 @@
     body.push(section("Links", linkGroups(name, midC, sec, near, f.linz)));
     body.push(el("p", { class: "rf-note det-foot", text: [
       sec ? `Placed on the river network by: ${sec.how}.` : "",
-      f.kind === "run" ? "A run is a stretch of consecutive reaches that pass the run-finder settings (see Models)." : "",
-      "Leads from terrain data only: check access, land ownership, hazards and local knowledge before going anywhere."].filter(Boolean).join(" ") }));
+      f.kind === "run" ? "A run is a stretch of consecutive reaches that pass the run-finder settings (see Models)." : ""].filter(Boolean).join(" ") }));
     return { eyebrow, title, subtitle: R.title, body };
   }
 

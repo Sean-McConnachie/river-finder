@@ -59,16 +59,12 @@
     map.keyboard.disableRotation();
     map.addControl(new window.maplibregl.NavigationControl({ showCompass: false }), "top-right");
     map.addControl(new window.maplibregl.ScaleControl({ unit: "metric", maxWidth: 110 }), "bottom-right");
-    map.addControl(new window.maplibregl.AttributionControl({ compact: true, customAttribution: [
-      'Terrain <a href="https://registry.opendata.aws/nz-elevation/" target="_blank" rel="noopener">LINZ</a> CC BY 4.0',
-      'Rivers <a href="https://data.linz.govt.nz/layer/103632-nz-river-name-lines-pilot/" target="_blank" rel="noopener">LINZ</a>, <a href="https://niwa.co.nz/" target="_blank" rel="noopener">NIWA</a>',
-      '<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap</a>',
-      'Guides <a href="https://www.riverguide.co.nz/" target="_blank" rel="noopener">NZ RiverGuide</a> CC BY-SA 3.0 NZ',
-      M.S2_ATTR,
-      RF.rain?.enabled ? 'Rain <a href="https://www.ecmwf.int/en/forecasts/datasets/open-data" target="_blank" rel="noopener">ECMWF</a> via <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a> CC BY 4.0' : null,
+    // credits (core/credits.js): the base list always; the layers' own sources add theirs while they are in view.
+    // Collapsed to an (i) button only on narrow maps (MapLibre's default), open on wider ones.
+    map.addControl(new window.maplibregl.AttributionControl({ customAttribution: [
+      ...RF.credits.map.base, RF.rain?.enabled ? RF.credits.map.rain : null,
     ].filter(Boolean) }), "bottom-right");
     map.on("load", () => {
-      container.querySelector(".maplibregl-ctrl-attrib")?.classList.remove("maplibregl-compact-show");
       M.initSlots();
       M.initBasemaps();
       M.initSelection();

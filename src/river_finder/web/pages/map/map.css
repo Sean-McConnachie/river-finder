@@ -192,6 +192,10 @@
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .map-root .maplibregl-ctrl button .maplibregl-ctrl-icon { filter: invert(1); } }
 .map-root .maplibregl-ctrl-attrib { background: color-mix(in srgb, var(--surface) 85%, transparent); color: var(--muted); font-size: 10px; }
 .map-root .maplibregl-ctrl-attrib a { color: var(--muted); }
+/* the credits wrap to the right of the open layer panel (desktop), so none hides behind it */
+@media (min-width: 721px) {
+  .map-root:has(.map-panel:not([data-collapsed])) .maplibregl-ctrl-bottom-right .maplibregl-ctrl-attrib { max-width: calc(100vw - 380px); }
+}
 .map-root .maplibregl-ctrl-scale { background: color-mix(in srgb, var(--surface) 80%, transparent); color: var(--fg); border-color: var(--fg); font: 10px var(--font-data); }
 .map-root .maplibregl-ctrl-top-right { top: env(safe-area-inset-top, 0px); right: env(safe-area-inset-right, 0px); }
 
@@ -226,3 +230,5 @@
   .map-basemap { padding: 4px 3px; }
   .map-basemap-thumb { height: 24px; }
 }
+.map-card-safety { font-size: var(--fs-xs, 12px); }
+.map-card-safety a { color: inherit; text-decoration: underline; }

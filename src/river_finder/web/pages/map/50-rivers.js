@@ -87,7 +87,8 @@
   M.layerInits = M.layerInits || [];
   M.layerInits.push(() => {
     const map = M.map;
-    ["net", "linz", "known", "pred", "names"].forEach((id) => map.addSource(`src-${id}`, { type: "geojson", data: EMPTY, tolerance: 0.4 }));
+    ["net", "linz", "known", "pred", "names"].forEach((id) => map.addSource(`src-${id}`, { type: "geojson", data: EMPTY, tolerance: 0.4,
+      ...(id === "linz" ? { attribution: RF.credits.map.linzRivers } : {}) }));
     M.addLayer({ id: "linz-line", type: "line", source: "src-linz", layout: { "line-cap": "round", "line-join": "round" },
       paint: { "line-color": "#888", "line-opacity": 0.95,
         "line-width": ["interpolate", ["linear"], ["zoom"], 8, ["case", ["get", "named"], 1.1, 0.5], 12, ["case", ["get", "named"], 2, 1], 16, ["case", ["get", "named"], 4, 2]] } }, "network");

@@ -144,6 +144,7 @@
     lines: [M.runLine(f), M.layerLine(f)],
   });
 
+  const RIVER_KINDS = new Set(["section", "run", "reach"]);
   function renderCard(f) {
     shown = f;
     const def = (M.card[f.kind] || ((x) => ({ eyebrow: x.kind, title: x.name || x.kind, lines: [] })))(f);
@@ -155,7 +156,10 @@
     cardEl.replaceChildren(el("div", { class: "map-card-head" },
       el("div", { class: "map-card-titles" }, el("span", { class: "rf-eyebrow", text: def.eyebrow || "" }), el("strong", { class: "map-card-title", text: def.title || "" })), close),
     ...[...(def.lines || []), ...(M.aerial?.lines(f) || []), ...(M.rain?.lines(f) || []), ...(M.catchment?.lines(f) || [])].filter(Boolean)
-      .map((l) => el("div", { class: "map-card-line" }, l)), actions);
+      .map((l) => el("div", { class: "map-card-line" }, l)),
+    RIVER_KINDS.has(f.kind) ? el("div", { class: "map-card-line map-card-safety" }, el("strong", { text: "Leads only: " }),
+      "not safety advice. ", el("a", { href: "#info", onclick: (e) => { e.preventDefault(); RF.go("info"); } }, "Disclaimer")) : null,
+    actions);
     cardEl.hidden = false;
   }
   /** Draw the open card again (e.g. once the model scores it shows have loaded). kind: only a card of that kind. */

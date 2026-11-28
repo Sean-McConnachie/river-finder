@@ -49,6 +49,9 @@ header.top { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 20; 
 .toprow { display: flex; align-items: baseline; gap: 16px; flex-wrap: wrap; padding-block: 12px 0; }
 .toprow h1 { font-size: 18px; margin: 0; letter-spacing: -0.01em; }
 .toprow .meta { color: var(--muted); font-size: 12px; }
+footer.credits { margin: 32px 0 24px; padding-top: 12px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; line-height: 1.5; max-width: 90ch; }
+footer.credits p { margin: 0 0 8px; }
+footer.credits strong { color: var(--fg); }
 .toprow .back { margin-left: auto; font-size: 13px; }
 nav.tabs { display: flex; gap: 2px; overflow-x: auto; scrollbar-width: none; padding-block: 8px 0; }
 nav.tabs a { text-decoration: none; color: var(--muted); font-weight: 600; font-size: 13px; padding: 7px 12px 9px; border-bottom: 2px solid transparent; white-space: nowrap; }
@@ -153,6 +156,17 @@ svg .hit { fill: transparent; cursor: crosshair; }
   <section class="view" id="v-models" hidden></section>
   <section class="view" id="v-registry" hidden></section>
   <section class="view docs" id="v-docs" hidden></section>
+  <footer class="credits">
+    <p><strong>Leads only, not safety advice.</strong> Expert knowledge is needed to judge whether a river is safe to
+    paddle. River Finder is provided as is, with no warranty; you use it at your own risk, and River Finder, its authors
+    and its data providers accept no liability for any injury, death, loss or damage arising from its use.</p>
+    <p>Data: elevation © Toitū Te Whenua LINZ (CC BY 4.0; 8 m DEM by Geographx); flood statistics © NIWA 2016 and
+    REC2 © NIWA 2019 (now Earth Sciences New Zealand), CC BY-NC 4.0; geology © GNS Science 2023 (CC BY 4.0);
+    known sections: NZ RiverGuide, credits WWNZ and Graham Charles (NZ Whitewater 4th Edition 2006), CC BY-SA 3.0 NZ;
+    waterfalls, roads and tracks © OpenStreetMap contributors, Overture Maps Foundation (ODbL); regions © Stats NZ
+    (CC BY 4.0). Every source, its credit and licence: the <a href="index.html#info">Info page</a>. Non-commercial
+    use only (the NIWA licences).</p>
+  </footer>
 </main>
 <div id="tip" hidden></div>
 <script>

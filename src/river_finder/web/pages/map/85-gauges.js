@@ -24,12 +24,12 @@
   M.defineGroup({ id: "gauges", label: "Gauges", link: "https://niwa.co.nz/" });
   M.defineLayer({ id: "g-flow", parent: "gauges", label: "River gauges", note: "Flow sites (NIWA flood statistics)", defaultOn: true, swatch: "dot",
     colors: [{ key: "c", token: "--gauge-flow" }], legend: "River-flow gauge", count: () => G?.flow.length ?? null, apply: applyGauges });
-  M.defineLayer({ id: "g-rain", parent: "gauges", label: "Rain gauges", note: "NIWA CliFlo stations", defaultOn: false, swatch: "dot",
+  M.defineLayer({ id: "g-rain", parent: "gauges", label: "Rain gauges", note: "NIWA CliFlo stations (© NIWA)", defaultOn: false, swatch: "dot",
     colors: [{ key: "c", token: "--gauge-rain" }], legend: "Rain gauge (square)", count: () => G?.rain.length ?? null, apply: applyGauges });
 
   M.layerInits.push(() => {
     const map = M.map;
-    map.addSource("src-gauges", { type: "geojson", data: EMPTY });
+    map.addSource("src-gauges", { type: "geojson", data: EMPTY, attribution: RF.credits.map.gauges });
     const r = ["interpolate", ["linear"], ["zoom"], 6, 2.5, 10, 4.5, 14, 6.5];
     M.addLayer({ id: "g-flow-ring", type: "circle", source: "src-gauges", filter: ["==", ["get", "k"], "f"],
       paint: { "circle-radius": r, "circle-color": "#ffffff", "circle-stroke-color": "#0f8a8a", "circle-stroke-width": 3 } }, "points");
@@ -125,7 +125,7 @@
         el("section", { class: "det-sec" }, el("h3", { text: "Flow" }), live()),
         coordSec(f),
         el("section", { class: "det-sec" }, el("h3", { text: "Sources" }), el("div", { class: "det-linklist" }, ...links)),
-        el("p", { class: "rf-note det-foot", text: "Site list and flood statistics: NIWA (now Earth Sciences New Zealand), Henderson and Collins (2018), CC BY 4.0." }),
+        el("p", { class: "rf-note det-foot", text: "Site list and flood statistics © NIWA 2016 (now Earth Sciences New Zealand), Henderson and Collins (2018), CC BY-NC 4.0. NIWA accepts no liability arising from their use." }),
       ],
     };
   });
@@ -142,7 +142,7 @@
         el("section", { class: "det-sec" }, el("h3", { text: "Rainfall" }), live()),
         coordSec(f),
         el("section", { class: "det-sec" }, el("h3", { text: "Sources" }), el("div", { class: "det-linklist" }, ...links)),
-        el("p", { class: "rf-note det-foot", text: "CliFlo rain stations: NIWA (now Earth Sciences New Zealand). Regional council rain gauges are not included yet." }),
+        el("p", { class: "rf-note det-foot", text: "Rain station list © NIWA (now Earth Sciences New Zealand): no reuse licence is stated for it, so check with Earth Sciences New Zealand before reusing it. Regional council rain gauges are not included yet." }),
       ],
     };
   });

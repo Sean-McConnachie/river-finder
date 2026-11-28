@@ -4,12 +4,7 @@
 .top-model { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-4); }
 .top-model p { flex: 1 1 300px; min-width: 0; font-size: var(--fs-sm); }
 .top-model strong { overflow-wrap: anywhere; }
-.top-safety {
-  display: flex; align-items: flex-start; gap: var(--sp-2); max-width: 80ch;
-  padding: var(--sp-2) var(--sp-3); border-left: 3px solid var(--warn); border-radius: var(--radius);
-  background: var(--warn-soft); color: var(--fg); font-size: var(--fs-sm);
-}
-.top-safety svg { width: 16px; height: 16px; flex: none; margin-top: 2px; color: var(--warn); }
+.top-safety { max-width: 80ch; }
 
 /* ---------- controls: region and "New leads only", then the filter panel ---------- */
 .top-controls { display: grid; gap: var(--sp-3); min-width: 0; }

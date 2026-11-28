@@ -198,7 +198,8 @@ def test_aerial_basemap_only_with_a_basemaps_key(tmp_path, target, key):
     (tmp_path / "run.mjs").write_text(
         "const out = { sources: {}, layers: {}, vis: {} };\n"
         f"const RF = {{ config: {{ target: {json.dumps(target)}, basemapsKey: {json.dumps(key)} }},\n"
-        "  util: { debounce: (f) => f, toast() {} }, data: { regions: () => [] } };\n"
+        "  util: { debounce: (f) => f, toast() {} }, data: { regions: () => [] },\n"
+        "  credits: { map: { satellite: 'SAT' } } };\n"
         "globalThis.window = { RF };\n"
         "globalThis.document = { querySelector: () => null };\n"
         "const M = RF.mapkit = { prefs: { basemap: 'linz-aerial', catch: {} }, onRegion() {}, onTheme() {},\n"
@@ -223,6 +224,7 @@ def test_aerial_basemap_only_with_a_basemaps_key(tmp_path, target, key):
         assert src["tiles"] == ["https://basemaps.linz.govt.nz/v1/tiles/aerial/WebMercatorQuad/{z}/{x}/{y}.webp?api=DUMMY"]
         assert "minzoom" not in src and "minzoom" not in got["layers"]["bm-aerial"] and "LINZ" in src["attribution"]
         assert got["vis"]["bm-aerial"] and not got["vis"]["bm-sat"]  # the LINZ layer at every zoom, on its own
+        assert got["sources"]["bm-sat"]["attribution"] == "SAT"   # the EOX credit while the satellite map is in view
     else:
         assert picker["linz-aerial"] is False and "bm-aerial" not in got["sources"] and not got["vis"]["bm-aerial"]
 
@@ -240,7 +242,8 @@ def test_default_basemap_is_linz_aerial_where_the_site_has_it(tmp_path, target, 
     (tmp_path / "run.mjs").write_text(
         "const out = { vis: {} };\n"
         f"const RF = {{ config: {{ target: {json.dumps(target)}, basemapsKey: {json.dumps(key)} }},\n"
-        "  util: { debounce: (f) => f, toast() {} }, data: { regions: () => [] } };\n"
+        "  util: { debounce: (f) => f, toast() {} }, data: { regions: () => [] },\n"
+        "  credits: { map: { satellite: 'SAT' } } };\n"
         "globalThis.window = { RF };\n"
         "globalThis.document = { querySelector: () => null };\n"
         f"const M = RF.mapkit = {{ prefs: Object.assign({{ basemap: 'terrain', catch: {{}} }}, {json.dumps(prefs)}),\n"
@@ -398,3 +401,22 @@ def test_runs_follow_the_ranking_in_the_run_params(tmp_path):
     assert got["scoresModel"] is True and got["scoresWsum"] == [100, 100, 65]
     assert got["features"] == [{"id": "gradient", "label": "Gradient", "weight": 1},
                                {"id": "maf", "label": "Flood", "weight": 0.5}]
+
+
+def test_site_carries_every_credit_and_the_disclaimer(tmp_path):
+    """core/credits.js: the built site holds each data source's credit as its licence asks for it, the licences as
+    the providers state them (NIWA flood statistics and REC2 are non-commercial), and the safety disclaimer."""
+    res = webapp.build(tmp_path / "web", None, basemaps_key="")
+    site = res["site"].read_text()
+    for credit in ("© Toitū Te Whenua Land Information New Zealand (LINZ), CC BY 4.0", "Geographx",
+                   "LINZ CC BY 4.0", "Sourced from the LINZ Data Service and licensed for reuse under CC BY 4.0",
+                   "EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2025)",
+                   "REC2 © NIWA 2019", "Flood statistics © NIWA 2016", "CC BY-NC 4.0", "© Stats NZ, CC BY 4.0",
+                   "© GNS Science 2023", "Open-Meteo.com", "European Centre for Medium-Range Weather Forecasts",
+                   "© OpenStreetMap contributors, Overture Maps Foundation", "Open Database License",
+                   "Credits: WWNZ and Graham Charles (NZ Whitewater 4th Edition 2006). CC BY-SA 3.0 NZ",
+                   "© Electricity Authority, CC BY 4.0", "no reuse licence is stated", "BSD-3-Clause"):
+        assert credit in site, credit
+    for text in ("Leads only", "expert whitewater knowledge", "entirely at your own risk",
+                 "accept no liability for any injury, death, loss or damage"):
+        assert text in site, text

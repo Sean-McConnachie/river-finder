@@ -16,7 +16,7 @@
 
   M.layerInits.push(() => {
     const map = M.map;
-    map.addSource("src-falls", { type: "geojson", data: EMPTY });
+    map.addSource("src-falls", { type: "geojson", data: EMPTY, attribution: RF.credits.map.osm });
     M.addLayer({ id: "falls-dot", type: "circle", source: "src-falls", filter: ["==", ["get", "k"], "w"],
       paint: { "circle-radius": ["interpolate", ["linear"], ["zoom"], 8, 3, 13, ["+", 5, ["min", 5, ["/", ["sqrt", ["get", "h"]], 2]]]],
         "circle-color": "#0e7c86", "circle-stroke-color": "#ffffff", "circle-stroke-width": 1.5 } }, "points");
@@ -103,7 +103,7 @@
         ...(osmUrl(f.osm) ? [ext(osmUrl(f.osm), "OpenStreetMap feature")] : []), ...photoLinks(f),
         ext(`https://basemaps.linz.govt.nz/@${f.lat.toFixed(5)},${f.lon.toFixed(5)},z16`, "LINZ Basemaps")))];
     if (reach) body.push(el("div", { class: "rf-row" }, el("button", { type: "button", class: "rf-btn", onclick: () => RF.detail.open(reach) }, `Open the river (${reach.name})`)));
-    body.push(el("p", { class: "rf-note det-foot", text: "OpenStreetMap's waterfall coverage is patchy: no mapped waterfall does not mean no waterfall. © OpenStreetMap contributors (ODbL), via Overture Maps." }));
+    body.push(el("p", { class: "rf-note det-foot", text: "OpenStreetMap's waterfall coverage is patchy: no mapped waterfall does not mean no waterfall. © OpenStreetMap contributors, Overture Maps Foundation; available under the ODbL." }));
     return { eyebrow: f.kind === "rapids" ? "Rapid" : "Waterfall", title: f.name, subtitle: R.title, body };
   }
   RF.detail.register("waterfall", fallDetail);

@@ -456,8 +456,7 @@
       el("h1", { text: "Top rivers" }),
       el("p", { class: "rf-note", text: "The best-scoring runs for the current model and ranking, in one region or across all of them. Each one opens on the map or in full detail." }),
       (modelLine = el("div", { class: "top-model" })),
-      el("p", { class: "top-safety", role: "note" }, el("span", { html: icon("info"), "aria-hidden": "true" }),
-        el("span", {}, el("strong", { text: "Before you go: " }), "new leads come from terrain data only. Check access, land ownership, hazards, flows and local knowledge.")));
+      RF.safety.block("short", { class: "top-safety" }));
     if (!regions.length) {
       setModelLine();
       root.replaceChildren(el("div", { class: "rf-doc" }, header,

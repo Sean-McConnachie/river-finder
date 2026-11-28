@@ -21,7 +21,7 @@
 
   M.layerInits.push(() => {
     const map = M.map;
-    map.addSource("src-access", { type: "geojson", data: EMPTY, tolerance: 0.5 });
+    map.addSource("src-access", { type: "geojson", data: EMPTY, tolerance: 0.5, attribution: RF.credits.map.osm });
     const w = (base) => ["interpolate", ["linear"], ["zoom"], 9, ["*", base, 0.4], 13, base, 16, ["*", base, 2.2]];
     M.addLayer({ id: "acc-road-line", type: "line", source: "src-access", minzoom: 8, filter: ["==", ["get", "k"], 0],
       layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": "#6b5a4a", "line-width": w(["case", ["==", ["get", "m"], 1], 2.4, 1.3]),
@@ -110,7 +110,7 @@
           el("div", { class: "rf-row" }, el("span", { class: "rf-muted det-k", text: "Lat, lon" }), RF.util.copyable(fmt.coord(f.lat, f.lon))),
           el("div", { class: "rf-row" }, el("span", { class: "rf-muted det-k", text: "NZTM" }), RF.util.copyable(`${Math.round(E)} E, ${Math.round(N)} N`)))),
         el("section", { class: "det-sec" }, el("h3", { text: "Sources" }), el("div", { class: "det-linklist" }, ...links)),
-        el("p", { class: "rf-note det-foot", text: "© OpenStreetMap contributors (ODbL), via Overture Maps." }),
+        el("p", { class: "rf-note det-foot", text: "© OpenStreetMap contributors, Overture Maps Foundation; available under the ODbL." }),
       ],
     };
   }
