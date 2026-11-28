@@ -289,6 +289,37 @@ def test_train_leaves_test_rivers_out(monkeypatch):
     assert len(card["pool_quantiles"]) == 1001
 
 
+def test_a_test_river_that_joins_a_training_river_stays_in_test(monkeypatch):
+    """On another network than the split's (the 1 m rebuild) a test river can share a reach with a training river,
+    and ``map_sections`` makes them one river under the training key (Manganui-a-te-ao and Makatote): the test
+    section keeps its test key and every reach it covers stays out of training (``apply_split``)."""
+    f, xs, ys = _frame()
+    for c in M._RAW:
+        if c not in f:
+            f[c] = np.linspace(1, 2, len(f))
+    f["maf_m3s"] = np.linspace(1, 20, len(f))
+    anywhere = {"put_in_river": "", "take_out_river": ""}
+    secs = [Section("Waikato", "Alpha River", "runnable", put_in=_LL.transform(xs[0], ys[0]),
+                    take_out=_LL.transform(xs[3], ys[3])),
+            Section("Waikato", "Delta Creek", "runnable", put_in=_LL.transform(xs[3], ys[3]),
+                    take_out=_LL.transform(xs[5], ys[5]), extra=anywhere)]
+    mapped = M.map_sections(f, secs)
+    assert mapped[0].key == mapped[1].key == "Alpha River | Waikato"     # row 3 is on both: one river here
+    split = {"name": "t", "train": ["Alpha River | Waikato"], "test": ["Delta Creek | Waikato"]}
+    kept, test_rows = M.apply_split(mapped, split)
+    assert [m.key for m in kept] == ["Alpha River | Waikato", "Delta Creek | Waikato"]
+    assert list(test_rows) == [3, 4, 5] and mapped[1].key == "Alpha River | Waikato"   # copies
+    assert M.apply_split(kept, split)[0][1].key == "Delta Creek | Waikato"             # no-op on the split's own keys
+    monkeypatch.setattr(M, "list_cards", lambda: [])
+    card = M.train(f, mapped, split, "vt", "t", "")
+    lab = card["labels"]
+    assert lab["positives"] == 3 and lab["training_reaches"] == 7       # rows 0-2 and Beta's 4; never rows 3-5
+    assert [d["river"] for d in lab["test_sections"]] == ["Delta Creek"]
+    assert list(np.flatnonzero(M.roles(card, f) == 2)) == [3, 4, 5]      # the shared reach is a test reach
+    e = M.evaluate(card, f, mapped, split)
+    assert e["test_rivers"] == 1 and e["excluded_trained"] == [] and e["test_reaches"] == 3
+
+
 def test_cards_are_frozen(tmp_path, monkeypatch):
     monkeypatch.setattr(M, "MODELS_DIR", tmp_path)
     card = {"id": "vx", "coef": {"a": 1.0}, "intercept": 0.0}

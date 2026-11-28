@@ -65,6 +65,7 @@ from .models import (
     _positive_rows,
     _quantiles,
     all_sections,
+    apply_split,
     grade_band,
     list_cards,
     map_sections,
@@ -888,12 +889,14 @@ def train_card(t: pd.DataFrame, mapped: list[Mapped], split: dict, mid: str, tit
     every reach of a test river is left out, other known reaches are left out, and every other domain
     reach (>= 2 km2) is background. Returns the card and the LightGBM model text.
 
-    ``t`` is the national table with the ML columns (``ml_table``); ``mapped`` its section mapping."""
+    ``t`` is the national table with the ML columns (``ml_table``); ``mapped`` its section mapping. A test
+    section keeps its test key on another network than the split's, and its rows stay out (``apply_split``)."""
     spec = spec_by_id(spec_id)
     t = enrich(t, xsec=sections_of(spec.features))
     n = len(t)
     domain = (t["area_km2"] >= DOMAIN_KM2).to_numpy()
     train_keys, test_keys = set(split["train"]), set(split["test"])
+    mapped, test_rows = apply_split(mapped, split)
     known, neg, y = np.zeros(n, bool), np.zeros(n, bool), np.zeros(n, np.int64)
     used = []
     for m in mapped:
@@ -909,6 +912,7 @@ def train_card(t: pd.DataFrame, mapped: list[Mapped], split: dict, mid: str, tit
             rows = _positive_rows(m, t)
             y[rows[domain[rows]]] = 1
             used.append(m)
+    y[test_rows] = 0     # a reach a training section shares with a test section is a test reach
     neg &= domain & (y == 0)
     trainable = domain & ((y == 1) | neg | ~known)
     X = matrix(t, spec.features)

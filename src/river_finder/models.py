@@ -604,6 +604,24 @@ def load_split(name: str) -> dict:
     return json.loads((SPLITS_DIR / f"{name}.json").read_text())
 
 
+def apply_split(mapped: list[Mapped], split: dict) -> tuple[list[Mapped], np.ndarray]:
+    """The sections with the keys a frozen split gave them, on whatever network they are mapped on now, and the
+    rows of its test sections. ``map_sections`` makes one river of sections that share a reach, so on another
+    network (the 1 m rebuild) a test river can join a training river: the Manganui-a-te-ao now shares a reach with
+    the Makatote (one's take-out is the other's put-in). A section whose own key (``river_key``, or its river in
+    the group's region) is a test key keeps that key, so it stays out of training and in the test set; training
+    leaves out every test row, also where a training section covers it. Returns copies (``mapped`` unchanged)."""
+    test = set(split["test"])
+    out, rows = [], []
+    for m in mapped:
+        own = (river_key(m.section), f"{m.section.river} | {m.key.split(' | ', 1)[-1]}")
+        key = m.key if m.key in test else next((k for k in own if k in test), m.key)
+        out.append(Mapped(m.section, key, m.rows, m.method, m.info))
+        if key in test and len(m.rows):
+            rows.append(m.rows)
+    return out, np.unique(np.concatenate(rows)) if rows else np.array([], dtype=np.int64)
+
+
 # ---------------------------------------------------------------------------- cards
 def set_models_dir(d: Path) -> None:
     """Use another registry directory in this process (``nz1m finish --models-dir``; also ``$RIVER_FINDER_MODELS``)."""
@@ -759,6 +777,7 @@ def train(table: pd.DataFrame, mapped: list[Mapped], split: dict, mid: str, titl
     y = np.zeros(n, dtype=int)
     use = np.ones(n, dtype=bool)
     train_keys, test_keys = set(split["train"]), set(split["test"])
+    mapped, test_rows = apply_split(mapped, split)
     for m in mapped:                      # every known reach out, unless re-admitted below
         if m.section.status == "runnable" or m.key in test_keys:
             use[m.rows] = False
@@ -780,6 +799,7 @@ def train(table: pd.DataFrame, mapped: list[Mapped], split: dict, mid: str, titl
         else:
             continue
         used.append(m)
+    y[test_rows], use[test_rows] = 0, False   # a reach shared with a test section stays out (apply_split)
     dropped = [m for m in mapped if variant != "all" and m.key in train_keys and m.section.status == "runnable"
                and not any(_same(u.section, m.section) for u in used)]
     coef, b0 = logistic_fit(Z[use], y[use], l2=l2)
@@ -826,6 +846,7 @@ def evaluate(card: dict, table: pd.DataFrame, mapped: list[Mapped], split: dict,
     ``coords``: "any" counts every test section; "sourced" only those whose coordinates were not
     inferred. Rivers the card was trained on are left out (named in ``excluded``).
     """
+    mapped, _ = apply_split(mapped, split)
     trained_rows = roles(card, table) == 1
     lg = logits(card, table)
     big = (table["area_km2"] >= 2.0).to_numpy()
@@ -958,11 +979,12 @@ def evaluate_all(table: pd.DataFrame, mapped: list[Mapped], log=print) -> dict:
 
 # ---------------------------------------------------------------------------- viewer files
 def roles(card: dict, f: pd.DataFrame) -> np.ndarray:
-    """Per reach: 1 on a section the model trained on, 2 on a held-out test section, 0 otherwise."""
+    """Per reach: 1 on a section the model trained on, 2 on a held-out test section (also where a training section
+    covers it: ``apply_split``), 0 otherwise."""
     out = np.zeros(len(f), dtype=np.uint8)
     lab = card["labels"]
     idx = _Index(f)
-    for code, key in ((2, "test_sections"), (1, "train_sections")):
+    for code, key in ((1, "train_sections"), (2, "test_sections")):   # a shared reach is a test reach
         for d in lab.get(key, []):
             s = section_from(d)
             if s.status != "runnable":

@@ -173,6 +173,14 @@ def test_gbm_card_trains_freezes_and_scores(tmp_path, monkeypatch):
     assert card["kind"] == "gbm" and card["labels"]["test_rivers"] == split["test"]
     assert card["labels"]["positives"] == 5 * len(split["train"])
     assert not set(card["labels"]["train_rivers"]) & set(split["test"])
+    # a test section that another network groups under a training key keeps its test key; its reaches stay out
+    tr = next(m for m in mapped if m.key in split["train"])
+    s = Section(region=tr.section.region, river="Delta", status="runnable", grade="3")
+    sp2 = {**split, "test": sorted([*split["test"], f"Delta | {tr.section.region}"])}
+    card3, _ = ml.train_card(t, [*mapped, Mapped(s, tr.key, tr.rows[2:], "put-in to take-out")], sp2, "vt3", "x", "",
+                             order=9)
+    assert card3["labels"]["positives"] == card["labels"]["positives"] - 3
+    assert "Delta" in [d["river"] for d in card3["labels"]["test_sections"]]
     ml.save_gbm(card, text)
     ml._BOOSTERS.clear()                                       # reload from disk
     lg = M.logits(M.load_card("vt"), t)
