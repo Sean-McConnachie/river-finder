@@ -10,8 +10,9 @@ skipped; ``--steps`` runs the steps named (done or not), ``--force`` re-runs don
 the steps that need it as not done.
 
 Card v5 (step ``v5``) is trained here on the national 1 m table, with the ``gbm_xsec`` recipe (gbm_terrain + the 1 m
-section keep list) on the ``guides-v1`` split; v1-v4 stay as archived 8 m history (``models.list_cards``). A sample
-run passes ``--models-dir`` so that nothing is written to ``models/``.
+section keep list) on the ``guides-v1`` split; card v6 (step ``v6``, the site default since 2026-11-29) the same way
+with ``gbm_xsec_geo2`` (the rf_lith geology of step ``geology``, ``docs/geology-rf-lith.md``); v1-v4 stay as archived
+8 m history (``models.list_cards``). A sample run passes ``--models-dir`` so that nothing is written to ``models/``.
 """
 
 from __future__ import annotations
@@ -37,7 +38,20 @@ MERGE_FILES = ["network.parquet", "reaches.parquet", "x1.arrow", "steps.arrow", 
 V5_ID = "v5"
 BASELINE_1M = "baseline-flow-1m"
 V5_RECIPE = "gbm_xsec"
+V6_ID = "v6"
+V6_RECIPE = "gbm_xsec_geo2"
 SPLIT = "guides-v1"
+CARD_TEXT = {   # title and description of the cards the finish trains (by recipe)
+    V5_RECIPE: ("v5: LightGBM on the 1 m LiDAR rebuild",
+                "gbm_terrain + the 1 m section keep list (gbm_xsec), trained on the national 1 m LiDAR rebuild (2 m "
+                "routing, network areas, LINZ names). The site default from the 1 m switch to v6; v1-v4 are 8 m "
+                "history."),
+    V6_RECIPE: ("v6: LightGBM with the cross-country rf_lith geology",
+                "gbm_xsec with every NZ-legend geology input replaced by the rf_lith classes (gbm_xsec_geo2): "
+                "catchment share on strong rock (strength >= 4), bed strength and consolidation, valley-wall bedrock "
+                "within 500 m, rf_lith class, karst share; rock age kept. Trained on the national 1 m rebuild; the "
+                "site default from 2026-11-29 (docs/geology-rf-lith.md)."),
+}
 
 
 @dataclass
@@ -52,6 +66,8 @@ class Ctx:
     cv_models: list[str] | None = None
     v5_id: str = V5_ID
     v5_recipe: str = V5_RECIPE
+    v6_id: str = V6_ID
+    v6_recipe: str = V6_RECIPE
     split: str = SPLIT
     web_steps: list[str] | None = None
     log: object = print
@@ -239,11 +255,24 @@ def step_lidar(ctx: Ctx) -> dict:
             "land_share": n["land_share"]}
 
 
+def step_geology(ctx: Ctx) -> dict:
+    """The rf_lith side table (``geology.build``): bed and wall units of every reach, catchment shares from the tiles'
+    10 m local catchments -> ``<root>/geology_rf.parquet``; ``analysis/geology-rf_lith/features.json``."""
+    from . import geology
+
+    ad = ctx.analysis / "geology-rf_lith"
+    p = geology.build(ctx.root, analysis_dir=ad, log=ctx.log)
+    f = json.loads((ad / "features.json").read_text())
+    return {"file": str(p), "bytes": p.stat().st_size, "reaches": f["reaches"], "units": f["units"],
+            "check_old_flag": f["check_old_flag"], "domain": {k: v for k, v in f["domain"].items() if k != "rf_lith"}}
+
+
 def step_ml(ctx: Ctx) -> dict:
     from . import ml
 
     t = ml.ml_table(rebuild=True, log=ctx.log)
     return {"reaches": len(t), "columns": len(t.columns), "x1_reaches": int((t.get("x1_n", 0) > 0).sum()),
+            "rf_lith_reaches": int((t["rf_lith"] != "X_none").sum()) if "rf_lith" in t else 0,
             "bytes": (ctx.root / "ml_table.pkl").stat().st_size}
 
 
@@ -258,31 +287,45 @@ def step_cv(ctx: Ctx) -> dict:
                        for m in res["models"]}, "dir": str(ml.cv_dir())}
 
 
-def step_v5(ctx: Ctx) -> dict:
+def train_card_step(ctx: Ctx, mid: str, recipe: str, flag: str) -> dict:
+    """Train registry card ``mid`` on the national 1 m table with zoo recipe ``recipe`` on the split (``ml.train_card``,
+    seed ``ml.SEED``), record its held-out and CV metrics (``ml.card_metrics``), save it with its booster and write
+    its audit (``models/audits/<mid>_top_runs.csv``). A card that exists is frozen: nothing is done."""
     from . import ml
+    from . import models as M
+
+    p = M.card_path(mid)
+    if p.exists():
+        c = json.loads(p.read_text())
+        if M.card_data(c) != "1m":
+            raise SystemExit(f"{p} exists and is not a 1 m card: pick another {flag}")
+        ctx.log(f"{mid}: {p} exists (cards are frozen); delete it and its booster to train again")
+        return {"card": str(p), "trained": False, "positives": c["labels"]["positives"]}
+    t = ml.ml_table(log=ctx.log)
+    mapped = M.map_sections(t, M.all_sections())
+    split = M.load_split(ctx.split)
+    title, desc = CARD_TEXT.get(recipe, (f"{mid}: LightGBM, {recipe}", f"Recipe {recipe} on the 1 m rebuild."))
+    card, text = ml.train_card(t, mapped, split, mid, title, desc, spec_id=recipe)
+    card["data"] = "1m"
+    card["metrics"] = ml.card_metrics(card, t, mapped, split)
+    ml.save_gbm(card, text)
+    audit = ml.write_audit(mid, log=ctx.log)
+    return {"card": str(p), "trained": True, "recipe": recipe, "positives": card["labels"]["positives"],
+            "training_reaches": card["labels"]["training_reaches"], "train_seconds": card["train_seconds"],
+            "booster_sha256": card["booster_sha256"], "heldout": card["metrics"]["heldout"]["any"],
+            "audit": str(audit)}
+
+
+def step_v5(ctx: Ctx) -> dict:
     from . import models as M
 
     if not M.card_path(BASELINE_1M).exists():   # the untrained yardstick, with this build's pool quantiles
         M.save_card(M.baseline_card(M.national_table(log=ctx.log), BASELINE_1M) | {"data": "1m"})
-    p = M.card_path(ctx.v5_id)
-    if p.exists():
-        c = json.loads(p.read_text())
-        if M.card_data(c) != "1m":
-            raise SystemExit(f"{p} exists and is not a 1 m card: pick another --v5-id")
-        ctx.log(f"v5: {p} exists (cards are frozen); delete it and its booster to train again")
-        return {"card": str(p), "trained": False, "positives": c["labels"]["positives"]}
-    t = ml.ml_table(log=ctx.log)
-    mapped = M.map_sections(t, M.all_sections())
-    title = "v5: LightGBM on the 1 m LiDAR rebuild"
-    desc = ("gbm_terrain + the 1 m section keep list (gbm_xsec), trained on the national 1 m LiDAR rebuild "
-            "(2 m routing, network areas, LINZ names). The site default from the 1 m switch; v1-v4 are 8 m history.")
-    card, text = ml.train_card(t, mapped, M.load_split(ctx.split), ctx.v5_id, title, desc, spec_id=ctx.v5_recipe)
-    card["data"] = "1m"
-    ml.save_gbm(card, text)
-    audit = ml.write_audit(ctx.v5_id, log=ctx.log)
-    return {"card": str(p), "trained": True, "recipe": ctx.v5_recipe, "positives": card["labels"]["positives"],
-            "training_reaches": card["labels"]["training_reaches"], "train_seconds": card["train_seconds"],
-            "audit": str(audit)}
+    return train_card_step(ctx, ctx.v5_id, ctx.v5_recipe, "--v5-id")
+
+
+def step_v6(ctx: Ctx) -> dict:
+    return train_card_step(ctx, ctx.v6_id, ctx.v6_recipe, "--v6-id")
 
 
 def step_evaluate(ctx: Ctx) -> dict:
@@ -388,11 +431,14 @@ STEPS = [
     Step("external", step_external, ("viewer",), "external attach: external.pkl, <region>_x.txt, _falls.json"),
     Step("hydro", step_hydro, ("table",), "hydro attach: hydro.pkl"),
     Step("lidar", step_lidar, ("table",), "lidar coverage on the 1 m tiles: <root>/analysis/lidar"),
-    Step("ml", step_ml, ("external",), "ml table: ml_table.pkl (with x1_*)"),
+    Step("geology", step_geology, ("table",), "rf_lith geology side table (bed, wall, catchment shares): "
+         "geology_rf.parquet"),
+    Step("ml", step_ml, ("external", "geology"), "ml table: ml_table.pkl (with x1_* and the rf_lith columns)"),
     Step("cv", step_cv, ("ml",), "ml cv + page: models/cv-1m/, <root>/viewer_nz/ml.html"),
     Step("v5", step_v5, ("ml",), "card v5 (gbm_xsec on guides-v1), its audit, the 1 m flood-size baseline"),
-    Step("evaluate", step_evaluate, ("v5",), "models evaluate (1 m cards): models/evaluations-1m.json"),
-    Step("scores", step_scores, ("v5", "viewer"), "models viewer: <region>_m_<card>.txt for the 1 m cards"),
+    Step("v6", step_v6, ("cv",), "card v6 (gbm_xsec_geo2 on guides-v1, the site default), its metrics and audit"),
+    Step("evaluate", step_evaluate, ("v5", "v6"), "models evaluate (1 m cards): models/evaluations-1m.json"),
+    Step("scores", step_scores, ("v5", "v6", "viewer"), "models viewer: <region>_m_<card>.txt for the 1 m cards"),
     Step("web", step_web, ("scores", "external", "hydro"), "web data + web build -> <root>/web (preview)"),
     Step("rain", step_rain, ("viewer",), "rain weights, zones, network, inputs -> <root>/rain, <root>/rain-inputs"),
     Step("export", step_export, ("score",), "nz export: <root>/gis"),
@@ -490,7 +536,8 @@ def finish(root: Path | None = None, steps: list[str] | None = None, force: bool
 
 
 # ---------------------------------------------------------------------------------------------- switch
-REQUIRED_FOR_SWITCH = ("score", "table", "viewer", "external", "hydro", "ml", "v5", "scores", "web", "rain")
+REQUIRED_FOR_SWITCH = ("score", "table", "viewer", "external", "hydro", "geology", "ml", "v5", "v6", "scores", "web",
+                       "rain")
 
 
 def switch(root: Path | None = None, back: bool = False, force: bool = False, log=print) -> Path:
@@ -516,7 +563,8 @@ def switch(root: Path | None = None, back: bool = False, force: bool = False, lo
         lines += ["[data]", f'root = "{target}"']
     ROOT_CONFIG.write_text("\n".join(lines) + "\n")
     log(f"switch: {ROOT_CONFIG} root = {target}. Next (docs/nz1m-finish.md): commit it with models/{V5_ID}.json, "
-        f"{V5_ID}.lgb.txt, {BASELINE_1M}.json, evaluations-1m.json, cv-1m/, then `river-finder web build`, "
+        f"{V5_ID}.lgb.txt, {V6_ID}.json, {V6_ID}.lgb.txt, {BASELINE_1M}.json, evaluations-1m.json, cv-1m/, audits/, "
+        f"then `river-finder web build`, "
         f"`web pages --push`, and refresh the rain-inputs branch from {Path(target) / 'rain-inputs'} "
         f"(docs/live-rain.md)")
     return ROOT_CONFIG

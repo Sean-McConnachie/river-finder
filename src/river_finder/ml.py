@@ -56,6 +56,7 @@ import pandas as pd
 from scipy.spatial import cKDTree
 
 from . import country, names
+from . import geology as GEO
 from . import reachtype as RT
 from . import xsec as XS
 from . import xsec1m as X1
@@ -192,7 +193,7 @@ def ml_table(rebuild: bool = False, log=print) -> pd.DataFrame:
     """
     cache = nz_dir() / "ml_table.pkl"
     if cache.exists() and not rebuild:
-        return sync_xsec(sync_maf(pd.read_pickle(cache), log=log), log=log)
+        return sync_geology_rf(sync_xsec(sync_maf(pd.read_pickle(cache), log=log), log=log), log=log)
     import pyogrio
 
     t = sync_maf(national_table(log=log).copy(), log=log, reclassify=False)
@@ -236,6 +237,12 @@ def ml_table(rebuild: bool = False, log=print) -> pd.DataFrame:
             t = j
     elif not XS.join(t, log=log):
         log(f"ml: no {XS.national_table_path()}; the cross-section features (xs_*) are left out")
+    j = join_geology_rf(t, log=log)
+    if j is None:
+        log(f"ml: no {geology_rf_path()}; the rf_lith geology features are left out (`river-finder geology "
+            f"features`, the 1 m rebuild only)")
+    else:
+        t = j
     t.to_pickle(cache)
     log(f"ml: table {len(t)} reaches -> {cache}")
     return t
@@ -255,6 +262,30 @@ def sync_xsec(t: pd.DataFrame, log=print) -> pd.DataFrame:
     elif XS.national_table_path().exists():
         XS.join(t, log=log)
     return t
+
+
+def geology_rf_path(root: Path | None = None) -> Path:
+    """The rf_lith geology side table of the national root (``geology.build``; key ``gid``)."""
+    return (root or nz_dir()) / GEO.SIDE_TABLE
+
+
+def join_geology_rf(t: pd.DataFrame, path: Path | None = None, log=print) -> pd.DataFrame | None:
+    """``t`` with the rf_lith side table's columns (``geology.SIDE_COLS``: class, strength, wall and catchment shares
+    of every reach) joined by ``gid``; None when ``t`` has no ``gid`` or there is no side table."""
+    path = Path(path or geology_rf_path())
+    if "gid" not in t or not path.exists():
+        return None
+    j = GEO.join(t, path, log=log)
+    log(f"geology_rf: {int((j['rf_lith'] != GEO.NONE).sum())} of {len(j)} reaches on a mapped unit ({path})")
+    return j
+
+
+def sync_geology_rf(t: pd.DataFrame, log=print) -> pd.DataFrame:
+    """A cached table without the rf_lith columns gets them from the side table when there is one."""
+    if all(c in t.columns for c in RF_COLS):
+        return t
+    j = join_geology_rf(t, log=log)
+    return t if j is None else j
 
 
 def sync_maf(t: pd.DataFrame, cfg=None, log=print, reclassify: bool = True) -> pd.DataFrame:
@@ -317,7 +348,7 @@ def add_geology(t: pd.DataFrame) -> pd.DataFrame:
     return t
 
 
-def enrich(f: pd.DataFrame, xsec: bool = False) -> pd.DataFrame:
+def enrich(f: pd.DataFrame, xsec: bool = False, geology: bool = False) -> pd.DataFrame:
     """The columns the extended features need (geology, karst, reach type and confinement) for any reach
     frame with ``down``, ``x``, ``y``, ``area_km2``, ``grad_s``, ``maf_m3s`` and ``valley_width_m``:
     a national region, a 5 m reference area or the national table. A frame that has them already is
@@ -326,12 +357,14 @@ def enrich(f: pd.DataFrame, xsec: bool = False) -> pd.DataFrame:
 
     With ``xsec``, a frame without the cross-section columns gets them from the stored table (``xsec.join``:
     national reaches by ``gid``, a reference area from its ``xsec_8m.pkl``); a frame with them keeps them.
-    ``xsec="1m"``: the 1 m rebuild's ``x1_*`` (``x1.arrow``, by ``gid``)."""
+    ``xsec="1m"``: the 1 m rebuild's ``x1_*`` (``x1.arrow``, by ``gid``). With ``geology``, a frame without the
+    rf_lith columns (``RF_COLS``) gets them from the side table (``<root>/geology_rf.parquet``, by ``gid``)."""
     need_geo = any(c not in f for c in GEO_COLS)
     need_rt = "confinement_ratio" not in f or "style" not in f
     need_xs = xsec in (True, "8m") and "xs_n" not in f
     need_x1 = xsec == "1m" and "x1_n" not in f
-    if not need_geo and not need_rt and not need_xs and not need_x1:
+    need_rf = geology and any(c not in f for c in RF_COLS)
+    if not need_geo and not need_rt and not need_xs and not need_x1 and not need_rf:
         return f
     f = f.copy()
     if need_xs and not XS.join(f):
@@ -342,6 +375,12 @@ def enrich(f: pd.DataFrame, xsec: bool = False) -> pd.DataFrame:
         if j is None:
             raise KeyError(f"no 1 m section table for this frame (national reaches by gid, {x1_path()}): the x1_* "
                            "features exist on the 1 m rebuild only")
+        f = j
+    if need_rf:
+        j = join_geology_rf(f, log=lambda m: None)
+        if j is None:
+            raise KeyError(f"no rf_lith geology for this frame (national reaches by gid, {geology_rf_path()}): run "
+                           "`river-finder geology features` (the catchment shares need the 1 m rebuild)")
         f = j
     if need_geo:
         add_geology(f)
@@ -418,10 +457,28 @@ EXTRA: dict[str, tuple] = {
     "x1_vel": (lambda g: _log10(g["x1_v_q"], 0.05, 20, 0.1),
                "Mean velocity at the mean annual flood, Q / A on the median 1 m section (Manning stage from the water "
                "surface, area above it only), log10 m/s", "x1"),
+    # cross-country lithology (rf_lith, geology.py, docs/geology-rf-lith.md): the side table <root>/geology_rf.parquet
+    # (geology.build). Strength is the ISRM intact-strength band of config/geology/rf_lith.csv, as the national
+    # lookup (config/geology/nz_gns.csv) sets it per unit; "strong" is band >= geology.STRONG (50 MPa and more)
+    "hard_up_s4": (lambda g: g["upstream_s4_frac"], "Catchment share on strong rock (rf_lith strength >= 4; 10 m "
+                   "local catchments of the 1 m rebuild)", "geology_rf"),
+    "bed_strength": (lambda g: g["bed_strength"].astype(float), "Intact-strength band (ISRM 1-5, 0 no data) of the "
+                     "unit at the reach midpoint", "geology_rf"),
+    "bed_consolidated": (lambda g: g["bed_consolidated"].astype(float), "Reach midpoint on a consolidated unit "
+                         "(not on cover)", "geology_rf"),
+    "wall_dist_m": (lambda g: g["wall_dist_m"].astype(float).clip(0, GEO.WALL_CAP_M), "Distance from the midpoint to "
+                    "the nearest consolidated unit (0 on rock, 500 none within 500 m), m", "geology_rf"),
+    "wall_strength": (lambda g: g["wall_strength"].astype(float), "Strength band of the nearest consolidated unit "
+                      "within 500 m (the bed's own on rock; 0 none)", "geology_rf"),
+    "bed_karst": (lambda g: g["bed_karst"].astype(float), "Reach midpoint on karst rock (rf_lith karst flag)",
+                  "geology_rf"),
+    "karst_up_rf": (lambda g: g["upstream_karst_rf_frac"], "Catchment share on karst rock (rf_lith karst flag, 10 m "
+                    "local catchments)", "geology_rf"),
     "x_km": (lambda g: g["x"] / 1000.0, "NZTM easting, km", "xy"),
     "y_km": (lambda g: g["y"] / 1000.0, "NZTM northing, km", "xy"),
 }
-CATEGORICAL = {"rockclass": "GNS rock class at the reach midpoint", "rockgroup": "GNS rock group at the reach midpoint"}
+CATEGORICAL = {"rockclass": "GNS rock class at the reach midpoint", "rockgroup": "GNS rock group at the reach midpoint",
+               "rf_lith": "Cross-country lithology class at the reach midpoint (config/geology/rf_lith.csv)"}
 BASE = list(FEATURES)
 TERRAIN = ["valley_w", "confine", "karst_bed", "karst_up", "rock_age"]
 OSM = ["falls", "falls_h", "rapids"]
@@ -433,6 +490,25 @@ XSEC = ["x1_w10", "x1_w20", "x1_wall", "x1_vf", "x1_b", "x1_ffbf", "x1_bank", "x
 XSEC_HYD = ["x1_vel"]                  # in the registry, not in a recipe
 XSEC1M_ALL = XSEC + XSEC_HYD
 XSEC_ALL = XSEC8_ALL + XSEC1M_ALL      # every section feature, either build
+# the rf_lith geology (geology.FEATURES_RF + rf_lith): what replaces the NZ-legend inputs in a transferable recipe
+GEO_RF = list(GEO.FEATURES_RF)
+RF_SWAP = {"hard_up": "hard_up_s4", "bed_hard": "bed_strength", "karst_bed": "bed_karst", "karst_up": "karst_up_rf"}
+RF_WALL = ["bed_consolidated", "wall_dist_m", "wall_strength"]   # placed after bed_strength
+RF_COLS = ("rf_lith", "upstream_s4_frac", "bed_strength", "bed_consolidated", "wall_dist_m", "wall_strength",
+           "bed_karst", "upstream_karst_rf_frac")              # the side-table columns those read
+
+
+def rf_geology(features: list[str]) -> list[str]:
+    """``features`` with every NZ-legend geology input replaced by the rf_lith one (``RF_SWAP``) and the wall bedrock
+    (``RF_WALL``) after ``bed_strength``: the feature order of recipe ``gbm_xsec_geo2`` (card v6)."""
+    swap = [RF_SWAP.get(f, f) for f in features]
+    i = swap.index("bed_strength") + 1
+    return swap[:i] + RF_WALL + swap[i:]
+
+
+def uses_rf(names) -> bool:
+    """Whether a feature list (numeric + categorical) reads the rf_lith side table."""
+    return any(n in GEO_RF or n in GEO.CATEGORICAL_RF for n in names)
 
 
 def sections_of(features) -> str | bool:
@@ -443,7 +519,10 @@ def sections_of(features) -> str | bool:
 
 
 def available(t: pd.DataFrame, spec) -> bool:
-    """Whether ``t`` has what ``spec``'s features read: the 8 m ``xs_*`` or the 1 m ``x1_*`` section columns."""
+    """Whether ``t`` has what ``spec``'s features read: the 8 m ``xs_*`` or the 1 m ``x1_*`` section columns, and the
+    rf_lith side-table columns (``RF_COLS``)."""
+    if uses_rf(spec.features + spec.categorical) and not all(c in t.columns for c in RF_COLS):
+        return False
     need = sections_of(spec.features)
     return not need or ("x1_n" if need == "1m" else "xs_n") in t.columns
 
@@ -509,6 +588,13 @@ ZOO = [
          description="gbm_terrain + the 1 m LiDAR sections of the rebuild (rf-lxa.4 keep list): widths at the 10 and "
                      "20 m stages, lower wall, valley floor width-to-height, channel shape exponent and bankfull form "
                      "factor, bank angle and bedrock-step share, bed roughness and drop concentration."),
+    Spec("gbm_xsec_geo2", "gbm", "LightGBM, terrain + rf_lith geology + 1 m sections", rf_geology(BASE + TERRAIN + XSEC),
+         ["rf_lith"],
+         description="gbm_xsec with every NZ-legend geology input replaced by the cross-country class set (rf_lith, "
+                     "docs/geology-rf-lith.md): hard_up -> hard_up_s4 (catchment share on strength >= 4), bed_hard -> "
+                     "bed_strength + bed_consolidated, karst_bed/karst_up -> the rf_lith karst flag at the bed and "
+                     "upstream, rockclass/rockgroup -> rf_lith; plus valley-wall bedrock (wall_dist_m, wall_strength). "
+                     "rock_age (Ma) is kept. Card v6's recipe; the 1 m rebuild only."),
     Spec("logit_xsec", "logistic", "Logistic, all features + 1 m sections", BASE + TERRAIN + OSM + ROCK_ONEHOT + XSEC,
          description="logit_plus + the gbm_xsec 1 m section features. A linear model cannot form width-to-flood "
                      "or wall-to-width ratios itself, so explicit section features help it more than LightGBM."),
@@ -858,8 +944,8 @@ def run(log=print, specs: list[Spec] = ZOO, repeats: int = REPEATS) -> dict:
     t = ml_table(log=log)
     skip = [s.id for s in specs if not available(t, s)]
     if skip:
-        log(f"cv: {', '.join(skip)} left out: no section columns for them (8 m: `river-finder nz xsec`, then "
-            f"`ml table`; the x1_* exist on the 1 m rebuild only)")
+        log(f"cv: {', '.join(skip)} left out: no section or rf_lith columns for them (8 m: `river-finder nz xsec`, "
+            f"then `ml table`; the x1_* and the rf_lith side table exist on the 1 m rebuild only)")
         specs = [s for s in specs if s.id not in skip]
     L = labels(t)
     log(f"labels: {int(L.pos.sum())} positive reaches ({len(set(L.river[L.pos]))} rivers), "
@@ -898,7 +984,7 @@ def train_card(t: pd.DataFrame, mapped: list[Mapped], split: dict, mid: str, tit
     ``spec`` (a recipe outside the zoo, e.g. ``geology.specs``) replaces ``spec_id``; ``seed`` is LightGBM's
     (``SEED`` for every registry card)."""
     spec = spec or spec_by_id(spec_id)
-    t = enrich(t, xsec=sections_of(spec.features))
+    t = enrich(t, xsec=sections_of(spec.features), geology=uses_rf(spec.features + spec.categorical))
     n = len(t)
     domain = (t["area_km2"] >= DOMAIN_KM2).to_numpy()
     train_keys, test_keys = set(split["train"]), set(split["test"])
@@ -968,7 +1054,7 @@ def booster(card: dict):
 
 def gbm_logits(card: dict, f: pd.DataFrame) -> np.ndarray:
     """Raw score (log-odds) of a "gbm" card for every reach of ``f`` (any reach frame; see ``enrich``)."""
-    f = enrich(f, xsec=sections_of(card["features"]))
+    f = enrich(f, xsec=sections_of(card["features"]), geology=uses_rf(card["features"] + card["categorical"]))
     X = matrix(f, card["features"])
     df = pd.DataFrame(X, columns=card["features"])
     for c in card["categorical"]:
@@ -986,6 +1072,39 @@ def save_gbm(card: dict, text: str):
     MODELS_DIR.mkdir(parents=True, exist_ok=True)
     p.write_text(text)
     return save_card(card)
+
+
+HELD_KEYS = ("test_rivers", "test_reaches", "auc", "auc_style_matched", "auc_size_matched", "auc_style_size_matched",
+             "recall_top10", "recall_top5", "median_pct")
+CV_KEYS = ("auc", "auc_style", "auc_size", "auc_style_size", "recall_top10", "recall_top5", "median_pct")
+
+
+def card_metrics(card: dict, t: pd.DataFrame, mapped: list[Mapped], split: dict) -> dict:
+    """What a card records about itself (its ``metrics``): the held-out test of its split (``models.evaluate`` on
+    every test section, ``any``, and on those with sourced coordinates; ``models/evaluations-1m.json`` holds the same
+    for every card and split) and the grouped CV of its recipe from ``cv_dir()/results.json`` (mean and sd over the
+    repeats, the leave-one-region-out style-matched mean), None when that recipe has not been cross-validated."""
+    from .models import evaluate
+
+    out: dict = {"split": split["name"], "heldout": {}}
+    for coords in ("any", "sourced"):
+        e = evaluate(card, t, mapped, split, coords)
+        out["heldout"][coords] = {k: e.get(k) for k in HELD_KEYS}
+    p = cv_dir() / "results.json"
+    m = None
+    if p.exists():
+        r = json.loads(p.read_text())
+        m = next((x for x in r.get("models", []) if x["id"] == card.get("recipe")), None)
+    if m is None:
+        out["cv"] = None
+    else:
+        lo = [x["auc_style"] for x in m.get("loro", []) if x.get("auc_style") is not None]
+        out["cv"] = {"recipe": m["id"], "created": r.get("created"), "folds": r.get("folds"),
+                     "repeats": r.get("repeats"), "file": str(p.relative_to(MODELS_DIR.parent)
+                                                              if p.is_relative_to(MODELS_DIR.parent) else p),
+                     **{k: {"mean": m["cv"][k]["mean"], "sd": m["cv"][k]["sd"]} for k in CV_KEYS if k in m["cv"]},
+                     "loro_auc_style": round(float(np.mean(lo)), 4) if lo else None}
+    return out
 
 
 # ---------------------------------------------------------------------------- audits
@@ -1092,6 +1211,7 @@ def candidate_runs(card: dict, t: pd.DataFrame | None = None, min_pct: float = 9
             "valley_w_m": round(float(sub["valley_width_m"].median()), 0),
             "style": str(sub["style"].astype(str).mode().iloc[0]) if "style" in sub else "",
             "rockgroup": str(sub["rockgroup"].mode().iloc[0]) if "rockgroup" in sub else "",
+            "rf_lith": str(sub["rf_lith"].mode().iloc[0]) if "rf_lith" in sub else "",
             "falls_n": int(np.nansum(sub["falls_n"])) if "falls_n" in sub else 0,
             "falls_max_h_m": float(np.nanmax(sub["falls_max_h_m"])) if "falls_max_h_m" in sub and
             np.isfinite(sub["falls_max_h_m"]).any() else None,

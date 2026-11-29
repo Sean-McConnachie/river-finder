@@ -22,10 +22,10 @@ Per reach (the side table ``<root>/geology_rf.parquet``, key ``gid``; ``build``)
   ``local_km2``. ``upstream_hard10_frac`` does the same with the old ``hard_rock`` flag: a check of the method against
   the tiles' ``upstream_hard_frac``.
 
-The features are registered in ``ml.EXTRA`` (and ``rf_lith`` in ``ml.CATEGORICAL``) only inside ``registered()``,
-so the published recipes, the ML page and the field spec do not change until the class set is adopted.
-``experiment`` runs the v5 recipe's grouped CV and held-out test with the old and the new geology (``specs``,
-``SPEC_IDS``).
+Adopted as card v6 (2026-11-29): the features (``FEATURES_RF``) are in ``ml.EXTRA`` and ``rf_lith`` in
+``ml.CATEGORICAL``; ``ml.ml_table`` joins the side table (``ml.join_geology_rf``), recipe ``gbm_xsec_geo2`` is in
+``ml.ZOO`` and ``nz1m finish`` builds the side table in its ``geology`` step. ``experiment`` ran the v5 recipe's
+grouped CV and held-out test with the old and the new geology (``specs``, ``SPEC_IDS``).
 """
 
 from __future__ import annotations
@@ -34,7 +34,6 @@ import json
 import re
 import time
 import warnings
-from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -427,11 +426,12 @@ def reach_columns(t: pd.DataFrame, units, cap_m: float = WALL_CAP_M) -> pd.DataF
     return out
 
 
-def build(root: Path | None = None, out: Path | None = None, log=print) -> Path:
+def build(root: Path | None = None, out: Path | None = None, analysis_dir: Path | None = None, log=print) -> Path:
     """The side table ``<root>/geology_rf.parquet`` (key ``gid``; ``SIDE_COLS`` plus the unit rows and checks) for
-    the national table of ``root`` (default ``national.nz_dir()``), and ``data/analysis/geology-rf_lith/``
-    ``features.json`` (counts, the old-flag check). Needs ``<root>/geology.gpkg``, ``segments_table.pkl`` and, for
-    the catchment shares, ``tiles/*/local_catchment_core.tif`` and ``merge.json`` (the 1 m rebuild)."""
+    the national table of ``root`` (default ``national.nz_dir()``), and ``features.json`` (counts, the old-flag
+    check) in ``analysis_dir`` (default ``data/analysis/geology-rf_lith/``; ``nz1m finish``: the root's
+    ``analysis/geology-rf_lith``). Needs ``<root>/geology.gpkg``, ``segments_table.pkl`` and, for the catchment
+    shares, ``tiles/*/local_catchment_core.tif`` and ``merge.json`` (the 1 m rebuild)."""
     from .models import national_table
     from .national import nz_dir, using_root
 
@@ -477,8 +477,9 @@ def build(root: Path | None = None, out: Path | None = None, log=print) -> Path:
                        "bed_strong_new": round(float((side["bed_strength"].to_numpy()[dom] >= STRONG).mean()), 4),
                        "rf_lith": {k: int(v) for k, v in side.loc[dom, "rf_lith"].value_counts().items()}},
             "local_cells_10m_zero": int((side["local_cells_10m"].to_numpy() == 0).sum())}
-    ANALYSIS_DIR.mkdir(parents=True, exist_ok=True)
-    (ANALYSIS_DIR / "features.json").write_text(json.dumps(summ, indent=1) + "\n")
+    ad = Path(analysis_dir or ANALYSIS_DIR)
+    ad.mkdir(parents=True, exist_ok=True)
+    (ad / "features.json").write_text(json.dumps(summ, indent=1) + "\n")
     log(f"geology: side table {len(side)} reaches -> {p}; check against upstream_hard_frac: {summ['check_old_flag']}")
     return p
 
@@ -500,23 +501,10 @@ def join(t: pd.DataFrame, path: Path | None = None, log=print) -> pd.DataFrame:
 
 
 # ---------------------------------------------------------------------------------------------- features, recipes
-FEATURES_RF: dict[str, tuple] = {
-    "hard_up_s4": (lambda g: g["upstream_s4_frac"], "Catchment share on strong rock (rf_lith strength >= 4; 10 m "
-                   "local catchments of the 1 m rebuild)", "geology_rf"),
-    "bed_strength": (lambda g: g["bed_strength"].astype(float), "Intact-strength band (ISRM 1-5, 0 no data) of the "
-                     "unit at the reach midpoint", "geology_rf"),
-    "bed_consolidated": (lambda g: g["bed_consolidated"].astype(float), "Reach midpoint on a consolidated unit "
-                         "(not on cover)", "geology_rf"),
-    "wall_dist_m": (lambda g: g["wall_dist_m"].astype(float).clip(0, WALL_CAP_M), "Distance from the midpoint to "
-                    "the nearest consolidated unit (0 on rock, 500 none within 500 m), m", "geology_rf"),
-    "wall_strength": (lambda g: g["wall_strength"].astype(float), "Strength band of the nearest consolidated unit "
-                      "within 500 m (the bed's own on rock; 0 none)", "geology_rf"),
-    "bed_karst": (lambda g: g["bed_karst"].astype(float), "Reach midpoint on karst rock (rf_lith karst flag)",
-                  "geology_rf"),
-    "karst_up_rf": (lambda g: g["upstream_karst_rf_frac"], "Catchment share on karst rock (rf_lith karst flag, 10 m "
-                    "local catchments)", "geology_rf"),
-}
-CATEGORICAL_RF = {"rf_lith": "Cross-country lithology class at the reach midpoint (config/geology/rf_lith.csv)"}
+# the per-reach features on the side table (their builders and descriptions are in ml.EXTRA, group "geology_rf")
+FEATURES_RF = ("hard_up_s4", "bed_strength", "bed_consolidated", "wall_dist_m", "wall_strength", "bed_karst",
+               "karst_up_rf")
+CATEGORICAL_RF = ("rf_lith",)   # ml.CATEGORICAL
 NEW = ["hard_up_s4", "bed_strength", "bed_consolidated", "wall_dist_m", "wall_strength"]   # + rf_lith (categorical)
 OLD_NZ = ["hard_up", "bed_hard", "karst_bed", "karst_up"]   # + rockclass, rockgroup: the NZ-legend geology of v5
 
@@ -525,17 +513,9 @@ def _specs():
     from . import ml
 
     v5 = ml.BASE + ml.TERRAIN + ml.XSEC
-    swap = [{"hard_up": "hard_up_s4", "bed_hard": "bed_strength", "karst_bed": "bed_karst",
-             "karst_up": "karst_up_rf"}.get(f, f) for f in v5]
-    i = swap.index("bed_strength") + 1
-    geo2 = swap[:i] + ["bed_consolidated", "wall_dist_m", "wall_strength"] + swap[i:]
     return [
         ml.spec_by_id("gbm_xsec"),
-        ml.Spec("gbm_xsec_geo2", "gbm", "LightGBM, v5 with the rf_lith geology", geo2, ["rf_lith"],
-                description="gbm_xsec with every NZ-legend geology input replaced by the cross-country class set: "
-                            "hard_up -> hard_up_s4, bed_hard -> bed_strength + bed_consolidated, karst_bed/karst_up -> "
-                            "the rf_lith karst flag at the bed and upstream, rockclass/rockgroup -> rf_lith; plus "
-                            "valley-wall bedrock (wall_dist_m, wall_strength). rock_age (Ma) is kept."),
+        ml.spec_by_id("gbm_xsec_geo2"),   # (b), adopted: in the zoo, card v6
         ml.Spec("gbm_xsec_geo2plus", "gbm", "LightGBM, v5 + the rf_lith geology", v5 + NEW,
                 ["rockclass", "rockgroup", "rf_lith"],
                 description="gbm_xsec plus hard_up_s4, bed_strength, bed_consolidated, wall_dist_m, wall_strength and "
@@ -559,24 +539,6 @@ def specs(ids=None):
     ``gbm_xsec_geo2plus`` and three diagnostics."""
     s = _specs()
     return [x for x in s if ids is None or x.id in ids]
-
-
-@contextmanager
-def registered():
-    """``FEATURES_RF`` in ``ml.EXTRA`` and ``rf_lith`` in ``ml.CATEGORICAL`` for the duration; removed afterwards."""
-    from . import ml
-
-    added = [k for k in FEATURES_RF if k not in ml.EXTRA]
-    cadded = [k for k in CATEGORICAL_RF if k not in ml.CATEGORICAL]
-    ml.EXTRA.update({k: FEATURES_RF[k] for k in added})
-    ml.CATEGORICAL.update({k: CATEGORICAL_RF[k] for k in cadded})
-    try:
-        yield
-    finally:
-        for k in added:
-            ml.EXTRA.pop(k, None)
-        for k in cadded:
-            ml.CATEGORICAL.pop(k, None)
 
 
 # ---------------------------------------------------------------------------------------------- the experiment
@@ -606,7 +568,8 @@ def experiment(ids=None, repeats: int = 5, seeds: int = 5, split_name: str = "gu
     t0 = time.time()
     out_dir = Path(out_dir or ANALYSIS_DIR)
     out_dir.mkdir(parents=True, exist_ok=True)
-    t = join(ml.ml_table(log=log), log=log)
+    t = ml.ml_table(log=log)
+    t = t if all(c in t.columns for c in SIDE_COLS) else join(t, log=log)
     sp = specs(ids)
     L = ml.labels(t)
     log(f"labels: {int(L.pos.sum())} positive reaches ({len(set(L.river[L.pos]))} rivers), {int(L.bg.sum())} "
@@ -614,34 +577,33 @@ def experiment(ids=None, repeats: int = 5, seeds: int = 5, split_name: str = "gu
     res: dict = {"created": time.strftime("%Y-%m-%dT%H:%M"), "repeats": repeats, "folds": ml.FOLDS, "seed": ml.SEED,
                  "gbm_params": ml.GBM_PARAMS, "neg_sample": ml.NEG_SAMPLE, "split": split_name,
                  "lookup": str(NZ_LOOKUP.relative_to(REPO_ROOT)), "specs": {}}
-    with registered():
-        cv = ml.run_cv(t, L, sp, repeats=repeats, log=log)
-        loro = ml.run_loro(t, L, sp, log=log)
-        full = ml.summarise(t, L, cv, loro, sp)
-        st = ml.strata(t, L.bg)
-        per = {s.id: {k: np.array([ml.metrics(cv["oof"][s.id][r], t, L, st, detail=False)[k] for r in range(repeats)])
-                      for k in CV_KEYS} for s in sp}
-        log(f"cv + loro done ({time.time() - t0:.0f} s)")
-        mapped = M.map_sections(t, M.all_sections())
-        split = M.load_split(split_name)
-        held = {}
-        v5 = M.load_card("v5") if M.card_path("v5").exists() else None
-        for s in sp:
-            runs = []
-            for k in range(seeds):
-                card, _ = ml.train_card(t, mapped, split, f"exp-{s.id}-{k}", s.title, s.description, spec=s,
-                                        order=999, seed=ml.SEED + k)
-                e = M.evaluate(card, t, mapped, split, "any")
-                runs.append({"seed": ml.SEED + k, "booster_sha256": card["booster_sha256"],
-                             **{m: e.get(m) for m in ("test_rivers", "test_reaches", *HELD_KEYS)},
-                             "importance": card["importance"],
-                             "rivers": [{k2: r[k2] for k2 in ("key", "median_pct", "median_pct_style_matched")}
-                                        for r in e.get("rivers", [])]})
-                log(f"held-out {s.id} seed {k}: auc {e.get('auc')} style {e.get('auc_style_matched')} "
-                    f"style x size {e.get('auc_style_size_matched')} ({time.time() - t0:.0f} s)")
-            held[s.id] = runs
-        if v5 is not None and "gbm_xsec" in held:
-            res["v5_reproduced"] = held["gbm_xsec"][0]["booster_sha256"] == v5["booster_sha256"]
+    cv = ml.run_cv(t, L, sp, repeats=repeats, log=log)
+    loro = ml.run_loro(t, L, sp, log=log)
+    full = ml.summarise(t, L, cv, loro, sp)
+    st = ml.strata(t, L.bg)
+    per = {s.id: {k: np.array([ml.metrics(cv["oof"][s.id][r], t, L, st, detail=False)[k] for r in range(repeats)])
+                  for k in CV_KEYS} for s in sp}
+    log(f"cv + loro done ({time.time() - t0:.0f} s)")
+    mapped = M.map_sections(t, M.all_sections())
+    split = M.load_split(split_name)
+    held = {}
+    v5 = M.load_card("v5") if M.card_path("v5").exists() else None
+    for s in sp:
+        runs = []
+        for k in range(seeds):
+            card, _ = ml.train_card(t, mapped, split, f"exp-{s.id}-{k}", s.title, s.description, spec=s,
+                                    order=999, seed=ml.SEED + k)
+            e = M.evaluate(card, t, mapped, split, "any")
+            runs.append({"seed": ml.SEED + k, "booster_sha256": card["booster_sha256"],
+                         **{m: e.get(m) for m in ("test_rivers", "test_reaches", *HELD_KEYS)},
+                         "importance": card["importance"],
+                         "rivers": [{k2: r[k2] for k2 in ("key", "median_pct", "median_pct_style_matched")}
+                                    for r in e.get("rivers", [])]})
+            log(f"held-out {s.id} seed {k}: auc {e.get('auc')} style {e.get('auc_style_matched')} "
+                f"style x size {e.get('auc_style_size_matched')} ({time.time() - t0:.0f} s)")
+        held[s.id] = runs
+    if v5 is not None and "gbm_xsec" in held:
+        res["v5_reproduced"] = held["gbm_xsec"][0]["booster_sha256"] == v5["booster_sha256"]
     for s in sp:
         m = next(x for x in full["models"] if x["id"] == s.id)
         hr = held[s.id]

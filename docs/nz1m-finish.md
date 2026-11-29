@@ -18,7 +18,8 @@ uv run river-finder nz1m switch                     # config/national.toml -> da
 Options: `--root` (default `data/nz1m`), `--merge DIR` and `--tiles-dir DIR` (link a merge and its tiles from
 elsewhere into the root), `--inputs` (national layers, default `data/nz`), `--models-dir` (model registry, default
 `models/`), `--ref8m` (the 8 m scan for the section audit, default `data/nz`), `--repeats` and `--cv-models` (CV),
-`--v5-id`, `--v5-recipe` (default `gbm_xsec`), `--refs` (keep the 5 m reference areas in the 1 m viewer),
+`--v5-id`, `--v5-recipe` (default `gbm_xsec`), `--v6-id`, `--v6-recipe` (default `gbm_xsec_geo2`), `--refs` (keep the
+5 m reference areas in the 1 m viewer),
 `--web-only` (some web data steps), `--force` (re-run done steps).
 
 ## How the code chooses the data
@@ -54,11 +55,13 @@ skipped; a step that runs again resets the steps that need it.
 | `external` | viewer | `external.pkl`, `waterfall_check.json`, `<region>_x.txt`, `_falls.json` | 18 / 1.3 | 10-15 min, 3 GB |
 | `hydro` | table | `hydro.pkl`, `hydro_summary.json` | 0.1 / 1.1 | 1 min, 3 GB |
 | `lidar` | table | `analysis/lidar/`: coverage per reach and catchment, gap grid, summary | 5.3 / 1.5 | 8-12 min, 3 GB |
-| `ml` | external | `ml_table.pkl` with every `x1_*` of `x1.arrow` and the 1 m hydraulics | 0.9 / 1.1 | 5-10 min, 5-7 GB |
+| `geology` | table | `geology_rf.parquet`: the rf_lith class, strength, consolidated and karst flags of the unit at each reach midpoint, the nearest valley-wall bedrock within 500 m, the catchment shares on strong, consolidated and karst rock from the tiles' 10 m local catchments ([`geology-rf-lith.md`](geology-rf-lith.md)); `analysis/geology-rf_lith/features.json` | | 5 min, 3 GB (national) |
+| `ml` | external, geology | `ml_table.pkl` with every `x1_*` of `x1.arrow`, the 1 m hydraulics and the rf_lith columns of `geology_rf.parquet` | 0.9 / 1.1 | 5-10 min, 5-7 GB |
 | `cv` | ml | `models/cv-1m/results.json`, `explore.json`, `ml_oof.npz`, `viewer_nz/ml.html` | 29 / 1.1 | 20-40 min, 6-8 GB |
 | `v5` | ml | `models/v5.json` + `v5.lgb.txt` (`gbm_xsec` on `guides-v1`), `models/baseline-flow-1m.json`, `models/audits/v5_top_runs.csv` | 2.8 / 1.0 | 2-4 min, 6 GB |
-| `evaluate` | v5 | `models/evaluations-1m.json` (1 m cards only) | 2.5 / 1.0 | 3-6 min, 6 GB |
-| `scores` | v5, viewer | `viewer_nz/<region>_m_<card>.txt` for the 1 m cards | 1.6 / 1.0 | 3-6 min, 6 GB |
+| `v6` | cv | `models/v6.json` + `v6.lgb.txt` (`gbm_xsec_geo2` on `guides-v1`, its held-out and CV `metrics`), `models/audits/v6_top_runs.csv` | | 3-4 min, 6 GB (national) |
+| `evaluate` | v5, v6 | `models/evaluations-1m.json` (1 m cards only) | 2.5 / 1.0 | 3-6 min, 6 GB |
+| `scores` | v5, v6, viewer | `viewer_nz/<region>_m_<card>.txt` for the 1 m cards | 1.6 / 1.0 | 3-6 min, 6 GB |
 | `web` | scores, external, hydro | web data (sections, access, gauges, LINZ, hydro, aerial, satellite) into `viewer_nz/`, then a preview site in `web/` (no Basemaps key, no live rain) | 52 / 1.2 | 20-40 min, 4 GB |
 | `rain` | viewer | `rain/weights_gsmap/ecmwf.npz`, `scaling_zones.npz`, `network.npz`; `rain-inputs/` (what the `rain-inputs` branch holds) | 2.8 / 1.0 | 5-8 min, 2-3 GB |
 | `export` | score | `gis/`: GeoPackage, VRTs, the truncation mask per tile, the local catchments of the tiles that hold a dropped gid (below) | 6.4 / 1.4 | 15-25 min, 4 GB, ~2 GB disk (+1.2 MB per tile with a dropped gid) |
@@ -98,8 +101,11 @@ The ten items of the spec's "What consumers lose or must change":
 6. **National table.** `models.national_table` carries `models.FIELDS_1M` when the scored regions have them
    (steps, steepest 100 and 200 m, HAND widths, lake and water shares, DEM source, `stitch`, `outlet_kind`,
    `truncated`, REC2 and LINZ matches, survey year, ...). No relink on a 1 m root.
-7. **Cards.** v1-v4 keep their 8 m scores and results and are archived on the 1 m site; `v5` is trained by the
-   finish and is the default there; `baseline-flow-1m` is the untrained flood-size yardstick with 1 m quantiles.
+7. **Cards.** v1-v4 keep their 8 m scores and results and are archived on the 1 m site; `v5` and `v6` are trained by
+   the finish (`train_card_step`: the same split, labels, LightGBM settings and seed; the card records its held-out
+   and CV `metrics`); `v6` (the rf_lith geology, 2026-11-29) is the default there (the newest card,
+   `models.viewer_models`), `v5` stays selectable; `baseline-flow-1m` is the untrained flood-size yardstick with 1 m
+   quantiles.
 8. **More reaches.** Measured in x12y16: 21,161 reaches (5,233 km) against 19,336 (4,774 km) on 8 m: +9 %; viewer
    reaches of 2 km² or more +7.5 %. The packed reaches take 141-146 bytes per reach against 114-115 (+25 %: the
    seven new columns and longer lines), score files 4 bytes per reach and card as before (two 1 m cards against
@@ -194,11 +200,11 @@ for the 8 m scan and for older merges. The cells of a dropped gid count for the 
 
 ## The switch
 
-`river-finder nz1m switch` refuses until `score`, `table`, `viewer`, `external`, `hydro`, `ml`, `v5`, `scores`,
-`web` and `rain` are done (`--force` overrides). It only writes `config/national.toml`. Then, by hand:
+`river-finder nz1m switch` refuses until `score`, `table`, `viewer`, `external`, `hydro`, `geology`, `ml`, `v5`,
+`v6`, `scores`, `web` and `rain` are done (`--force` overrides). It only writes `config/national.toml`. Then, by hand:
 
-1. Commit `config/national.toml`, `models/v5.json`, `v5.lgb.txt`, `baseline-flow-1m.json`,
-   `evaluations-1m.json`, `models/cv-1m/`, `models/audits/v5_top_runs.csv`.
+1. Commit `config/national.toml`, `models/v5.json`, `v5.lgb.txt`, `v6.json`, `v6.lgb.txt`, `baseline-flow-1m.json`,
+   `evaluations-1m.json`, `models/cv-1m/`, `models/audits/v5_top_runs.csv`, `v6_top_runs.csv`.
 2. `uv run river-finder web build` (it now reads `data/nz1m/viewer_nz`), check it, `web pages --push`.
 3. Refresh the `rain-inputs` branch from `data/nz1m/rain-inputs/` ([`live-rain.md`](live-rain.md)): the hourly
    job checks the reach counts, so live rain fails ("mismatch") between the site switch and this refresh.

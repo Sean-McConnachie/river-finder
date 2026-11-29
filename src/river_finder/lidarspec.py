@@ -268,6 +268,32 @@ FIELDS: list[Field] = [
     _f("rock_age_ma", "Ma", "float32", "ext", "geology", "minimum age of the bed rock unit", "same", "EXTRA rock_age"),
     _f("karst_bed", "0/1", "int8", "ext", "geology", "bed on limestone, marble, dolomite ...", "same",
        "EXTRA karst_bed"),
+    # the cross-country lithology classes (rf_lith; geology.py, docs/geology-rf-lith.md): the side table
+    # geology_rf.parquet (geology.build, nz1m finish step geology), joined by gid in ml.ml_table
+    _f("rf_lith", "", "category", "ext", "geology", "rf_lith class (config/geology/rf_lith.csv) of the GNS unit at the "
+       "midpoint, by the per-unit lookup config/geology/nz_gns.csv (geology.bed); X_none off the map",
+       used_by="ML categorical (card v6)"),
+    _f("bed_strength", "band", "int8", "ext", "geology", "intact-strength band of that unit (ISRM 1981: 1 < 5 MPa ... "
+       "5 > 100 MPa; 0 no data)", "bed_hard (word list)", "EXTRA bed_strength (v6)"),
+    _f("bed_consolidated", "0/1", "int8", "ext", "geology", "the midpoint is on a consolidated unit (not on cover: "
+       "river, glacial, slope deposits ...)", used_by="EXTRA bed_consolidated (v6)"),
+    _f("bed_karst", "0/1", "int8", "ext", "geology", "the lookup's karst flag at the midpoint", "karst_bed",
+       "EXTRA bed_karst (v6)"),
+    _f("wall_dist_m", "m", "float32", "ext", "geology", "midpoint not on a consolidated unit: distance to the boundary "
+       "of the nearest consolidated unit, capped at 500 (500 none); 0 on rock (geology.wall)",
+       used_by="EXTRA wall_dist_m (v6)"),
+    _f("wall_strength", "band", "int8", "ext", "geology", "strength band of that unit (0 none); on rock the bed's own",
+       used_by="EXTRA wall_strength (v6)"),
+    _f("wall_rf_lith", "", "category", "ext", "geology", "rf_lith class of that unit (X_none none); on rock the bed's "
+       "own", used_by="river details (planned)"),
+    _f("upstream_s4_frac", "share", "float32", "ext", "geology", "catchment share on units of strength >= 4: each "
+       "reach's 10 m local catchment (tiles' local_catchment_core.tif) on the rasterised map, local_km2 x local share "
+       "accumulated down the network / accumulated local_km2 (geology.catchment_shares)", "upstream_hard_frac "
+       "(word list)", "EXTRA hard_up_s4 (v6)"),
+    _f("upstream_karst_rf_frac", "share", "float32", "ext", "geology", "the same with the lookup's karst flag",
+       "karst_up_frac (midpoint geology)", "EXTRA karst_up_rf (v6)"),
+    _f("upstream_cons_frac", "share", "float32", "ext", "geology", "the same with the consolidated flag",
+       used_by="QA"),
 
     # --- other external
     _f("d_road_m", "m", "float32", "ext", "ext", "distance to the nearest road (OSM via Overture)", "same",
@@ -406,7 +432,9 @@ CONSUMERS: dict[str, tuple[str, ...]] = {
         "down", "x", "y", "area_km2", "seg_id", "gid", "maf_m3s", "style", "guide_region", "outlet", "rockclass",
         "rockgroup", "mainrock", "rock_age_ma", "karst_bed", "karst_up_frac", "falls_n", "falls_max_h_m", "rapids_n",
         "d_road_m", "hydro", "hydro_scheme", "lon", "lat", "up", "river", "region", "steepest_50m_m_per_km",
-        "gorge_depth_m", "grad_s", "length_m", "valley_width_m", "confinement_ratio", "xs_n", "x1_n"),
+        "gorge_depth_m", "grad_s", "length_m", "valley_width_m", "confinement_ratio", "xs_n", "x1_n", "rf_lith"),
+    "geology (rf_lith side table, geology.build)": ("gid", "down", "local_km2", "x", "y", "area_km2",
+                                                    "upstream_hard_frac"),
     "ml.EXTRA xs_* builders (8 m sections)": ("xs_w10_med", "xs_w20_med", "xs_gorge_lo_med", "xs_a20_med",
                                               "xs_w20_min", "xs_omega10_wm2", "xs_v_q", "xs_omega_q"),
     "xsec.reach_table / hydraulics / derive (xsec.pkl)": tuple(
@@ -450,7 +478,7 @@ TILE_FILES: list[dict] = [
     {"name": "local_catchment_core.tif", "res_m": 10.0, "dtype": "int64", "kept": "yes", "mb": 1.5,
      "what": "gid of the reach each 10 m cell first drains into (centre 2 m cell), over the box cells the tile "
              "owns (core, plus halo cells draining to its core reaches), -1 elsewhere",
-     "used_by": "rain weights, viewer catch.png, GIS, later catchment features"},
+     "used_by": "rain weights, viewer catch.png, GIS, rf_lith catchment shares (geology.py)"},
     {"name": "area_code.tif", "res_m": 10.0, "dtype": "uint8", "kept": "yes", "mb": 5.5,
      "what": "areacode of the in-tile 2 m accumulation, maximum per 10 m cell (keeps 1-cell channels)",
      "used_by": "viewer area.png, rain land mask, GIS"},
@@ -490,6 +518,9 @@ NATIONAL_FILES: list[dict] = [
      "mb": 0.1},
     {"name": "x1.arrow", "what": "all tiles' x1_reach.arrow (replaces xsec.pkl)", "used_by": "ml_table", "mb": 300},
     {"name": "steps.arrow", "what": "all tiles' steps", "used_by": "web, ML", "mb": 55},
+    {"name": "geology_rf.parquet", "what": "the rf_lith geology per reach (bed, wall, catchment shares; key gid): "
+                                           "nz1m finish step geology (geology.build, docs/geology-rf-lith.md)",
+     "used_by": "ml_table (card v6)", "mb": 24},
     {"name": "regions/<slug>/segments_scored.gpkg, segments_table.pkl, ml_table.pkl, external.pkl, hydro.pkl, "
              "model.json, candidates.csv", "what": "as today (nz score, models table, ml table, external attach, "
                                                      "hydro attach), with the new columns",
@@ -499,7 +530,8 @@ FILE_CONSUMERS: dict[str, tuple[str, ...]] = {
     "tiles/<t>/segments_core.gpkg": ("nz.merge_segments", "lidar.tile_coverage", "maf.matched_from_tiles",
                                      "xsec.run_tile", "xsec1m.tile_reaches"),
     "tiles/<t>/local_catchment_core.tif": ("rainfall.weights", "relink.tile_local_km2", "lidar.tile_coverage",
-                                           "viewer_nz.region_files", "nz.export_gis"),
+                                           "viewer_nz.region_files", "nz.export_gis", "geology.local_counts"),
+    "geology_rf.parquet": ("ml.ml_table", "ml.enrich"),
     "tiles/<t>/area_code.tif": ("viewer_nz.region_files", "rainfall.weights (land)", "nz.export_gis"),
     "tiles/<t>/hillshade_24m.tif": ("viewer_nz.region_files", "nz.export_gis"),
     "tiles/<t>/truncated_core.tif": ("viewer_nz.region_files", "nz.export_gis"),

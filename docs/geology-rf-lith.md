@@ -3,7 +3,11 @@
 rf-hyg.14, part 1 (2026-11-29). The NZ geology features rebuilt on the class set proposed in
 [`new-region/06-geology-channel.md`](new-region/06-geology-channel.md) section 3.2, so that a model trained in NZ
 reads the same columns another country can give, and measured with card v5's cross-validation and held-out test.
-Nothing published changed: card v5, the site data, `config/national.toml` and the ML page are as they were.
+
+**Adopted as card v6, 2026-11-29 (owner decision; part 2, [section 8](#8-card-v6-part-2-2026-11-29)).** Recipe
+`gbm_xsec_geo2` is in the model zoo, the features are permanent (`ml.EXTRA`, `ml.CATEGORICAL`, `lidarspec.FIELDS`),
+`nz1m finish` builds the side table (step `geology`) and trains the card (step `v6`), and v6 is the site's default
+model. v5 stays in the registry and on the site's model picker.
 
 **Result: adopt.** The transferable recipe `gbm_xsec_geo2` (v5 with all its NZ-legend geology replaced by `rf_lith`
 columns) beats v5 in every CV repeat: style-matched AUC 0.9397 -> 0.9471 (+0.0075), style x size 0.8259 -> 0.8486
@@ -80,8 +84,9 @@ ignimbrite 1,510, rhyolite pyroclastics 187, Auckland tuff 80, mudstone units wh
 
 ### 2.4 Features per reach: `<root>/geology_rf.parquet`
 
-`river-finder geology features` (~5 min) writes a side table keyed by `gid` that the experiment joins to
-the ML table (`geology.join`); `ml_table.pkl` and every other input stay as they were.
+`river-finder geology features` (~5 min; `nz1m finish` step `geology`) writes a side table keyed by `gid` that
+`ml.ml_table` joins to the ML table (`ml.join_geology_rf`, `geology.join`; `ml.enrich(geology=True)` for other frames
+of national reaches).
 
 | Feature | Column | Definition |
 |---|---|---|
@@ -235,17 +240,18 @@ the old flags and scores lower. The diagnostics show where the gain comes from: 
 (`gbm_xsec_s4` alone gets 85 % of the CV style-matched gain) and the valley-wall bedrock (`gbm_xsec_wall`, about
 40 % of it on its own); together in (b) they add up to more than either.
 
-What adoption takes (not done here: the published card, site and config are unchanged):
+What adoption took (part 2, done 2026-11-29; section 8):
 
-1. Move `geology.FEATURES_RF` into `ml.EXTRA` and `rf_lith` into `ml.CATEGORICAL`, add `gbm_xsec_geo2` to `ml.ZOO`,
-   and declare the side-table fields in `lidarspec.FIELDS` (stage `ext`, group geology) so `test_lidarspec` keeps
-   every consumer's field produced.
-2. Run `geology features` as a step of `nz1m finish` after the joins (it needs the tiles' `local_catchment_core.tif`
-   and `merge.json`), and join `geology_rf.parquet` in `ml.ml_table` / `ml.enrich`.
-3. Train and evaluate a new card (`models train --kind gbm --recipe gbm_xsec_geo2 --name v6`, `models evaluate`), then
-   the usual web data / rain inputs steps (`live-build-1m` memory) on the user's go-ahead.
-4. Optionally drop `bed_consolidated` and `bed_karst` (zero gain), and use strength >= 4 instead of `hard_rock` for
-   `bed_hard` in the viewer and the 8 m pipeline (`context.hard_rock`), so the map and the model say the same.
+1. `geology.FEATURES_RF` moved into `ml.EXTRA` (group `geology_rf`) and `rf_lith` into `ml.CATEGORICAL`,
+   `gbm_xsec_geo2` added to `ml.ZOO` (`ml.rf_geology` builds its feature order), the side-table fields declared in
+   `lidarspec.FIELDS` (stage `ext`, group geology).
+2. `geology features` is the `nz1m finish` step `geology` (after `table`, before `ml`), and `ml.ml_table` /
+   `ml.enrich` join `geology_rf.parquet`.
+3. Card v6 trained (`nz1m finish` step `v6`, the same as `models train --kind gbm --recipe gbm_xsec_geo2 --name v6`)
+   and evaluated, scored for the web and made the default.
+4. Not done (open): drop `bed_consolidated` and `bed_karst` (zero gain; v6 keeps them so it reproduces the
+   experiment's booster), and use strength >= 4 instead of `hard_rock` for `bed_hard` in the viewer and the 8 m
+   pipeline (`context.hard_rock`), so the map and the model say the same.
 
 Watch: Taranaki and Otago lose a little in LORO. The non-welded ignimbrite rule (strength 2) is the least certain
 one and matters in the central North Island, where the ignimbrite is (GNS `descr`, not fetched, may settle it).
@@ -268,14 +274,21 @@ one and matters in the central North Island, where the ignimbrite is (GNS `descr
 |---|---|
 | `config/geology/rf_lith.csv` | the class set (all countries) |
 | `config/geology/nz_gns.csv` | the GNS per-unit lookup (decision table) |
-| `src/river_finder/geology.py` | loader, classification, bed / wall / catchment features, side table, recipes, experiment |
-| `tests/test_geology.py` | lookup loader and semantics, the NZ fixes, bed and wall, boundary pieces, catchment shares, join, recipes |
+| `src/river_finder/geology.py` | loader, classification, bed / wall / catchment features, side table, experiment recipes, experiment |
+| `src/river_finder/ml.py` | the features (`EXTRA`, group `geology_rf`; `CATEGORICAL` `rf_lith`), recipe `gbm_xsec_geo2` (`ZOO`, `rf_geology`), the join (`join_geology_rf`, `enrich(geology=True)`), `card_metrics` |
+| `src/river_finder/nz1mfinish.py` | steps `geology` and `v6` (`train_card_step`) |
+| `tests/test_geology.py` | lookup loader and semantics, the NZ fixes, bed and wall, boundary pieces, catchment shares, join, recipes, the ML-table join, card metrics, the finish steps, the registry default |
 | `data/nz1m/geology_rf.parquet` | the side table (gitignored) |
+| `data/nz1m/analysis/geology-rf_lith/features.json` | the side table's counts and check, from the finish step |
+| `models/v6.json`, `models/v6.lgb.txt`, `models/audits/v6_top_runs.csv` | card v6, its booster and audit |
 | `data/analysis/geology-rf_lith/` | `features.json`, `lookup_summary.csv`, `units.csv`, `cv_results.json` (full `ml.summarise` output), `heldout.json` (per seed and river), `oof.npz`, `summary.md` |
 | `models/cv-1m/geology-rf_lith.json` | compact results (CV, paired gains, LORO, held-out, importances) |
 
 ```bash
 uv run river-finder geology lookup       # apply the lookup to every GNS unit (seconds)
-uv run river-finder geology features     # side table for the live root (~5 min)
+uv run river-finder geology features     # side table for the live root (~5 min; = nz1m finish --steps geology)
 uv run river-finder geology experiment   # CV + LORO + held-out for the six recipes (~35 min)
+# part 2: the side table, ML table, CV (zoo + gbm_xsec_geo2), card v6, evaluations, scores, web preview
+uv run river-finder nz1m finish --steps geology ml cv v5 v6 evaluate scores web --web-only hydro
+uv run river-finder ml audit --model v6  # models/audits/v6_top_runs.csv (the v6 step writes it too)
 ```

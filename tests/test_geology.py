@@ -1,6 +1,8 @@
 """The rf_lith class set, the GNS per-unit lookup and the geology features (bed, wall, catchment shares) on synthetic
 data (rf-hyg.14)."""
 
+import json
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -218,7 +220,7 @@ def test_local_counts_and_catchment_shares(tmp_path):
     assert sh["local_cells_10m"].tolist() == [10000, 10000, 5000, 100, 0]
 
 
-def test_side_table_join_and_registered_recipes(tmp_path, monkeypatch):
+def test_side_table_join_and_permanent_recipes(tmp_path, monkeypatch):
     side = pd.DataFrame({"gid": [1, 2], "rf_lith": ["S_weak", "M_foliated"], "bed_strength": [2, 4],
                          "bed_consolidated": [1, 1], "bed_karst": [0, 0], "wall_dist_m": [0.0, 0.0],
                          "wall_strength": [2, 4], "wall_rf_lith": ["S_weak", "M_foliated"],
@@ -228,18 +230,19 @@ def test_side_table_join_and_registered_recipes(tmp_path, monkeypatch):
     t = pd.DataFrame({"gid": [2, 3, 1], "rf_lith": ["old", "old", "old"]})
     j = G.join(t, tmp_path / G.SIDE_TABLE, log=lambda m: None)
     assert j["rf_lith"].tolist() == ["M_foliated", G.NONE, "S_weak"] and j["upstream_s4_frac"].isna().sum() == 1
-    before, cbefore = dict(ml.EXTRA), dict(ml.CATEGORICAL)
     a, b, c, *_ = G.specs()
-    assert a is ml.spec_by_id("gbm_xsec")
+    assert a is ml.spec_by_id("gbm_xsec") and b is ml.spec_by_id("gbm_xsec_geo2")      # (b) is in the zoo (card v6)
     assert not set(b.features + b.categorical) & {*G.OLD_NZ, "rockclass", "rockgroup"}
     assert set(G.NEW) <= set(b.features) and b.categorical == ["rf_lith"] and "rock_age" in b.features
     assert c.features[:len(a.features)] == a.features and set(G.NEW) <= set(c.features)
-    with G.registered():
-        assert all(k in ml.EXTRA for k in G.FEATURES_RF) and "rf_lith" in ml.CATEGORICAL
-        X = ml.matrix(j.fillna(0), ["hard_up_s4", "bed_strength", "wall_dist_m"])
-        assert X.shape == (3, 3) and X[0, 0] == 0.9
-    assert ml.EXTRA == before and ml.CATEGORICAL == cbefore
+    assert all(ml.EXTRA[k][2] == "geology_rf" and ml.describe(k) != k for k in G.FEATURES_RF)
+    assert {k for k, v in ml.EXTRA.items() if v[2] == "geology_rf"} == set(G.FEATURES_RF)
+    assert set(G.CATEGORICAL_RF) <= set(ml.CATEGORICAL) and set(ml.RF_COLS) <= set(G.SIDE_COLS)
+    X = ml.matrix(j.fillna(0), ["hard_up_s4", "bed_strength", "wall_dist_m"])
+    assert X.shape == (3, 3) and X[0, 0] == 0.9
     assert list(ml._cats(pd.DataFrame({"area_km2": [3.0], "rockclass": ["schist"]})).columns) == ["rockclass"]
+    cats = ml._cats(pd.DataFrame({"area_km2": [3.0, 3.0], "rockclass": ["schist"] * 2, "rf_lith": ["S_weak", "X_none"]}))
+    assert list(cats.columns) == ["rockclass", "rf_lith"] and list(cats["rf_lith"].cat.categories) == ["S_weak", "X_none"]
 
 
 def test_geology_recipe_trains_a_card_with_its_own_seed(monkeypatch):
@@ -268,12 +271,161 @@ def test_geology_recipe_trains_a_card_with_its_own_seed(monkeypatch):
     spec = G.specs(["gbm_xsec_geo2"])[0]
     spec = ml.Spec(spec.id, "gbm", spec.title, [f for f in spec.features if not f.startswith("x1_")],
                    spec.categorical)
-    with G.registered():
-        c1, _ = ml.train_card(t, mapped, split, "g1", "t", "", spec=spec, order=9)
-        c2, _ = ml.train_card(t, mapped, split, "g2", "t", "", spec=spec, order=9, seed=ml.SEED + 1)
-        lg = ml.gbm_logits(c1, t)
+    c1, _ = ml.train_card(t, mapped, split, "g1", "t", "", spec=spec, order=9)
+    c2, _ = ml.train_card(t, mapped, split, "g2", "t", "", spec=spec, order=9, seed=ml.SEED + 1)
+    lg = ml.gbm_logits(c1, t)
     assert c1["recipe"] == "gbm_xsec_geo2" and c1["categorical"] == ["rf_lith"] and c1["seed"] == ml.SEED
     assert c2["seed"] == ml.SEED + 1 and c1["booster_sha256"] != c2["booster_sha256"]
     assert c1["importance"]["hard_up_s4"] > 0.5
     pos = np.concatenate([m.rows for m in mapped if m.key in split["train"]])
     assert lg[pos].mean() > np.delete(lg, pos).mean()
+
+
+# ---------------------------------------------------------------------------------------------- adopted as card v6
+V6_FEATURES = ["gradient", "steep50", "ksn", "power", "maf", "gorge", "head", "plateau", "hard_up_s4", "bed_strength",
+               "bed_consolidated", "wall_dist_m", "wall_strength", "knick", "melton", "h_to_w", "valley_w", "confine",
+               "bed_karst", "karst_up_rf", "rock_age", "x1_w10", "x1_w20", "x1_wall", "x1_vf", "x1_b", "x1_ffbf",
+               "x1_bank", "x1_steep", "x1_rough", "x1_dropconc"]
+
+
+def _side(gids, rng):
+    n = len(gids)
+    lith = rng.choice(["S_strong", "U_alluvial", "M_foliated"], n)
+    return pd.DataFrame({"gid": np.asarray(gids, np.int64), "rf_lith": lith, "bed_strength": rng.integers(0, 6, n),
+                         "bed_consolidated": (lith != "U_alluvial").astype(np.int8), "bed_karst": 0,
+                         "wall_dist_m": rng.uniform(0, 500, n).astype(np.float32), "wall_strength": rng.integers(0, 6, n),
+                         "wall_rf_lith": lith, "upstream_s4_frac": rng.random(n).astype(np.float32),
+                         "upstream_karst_rf_frac": 0.0, "upstream_cons_frac": 1.0})
+
+
+def test_gbm_xsec_geo2_is_in_the_zoo_in_the_experiments_order():
+    s = ml.spec_by_id("gbm_xsec_geo2")
+    assert s.kind == "gbm" and s.categorical == ["rf_lith"] and s.features == V6_FEATURES
+    assert ml.rf_geology(ml.BASE + ml.TERRAIN + ml.XSEC) == V6_FEATURES     # the order reproduces the booster
+    assert ml.uses_rf(s.features) and ml.uses_rf(["rf_lith"]) and not ml.uses_rf(ml.spec_by_id("gbm_xsec").features)
+    assert ml.sections_of(s.features) == "1m" and "gbm_xsec" in [x.id for x in ml.ZOO]   # v5's recipe stays
+    from river_finder import mlpage
+
+    assert set(G.FEATURES_RF) <= set(mlpage.SHOW)
+
+
+def test_ml_table_joins_the_side_table_and_enrich_needs_it(tmp_path):
+    from test_ml import _synthetic_table
+
+    from river_finder import national
+
+    t = _synthetic_table(20, 6).assign(gid=lambda f: 13224 * 10**6 + np.arange(len(f)))
+    spec = ml.Spec("geo", "gbm", "", ["hard_up_s4", "wall_strength", "maf"], ["rf_lith"])
+    assert not ml.available(t, spec) and ml.available(t, ml.spec_by_id("gbm_terrain"))
+    assert ml.join_geology_rf(t, tmp_path / G.SIDE_TABLE) is None                   # no side table: left out
+    with pytest.raises(KeyError, match="rf_lith"), national.using_root(tmp_path):
+        ml.enrich(t, geology=True)
+    side = _side(t["gid"].iloc[:-3], np.random.default_rng(1))                       # 3 reaches not in it
+    side.to_parquet(tmp_path / G.SIDE_TABLE)
+    with national.using_root(tmp_path):
+        assert ml.geology_rf_path() == tmp_path.resolve() / G.SIDE_TABLE
+        f = ml.enrich(t, geology=True)
+        assert ml.enrich(f, geology=True) is f                                       # has them: unchanged
+        s = ml.sync_geology_rf(t, log=lambda m: None)
+        with pytest.raises(KeyError, match="rf_lith"):
+            ml.enrich(t.drop(columns="gid"), geology=True)
+    assert set(ml.RF_COLS) <= set(f.columns) and ml.available(f, spec)
+    assert (f["rf_lith"].iloc[-3:] == G.NONE).all() and f["upstream_s4_frac"].iloc[-3:].isna().all()
+    assert np.allclose(f["upstream_s4_frac"].iloc[:-3].to_numpy(), side["upstream_s4_frac"].to_numpy())
+    assert s["rf_lith"].tolist() == f["rf_lith"].tolist()
+    X = ml.matrix(f, spec.features)                                                  # NaN (not in the table) -> 0
+    assert np.isfinite(X).all() and X[-1, 0] == 0
+    assert ml.enrich(t) is t                                                         # without geology=True: as before
+
+
+def test_card_metrics_record_heldout_and_recipe_cv(tmp_path, monkeypatch):
+    from river_finder import models as M
+
+    calls = []
+
+    def fake_eval(card, t, mapped, split, coords="any"):
+        calls.append(coords)
+        return {"test_rivers": 3, "test_reaches": 30, "auc": 0.9 if coords == "any" else 0.95,
+                "auc_style_matched": 0.8, "rivers": [{"key": "x"}]}
+
+    monkeypatch.setattr(M, "evaluate", fake_eval)
+    monkeypatch.setattr(ml, "cv_dir", lambda: tmp_path / "cv-1m")
+    card = {"id": "v9", "recipe": "gbm_xsec_geo2"}
+    m = ml.card_metrics(card, None, [], {"name": "s"})
+    assert calls == ["any", "sourced"] and m["split"] == "s" and m["cv"] is None
+    assert m["heldout"]["any"]["auc"] == 0.9 and m["heldout"]["sourced"]["auc"] == 0.95
+    assert m["heldout"]["any"]["recall_top10"] is None and "rivers" not in m["heldout"]["any"]
+    (tmp_path / "cv-1m").mkdir()
+    (tmp_path / "cv-1m" / "results.json").write_text(json.dumps({"created": "c", "folds": 5, "repeats": 5, "models": [
+        {"id": "gbm_xsec_geo2", "cv": {"auc_style": {"mean": 0.947, "sd": 0.002, "fold_sd": 0.01}},
+         "loro": [{"auc_style": 0.9}, {"auc_style": 0.94}]}]}))
+    cv = ml.card_metrics(card, None, [], {"name": "s"})["cv"]
+    assert cv["auc_style"] == {"mean": 0.947, "sd": 0.002} and cv["loro_auc_style"] == 0.92 and cv["repeats"] == 5
+
+
+def test_finish_builds_the_side_table_before_the_ml_table_and_trains_v6(tmp_path, monkeypatch):
+    from river_finder import models as M
+    from river_finder import national
+    from river_finder import nz1mfinish as F
+
+    names = [s.name for s in F.STEPS]
+    assert names.index("geology") < names.index("ml") and "geology" in F.BY_NAME["ml"].needs
+    assert names.index("cv") < names.index("v6") < names.index("evaluate")
+    assert "v6" in F.BY_NAME["evaluate"].needs and "v6" in F.BY_NAME["scores"].needs
+    assert {"geology", "ml", "cv", "v6", "evaluate", "scores", "web"} <= F._dependents("geology") | {"geology"}
+    assert {"geology", "v5", "v6"} <= set(F.REQUIRED_FOR_SWITCH)
+    assert F.V6_RECIPE == "gbm_xsec_geo2" and F.V6_RECIPE in F.CARD_TEXT
+    md = tmp_path / "models"
+    M.set_models_dir(md)
+    try:
+        md.mkdir()
+        (md / "v6.json").write_text(json.dumps({"id": "v6", "data": "1m", "labels": {"positives": 7}}))
+        ctx = F.Ctx(root=tmp_path, inputs=tmp_path, merge=tmp_path, tiles=tmp_path, ref8m=tmp_path,
+                    log=lambda m: None)
+        assert F.step_v6(ctx) == {"card": str(md / "v6.json"), "trained": False, "positives": 7}   # frozen
+        (md / "v7.json").write_text(json.dumps({"id": "v7", "labels": {"positives": 1}}))             # an 8 m card
+        with pytest.raises(SystemExit, match="--v6-id"):
+            F.step_v6(F.Ctx(**{**ctx.__dict__, "v6_id": "v7"}))
+        seen = {}
+
+        def fake_build(root, analysis_dir=None, log=print):
+            seen.update(root=root, ad=analysis_dir)
+            analysis_dir.mkdir(parents=True)
+            (analysis_dir / "features.json").write_text(json.dumps({
+                "reaches": 3, "units": 2, "check_old_flag": {"pearson": 1.0},
+                "domain": {"on_cover": 0.5, "rf_lith": {"S_weak": 3}}}))
+            (root / G.SIDE_TABLE).write_bytes(b"x")
+            return root / G.SIDE_TABLE
+
+        monkeypatch.setattr(G, "build", fake_build)
+        out = F.step_geology(ctx)
+        assert seen["root"] == tmp_path and seen["ad"] == tmp_path / "analysis" / "geology-rf_lith"
+        assert out["reaches"] == 3 and out["domain"] == {"on_cover": 0.5} and out["bytes"] == 1
+    finally:
+        M.set_models_dir(national.REPO_ROOT / "models")
+
+
+def test_card_v6_is_the_site_default_and_v5_stays(tmp_path):
+    """The committed registry: v6 (rf_lith geology) is the 1 m site's default model, v5 is still offered."""
+    import hashlib
+
+    from river_finder import models as M
+    from river_finder import national
+
+    root = tmp_path / "nz1m"
+    root.mkdir()
+    pd.DataFrame({"gid": [1]}).to_parquet(root / "network.parquet")      # reads as a 1 m root
+    with national.using_root(root):
+        reg = M.viewer_models()
+    assert reg["default"] == "v6" and {"v5", "v6"} <= {c["id"] for c in reg["models"]}
+    v5, v6 = M.load_card("v5"), M.load_card("v6")
+    assert v6["recipe"] == "gbm_xsec_geo2" and v6["features"] == V6_FEATURES and v6["categorical"] == ["rf_lith"]
+    assert v6["data"] == "1m" and v6["seed"] == v5["seed"] == ml.SEED and v6["gbm_params"] == v5["gbm_params"]
+    assert v6["neg_sample"] == v5["neg_sample"] and v6["order"] > v5["order"]
+    assert {k: v6["labels"][k] for k in ("split", "variant", "positives", "training_reaches", "test_rivers")} == \
+        {k: v5["labels"][k] for k in ("split", "variant", "positives", "training_reaches", "test_rivers")}
+    assert set(v6["categories"]["rf_lith"]) <= set(G.load_classes().index)
+    m = v6["metrics"]
+    assert m["split"] == "guides-v1" and m["heldout"]["any"]["test_rivers"] == 49 and m["cv"]["recipe"] == v6["recipe"]
+    text = (M.MODELS_DIR / v6["booster_file"]).read_text()
+    assert hashlib.sha256(text.encode()).hexdigest() == v6["booster_sha256"]

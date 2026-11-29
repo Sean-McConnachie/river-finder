@@ -160,10 +160,12 @@ def _models(args):
 
             t = ml.ml_table(log=log)
             mapped = M.map_sections(t, M.all_sections(args.labels))
-            card, text = ml.train_card(t, mapped, M.load_split(args.split), args.name, args.title or args.name,
-                                       args.description or "", spec_id=args.recipe)
+            split = M.load_split(args.split)
+            card, text = ml.train_card(t, mapped, split, args.name, args.title or args.name, args.description or "",
+                                       spec_id=args.recipe)
+            card["metrics"] = ml.card_metrics(card, t, mapped, split)   # held-out test + the recipe's CV
             log(f"train -> {ml.save_gbm(card, text)}: {card['labels']['positives']} positive reaches, "
-                f"{card['train_seconds']} s")
+                f"{card['train_seconds']} s; held-out {json.dumps(card['metrics']['heldout']['any'])}")
         else:
             mapped = M.map_sections(table, M.all_sections(args.labels))
             card = M.train(table, mapped, M.load_split(args.split), args.name, args.title or args.name,
@@ -420,7 +422,8 @@ def main(argv: list[str] | None = None) -> None:
                                      "nz1mlakes.py, nz1mmerge.py; docs/nz1m-tile-job.md, docs/nz1m-merge.md)")
     pq.add_argument("step", choices=["plan", "tile", "check", "lakes", "merge", "finish", "switch", "status"],
                     help="finish: everything downstream of the merge into the root, resumable (joins, nz score, "
-                         "models table, viewer, external, hydro, lidar, ml table + CV + card v5, scores, web data, "
+                         "models table, viewer, external, hydro, lidar, rf_lith geology, ml table + CV + cards v5 and "
+                         "v6, scores, web data, "
                          "rain inputs, GIS, reference comparison, section audit; docs/nz1m-finish.md); status: the "
                          "finish steps done; switch: point config/national.toml at the root (--back: at data/nz)")
     pq.add_argument("tiles", nargs="*", help="32 km tile ids such as q11y15 (a quarter of x05y07); lakes: survey "
@@ -440,6 +443,8 @@ def main(argv: list[str] | None = None) -> None:
     pq.add_argument("--cv-models", nargs="*", default=None, help="finish cv: only these recipes")
     pq.add_argument("--v5-id", default="v5", help="finish v5: card id")
     pq.add_argument("--v5-recipe", default="gbm_xsec", help="finish v5: model-zoo recipe")
+    pq.add_argument("--v6-id", default="v6", help="finish v6: card id")
+    pq.add_argument("--v6-recipe", default="gbm_xsec_geo2", help="finish v6: model-zoo recipe")
     pq.add_argument("--refs", action="store_true", help="finish viewer: keep the 5 m reference areas in the viewer")
     pq.add_argument("--web-only", nargs="*", default=None, help="finish web: only these web data steps")
     pq.add_argument("--back", action="store_true", help="switch: back to data/nz")
@@ -670,8 +675,8 @@ def main(argv: list[str] | None = None) -> None:
                 F.finish(args.root, steps=args.steps, force=args.force, merge=args.merge, tiles=args.tiles_dir,
                          inputs=args.inputs, ref8m=args.ref8m, models_dir=args.models_dir, log=log,
                          cv_repeats=args.repeats,
-                         cv_models=args.cv_models, v5_id=args.v5_id, v5_recipe=args.v5_recipe, refs=args.refs,
-                         web_steps=args.web_only)
+                         cv_models=args.cv_models, v5_id=args.v5_id, v5_recipe=args.v5_recipe, v6_id=args.v6_id,
+                         v6_recipe=args.v6_recipe, refs=args.refs, web_steps=args.web_only)
         else:
             from . import nz1mcheck
 

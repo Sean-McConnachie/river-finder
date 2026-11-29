@@ -301,6 +301,16 @@ cells/s). Country: ~200 tiles x ~75 s = **~4 h** on top of the ~15 h of streamin
 | `mainrock` |  | category | ext | GNS main rock at the midpoint | same | karst_bed |
 | `rock_age_ma` | Ma | float32 | ext | minimum age of the bed rock unit | same | EXTRA rock_age |
 | `karst_bed` | 0/1 | int8 | ext | bed on limestone, marble, dolomite ... | same | EXTRA karst_bed |
+| `rf_lith` |  | category | ext | rf_lith class (config/geology/rf_lith.csv) of the GNS unit at the midpoint, by the per-unit lookup config/geology/nz_gns.csv (geology.bed); X_none off the map | new | ML categorical (card v6) |
+| `bed_strength` | band | int8 | ext | intact-strength band of that unit (ISRM 1981: 1 < 5 MPa ... 5 > 100 MPa; 0 no data) | bed_hard (word list) | EXTRA bed_strength (v6) |
+| `bed_consolidated` | 0/1 | int8 | ext | the midpoint is on a consolidated unit (not on cover: river, glacial, slope deposits ...) | new | EXTRA bed_consolidated (v6) |
+| `bed_karst` | 0/1 | int8 | ext | the lookup's karst flag at the midpoint | karst_bed | EXTRA bed_karst (v6) |
+| `wall_dist_m` | m | float32 | ext | midpoint not on a consolidated unit: distance to the boundary of the nearest consolidated unit, capped at 500 (500 none); 0 on rock (geology.wall) | new | EXTRA wall_dist_m (v6) |
+| `wall_strength` | band | int8 | ext | strength band of that unit (0 none); on rock the bed's own | new | EXTRA wall_strength (v6) |
+| `wall_rf_lith` |  | category | ext | rf_lith class of that unit (X_none none); on rock the bed's own | new | river details (planned) |
+| `upstream_s4_frac` | share | float32 | ext | catchment share on units of strength >= 4: each reach's 10 m local catchment (tiles' local_catchment_core.tif) on the rasterised map, local_km2 x local share accumulated down the network / accumulated local_km2 (geology.catchment_shares) | upstream_hard_frac (word list) | EXTRA hard_up_s4 (v6) |
+| `upstream_karst_rf_frac` | share | float32 | ext | the same with the lookup's karst flag | karst_up_frac (midpoint geology) | EXTRA karst_up_rf (v6) |
+| `upstream_cons_frac` | share | float32 | ext | the same with the consolidated flag | new | QA |
 
 #### Cross-sections (1 m sections, rf-lxa.4)
 
@@ -496,6 +506,7 @@ catchment and accumulated down the network without re-routing.
 | `merge.json` | the merge report: links and outlets by kind, unresolved exits, cycles, lake nodes (replaces `relink_log.csv`, `unresolved_gt200.csv`) | 0.1 |
 | `x1.arrow` | all `x1_reach.arrow` (replaces `xsec.pkl`) | ~300 |
 | `steps.arrow` | all tiles' steps | ~55 |
+| `geology_rf.parquet` | the rf_lith geology per reach (bed, wall, catchment shares; `nz1m finish` step `geology`, [`geology-rf-lith.md`](geology-rf-lith.md)); joined by `ml_table` for card v6 | ~24 |
 | `regions/<slug>/segments_scored.gpkg`, `segments_table.pkl`, `ml_table.pkl`, `external.pkl`, `hydro.pkl`, `model.json`, `candidates.csv` | as today, with the new columns | ~3,500 |
 
 ### National size estimate

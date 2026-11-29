@@ -114,8 +114,9 @@ uv run river-finder nz1m lakes survey <qid|x0,y0,x1,y1...>|build; nz1m merge [qi
                                           # -> data/nz1m/lakes.gpkg, network.parquet, reaches.parquet, merge.json (~5 min; docs/nz1m-merge.md)
 uv run river-finder nz1m finish [--steps ...]; nz1m status; nz1m switch [--back]  # after the 1 m merge: joins (LINZ
                                           # names, geology, survey), nz score, models table, viewer, external, hydro, lidar,
-                                          # ml table + CV + card v5, scores, web data, rain inputs, GIS, reference comparison,
-                                          # section audit -> data/nz1m (~3-4 h, < 8 GB, resumable; docs/nz1m-finish.md)
+                                          # rf_lith geology, ml table + CV + cards v5 and v6 (v6 = site default), scores, web data,
+                                          # rain inputs, GIS, reference comparison, section audit -> data/nz1m (~3-4 h, < 8 GB,
+                                          # resumable; docs/nz1m-finish.md)
 uv run river-finder xsec1m tiles|check|study|select|spacing|storage|figure  # 1 m LiDAR cross-sections (rf-lxa.4): sections every
                                           # 25 m re-centred on the 1 m channel, channel-shape features, keep list, rf-lxa.3 storage
                                           # spec -> data/analysis/lidar-xsec/ (14 tiles ~25 min, < 6 GB; docs/cross-sections-1m.md)
@@ -124,7 +125,11 @@ uv run river-finder nz xsec [tiles]; xsec <region>  # 8 m DEM cross-sections per
                                           # constriction) -> data/nz/xsec.pkl (~65 min, < 2 GB, resumable; docs/cross-sections.md)
 uv run river-finder ml table|explore|cv|page|audit  # ML: features, grouped repeated 5-fold OOF + LORO, ML page (~10 min);
                                           # audit: top unlisted runs of a model -> models/audits/
-uv run river-finder models train --kind gbm --recipe gbm_terrain --name v3  # LightGBM registry card (+ v3.lgb.txt)
+uv run river-finder models train --kind gbm --recipe gbm_terrain --name v3  # LightGBM registry card (+ v3.lgb.txt);
+                                          # live card: v6 (recipe gbm_xsec_geo2), v5 (gbm_xsec) still selectable
+uv run river-finder geology lookup|features|experiment  # cross-country lithology classes rf_lith (config/geology/): unit
+                                          # lookup audit, per-reach side table <root>/geology_rf.parquet (~5 min; v6 reads it),
+                                          # recipe experiment (~35 min) (docs/geology-rf-lith.md)
 uv run river-finder rain weights --grid gsmap|ecmwf|all; rain status  # rainfall: 0.1° cell -> local-catchment weights -> data/nz/rain/ (~4 min; config/rainfall.toml)
 uv run river-finder rain ecmwf [--run latest|YYYYMMDDHH] [--obs] [--fc] [--reader openmeteo-s3|ecmwf-s3]  # ECMWF IFS hourly rain:
                                           # observed proxy to now (each hour from the newest run, leads 1-18) + next 24 h -> data/nz/rain/obs|fc_ecmwf.npz + .json (~1 min, ~35 MB)
