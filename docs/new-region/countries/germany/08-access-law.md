@@ -96,7 +96,7 @@ restrict it. The section numbers below are **U** unless marked; the instruments 
 | Group, boat or person cap | Ammer: groups of more than five boats banned, max two persons per boat; Nürnberg Pegnitz groups max three, Rednitz max six; Isar max 12 persons per craft; Wiesent rental: 101 trips per section and day | per group, per boat, per day; private vs commercial | [V 2026-11-29] |
 | Craft-type ban (added 2026-11-29) | Ammer: rafting, inflatables and rafts banned except "Schlauchcanadier"; Nürnberg: SUP and rafting banned below Lederersteg, SUP on the Rednitz; max length 6 m, width 1.5 m | craft class list | [V 2026-11-29] |
 | Commercial or training ban | Ammer: commercial and training trips banned; boat rental needs a permit everywhere (Art. 28 Abs. 5 BayWG) | user class | [V 2026-11-29] |
-| General ban | National parks Bayerischer Wald and Berchtesgaden (§ 9 Abs. 4 Nr. 1); NSG Obere Ilz; Nürnberg Pegnitz km 18.20-11.33 and 10.00-6.49; Marienklause (München); side and old arms in Nürnberg | polygon or river stretch | [V 2026-11-29] |
+| General ban | National parks Bayerischer Wald and Berchtesgaden (§ 9 Abs. 4 Nr. 1); Nürnberg Pegnitz km 18.20-11.33 and 10.00-6.49; Marienklause (München); side and old arms in Nürnberg | polygon or river stretch | [V 2026-11-29] |
 | Seasonal closure | Ammer 16.10.-30.04.; Isar outside 1 June-15 Oct; Nürnberg Pegnitz 1 Mar-15 Jul, Rednitz 1 Mar-30 Jun; reason given for the Isar: spawning of brown trout, huchen and grayling ends by 1 June | recurring date ranges | [V 2026-11-29] |
 | Landing ban (UV) and designated landing points | Ammer: landing on banks, islands and gravel bars banned except at listed put-in, portage and rest points; Nürnberg: no landing on gravel or sand bars; DKV code "UV" = Uferbetretungsverbot | points or bank lines | [V 2026-11-29] |
 | Rule in court | Fränkische Saale (suspended from 1 Mar 2025, revoked 8 May 2025); Isar (upheld 13.05.2022); Wiesent (VG Bayreuth 2022, BayVGH 2024) | status `contested` with date; then `revoked` | [V 2026-11-29] |
@@ -167,7 +167,10 @@ parking (Overture `base/infrastructure` `parking`) and gates (`barrier` `gate`, 
 
 1. **Thousands of instruments.** 16 water laws, about 400 Kreise and kreisfreie Städte, plus every NSG-VO,
    national-park ordinance and fish-protection ordinance along a river. A river with no Befahrungsregelung can still
-   be banned by the NSG ordinance it flows through (NSG Obere Ilz [V 2026-11-29]).
+   be closed or restricted by the NSG ordinance it flows through: the NSG Obere Ilz ordinance (Ausgabe 09/2005) allows
+   canoes, kayaks and Canadians only from 1 July to 30 April and only from listed put-ins, so the Ilz there is
+   **seasonal**, not a total ban (corrected 2026-11-29: was listed as a general ban; see `03-known-runs.md`
+   verification addendum) [V 2026-11-29].
 2. **Natura 2000 status is not a ban**, but it triggers rules and lawsuits (Wiesent, Isar). Do not mark FFH or SPA
    reaches as closed. Flag them "sensitive".
 3. **Rules change and get suspended or revoked** (Fränkische Saale: banned 9 Feb 2024, suspended from 1 Mar 2025,
