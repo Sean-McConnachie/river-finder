@@ -1,11 +1,12 @@
 # The country profile (rf-hyg.13): the values river-finder used to hard-code for New Zealand. Read by
-# src/river_finder/country.py; every module takes its working CRS, vertical datum, national boxes and sea / tidal
-# heights from here. $RIVER_FINDER_COUNTRY points at another profile file for one process (a path, relative to the
+# src/river_finder/country.py; every module takes its working CRS, vertical datum, national boxes, sea / tidal
+# heights and the words of river names from here. $RIVER_FINDER_COUNTRY points at another profile file for one process (a path, relative to the
 # repository root or absolute), as $RIVER_FINDER_NZ does for the national data root (config/national.toml).
 #
 # Adapters of New Zealand sources (LINZ, NIWA REC2 and floods, GNS geology, Stats NZ councils, the nz-elevation
 # bucket) keep their sources' own CRS (NZTM2000) and raise under a profile whose working CRS is not NZTM2000, so a
-# non-NZ profile cannot mix the two. A profile for another country needs every key below (no NZ fallback).
+# non-NZ profile cannot mix the two. A profile for another country needs every key below (no NZ fallback; only
+# [names.aliases] may be left out).
 
 [country]
 id = "nz"                    # "nz" keeps the New Zealand-only code paths (country.is_nz)

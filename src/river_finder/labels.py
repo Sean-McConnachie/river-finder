@@ -56,8 +56,9 @@ class Section:
 _SIGN = {"+": 1 / 3, "-": -1 / 3, "": 0.0}
 _WW_MARK = re.compile(r"\bWW|\bZW[ABC]?\b")
 _WW_PREFIX = re.compile(r"\bWW\s*")
+# a grade token and its sign; a "-" followed by another grade separates a range ("III-IV"), else it is a minus
 _WW_TOKEN = re.compile(r"(?<![A-Z0-9.])(ZW[ABC]?|VI|IV|V|III|II|I|X|U|[1-6](?:\.\d)?)"
-                       r"(\+|-(?![\s\-–—]*(?:ZW|VI|IV|V|III|II|I|X|U|\d)))?(?![A-Z0-9])")   # "-" before a grade: a range
+                       r"(\+|-(?![\s\-–—]*(?:ZW|VI|IV|V|III|II|I|X|U|\d)))?(?![A-Z0-9])")
 _WW_GAP = re.compile(r"[\s\-–—/,;]*")
 _PARENS = re.compile(r"\(([^)]*)\)")
 UNRUNNABLE = frozenset({"x", "u", "unfahrbar", "nicht fahrbar", "nesjizdne", "nesjizdny", "nesjizdna", "portage",

@@ -98,8 +98,9 @@ def _old_title(title):
     return m.group(1) if m else ""
 
 
-NZ_NAMES = ["Kaituna River", "Kaitūna R.", "Ōhau River", "Ōtaki River", "Whanganui River", "Matukituki River East Branch",
-            "Matukituki River (West)", "North Branch Temple Stream", "Temple Stream South Branch", "Branch River",
+NZ_NAMES = ["Kaituna River", "Kaitūna R.", "Ōhau River", "Ōtaki River", "Whanganui River",
+            "Matukituki River East Branch", "Matukituki River (West)", "North Branch Temple Stream",
+            "Temple Stream South Branch", "Branch River",
             "Burn Creek", "North River", "Route Burn", "Routeburn River", "Manganui-o-te-ao River", "Manganui-a-te-ao",
             "Hangatuha (Stony River)", "O'Leary Creek", "St. Clair Stream", "Stream 2", "the Awa", "True Left Branch",
             "Upper Kaituna", "North East Gorge Stream", "Avon River/Ōtakaro", "Hāpuku River", "Mōtū River", "",
@@ -108,8 +109,9 @@ NZ_NAMES = ["Kaituna River", "Kaitūna R.", "Ōhau River", "Ōtaki River", "Whan
 
 
 def test_fold():
-    assert N.plain("Ōtaki River") == "otaki river" and N.plain("Ōhau") == "ohau"   # composed or not
-    assert N.fold("Úpa") == "upa" and N.fold("Große Mühl") == "grosse muhl" and N.fold("Weiße Elster") == "weisse elster"
+    assert N.plain("Ōtaki River") == "otaki river" and N.plain("O\u0304hau") == "ohau"   # composed or not
+    assert N.fold("Úpa") == "upa" and N.fold("Große Mühl") == "grosse muhl"
+    assert N.fold("Weiße Elster") == "weisse elster"
     assert N.fold("Łaba, Ærø, Œuvre, Øresund, STRAẞE") == "laba aero oeuvre oresund strasse"
     assert N.fold("Kaitūna R.") == "kaituna r" and N.fold("Manganui-o-te-ao", keep="-") == "manganui-o-te-ao"
     assert N.fold("Bílá Opava 2") == "bila opava"   # digits go, as before
@@ -130,7 +132,7 @@ def test_nz_names_normalise_as_before(nz):
         assert norm_river(name) == _old_norm(name), name
         assert river_side(name) == _old_side(name), name
         assert N.title_side(name) == _old_title(name), name
-    assert norm_river("Ōhau River") == norm_river("Ohau Stream") == norm_river("Ōhau River") == "ohau"
+    assert norm_river("Ōhau River") == norm_river("Ohau Stream") == norm_river("O\u0304hau River") == "ohau"
     # letters the old normaliser dropped (it kept only a-z and the five macron vowels)
     assert _old_norm("Úpa") == "pa" and norm_river("Úpa") == "upa"
     assert _old_norm("Große Mühl") == "gro e m hl" and norm_river("Große Mühl") == "grosse muhl"
