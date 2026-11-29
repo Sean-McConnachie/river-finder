@@ -7,7 +7,8 @@ port of river-finder to Germany. Written 2026-11-29. Main axis report:
 
 Tags: **VERIFIED** = probed from this container on 2026-11-28/29; **DOC** = read on 2026-11-29 in
 maintained docs or code that quote DWD (mainly the `wetterdienst` docs, whose maintainers read DWD's
-listings and terms on 2026-10-22 to 2026-11-19, and Open-Meteo's docs and code); **UNVERIFIED** =
+listings and terms on 2026-10-22 to 2026-11-19, and Open-Meteo's docs and code); **SEARCH** = from
+a search engine's summary of the named page on 2026-11-29 (page not opened); **UNVERIFIED** =
 prior knowledge, not checked. `opendata.dwd.de` and `www.dwd.de` were blocked by the session proxy,
 so no DWD file was read directly.
 
@@ -27,14 +28,15 @@ so no DWD file was read directly.
 
 | name | provider | URL | coverage | space / time | latency | access | licence and attribution | dates / status |
 |---|---|---|---|---|---|---|---|---|
-| RADOLAN RW (operational) | DWD | `https://opendata.dwd.de/weather/radar/radolan/rw/` (DOC) | Germany composite | 1 km; hourly sum, the hour before the file time; gain 0.1 mm | a file every 10 min (DOC); delay after the hour UNVERIFIED (≈ 15-40 min expected) | anonymous HTTPS, file listing; about 2 days kept in `weather/radar` (DOC) | **CC BY 4.0**; "Source: Deutscher Wetterdienst" (DOC) | files are HDF5 although named `raa01-rw_10000-<yymmddHHMM>-dwd---bin.hdf5` (DOC) |
+| RADOLAN RW (operational) | DWD | `https://opendata.dwd.de/weather/radar/radolan/rw/` (DOC) | Germany composite | 1 km; hourly sum, the hour before the file time; gain 0.1 mm | a file every 10 min (DOC; since 2024 per a DWD CDC newsletter, SEARCH); delay after the end of its hour UNVERIFIED (≈ 15-40 min expected; not found in any searched source) | anonymous HTTPS, file listing; about 2 days kept in `weather/radar` (DOC) | **CC BY 4.0**; "Source: Deutscher Wetterdienst" (DOC) | files are HDF5 although named `raa01-rw_10000-<yymmddHHMM>-dwd---bin.hdf5` (DOC) |
 | RADOLAN YW | DWD | `https://opendata.dwd.de/weather/radar/radolan/yw/` (path UNVERIFIED) | Germany | 1 km; 5-min rate, gain 0.01 (mm/h), "quasi-adjusted with gauges" | 35-40 min after its time, two files every 10 min (DOC) | as RW | as RW | HDF5 |
 | RADOLAN SF, RY | DWD | `.../radolan/sf/`, `.../ry/` (UNVERIFIED paths) | Germany | SF: 24 h gliding sum; RY: 5-min unadjusted | UNVERIFIED | as RW | as RW | HDF5 |
 | RV composite (RADVOR) | DWD | `https://opendata.dwd.de/weather/radar/composite/rv/composite_rv_<YYYYMMDD>_<HHMM>.tar` (+ `_LATEST`) (DOC) | DE1200 grid: 1100 x 1200 cells of 1 km, polar stereographic (`+proj=stere +lat_ts=60`), corners about 45.7 N 3.6 E to 56.2 N 18.7 E | 5-min precipitation (ODIM `ACRR`), analysis + 24 lead times to +120 min | every 5 min (DOC) | one `.tar` per run, 7.7 MB; the analysis ≈ 320 kB, the first member (range-readable) (DOC) | as RW | ODIM HDF5 (`ODIM_H5/V2_3`) |
 | RS composite | DWD | `https://opendata.dwd.de/weather/radar/composite/` (DOC) | DE1200 | 1 h accumulated precipitation (mm, step 0.001) with forecasts | every 5 min; > 5 min late in > 1 % of runs (DOC) | as RV | as RW | ODIM HDF5 |
 | HYMEC precipitation type | DWD | `.../composite/` (`composite_HymecNG_...`) (DOC) | Germany, 1 km | 11 classes (rain, snow, sleet, hail, ...) | 5 min | as RV | as RW | phase, for alpine snow (G10) |
 | RADOLAN CDC archive (RW, SF, YW) | DWD CDC | `https://opendata.dwd.de/climate_environment/CDC/grids_germany/{hourly,daily,5_minutes}/radolan/{recent,historical}/` (DOC) | Germany | as the products; RW stamped **hh:50** (DOC: client aligns to "the most recent 50 minute mark") | recent: days | anonymous; monthly `.tar.gz` (e.g. `RW-200509.tar.gz`) and `.gz` of RADOLAN binary | CC BY 4.0 | from 2005 |
-| RADKLIM (reprocessed radar climatology) | DWD | CDC (path, version UNVERIFIED) | Germany | 1 km; RW hourly and YW 5-min, reprocessed and gauge-adjusted | static versions | anonymous | CC BY 4.0 (UNVERIFIED) | 2001- (UNVERIFIED end year) |
+| RADKLIM (reprocessed radar climatology) | DWD | CDC; DOI landing pages `.../CDC/help/landing_pages/doi_landingpage_RADKLIM_RW_V2017.002-en.html` and `..._YW_V2017.002-en.html` (SEARCH) | Germany | 1 km; RW hourly and YW 5-min ("quasi gauge-adjusted"), reprocessed | version 2017.002 (SEARCH); later versions UNVERIFIED | anonymous | CC BY 4.0 (UNVERIFIED) | 2001- (UNVERIFIED end year) |
+| OPERA composites (EUMETNET ORD API) | EUMETNET | ORD API, onboarding via MeteoGate (SEARCH) | Europe | ~2 km; rain rate, 1 h accumulation | real time | API | CC BY 4.0 (SEARCH) | for the Austrian and Swiss headwaters |
 | ICON-D2 | DWD | `https://opendata.dwd.de/weather/nwp/icon-d2/grib/<HH>/tot_prec/` (UNVERIFIED path); Open-Meteo `s3://openmeteo/data_spatial/dwd_icon_d2/` | 43.18-58.08 N, 3.94 W-20.34 E (VERIFIED in Open-Meteo `meta.json`): all of Germany, Czechia, Austria, Switzerland | 2.2 km (0.02° regular until 2026-11-30, then the native triangles only); hourly and 15-min | 03z first file 03:46Z, complete 04:23Z (VERIFIED via Open-Meteo) | anonymous; GRIB2 bz2 per field and step at DWD (UNVERIFIED); `.om` at Open-Meteo | CC BY 4.0, "Source: Deutscher Wetterdienst" | runs 00, 03, ..., 21 UTC, +48 h (DOC Open-Meteo) |
 | ICON-D2-RUC | DWD | Open-Meteo `dwd_icon_d2_ruc_native` | as D2 | hourly runs, 28 valid hours (VERIFIED: 12z run 12:00Z to +27 h) | +42-46 min (VERIFIED) | as D2 | as D2 | Open-Meteo's native spatial files have **no precipitation** (VERIFIED variable list); check DWD's own files |
 | ICON-EU | DWD | `.../weather/nwp/icon-eu/` (UNVERIFIED path); Open-Meteo `dwd_icon_eu` | 29.5-70.5 N, 23.5 W-62.5 E | 6.5 km (0.0625°); hourly | 03z at 05:45Z (VERIFIED via Open-Meteo) | as D2 | as D2 | every 3 h, to 120 h (5 days, DOC Open-Meteo) |
@@ -109,6 +111,16 @@ Accessed 2026-11-29 unless noted.
   https://github.com/open-meteo/open-meteo-website ; bucket README https://github.com/open-meteo/open-data
 - VERIFIED: Open-Meteo bucket `https://openmeteo.s3.amazonaws.com/data_spatial/{dwd_icon_d2,dwd_icon_d2_ruc_native,dwd_icon_eu,dwd_icon}/2026/11/28/`
   and `data/dwd_icon_d2/static/meta.json`; ECMWF bucket `https://ecmwf-forecasts.s3.eu-central-1.amazonaws.com/`.
+- SEARCH: wetterdienst discussion #1143 (RY every 5 min and RW every 10 min have different release
+  schedules) https://www.github.com/earthobservations/wetterdienst/discussions/1143 ; DWD CDC
+  newsletter 2024, "RADOLAN: angeeichte stündliche Radarniederschlagsdaten (RW-Produkt) nun alle
+  zehn Minuten verfügbar" (cited by the DWD library); RADKLIM landing pages
+  https://opendata.dwd.de/climate_environment/CDC/help/landing_pages/doi_landingpage_RADKLIM_RW_V2017.002-en.html ;
+  RADOLAN format description 2.6
+  https://opendata.dwd.de/climate_environment/CDC/help/RADOLAN/Unterstuetzungsdokumente/RADOLAN-RADVOR-Kompositformat_2.6.pdf ;
+  EUMETNET ORD docs https://eumetnet.github.io/openradardata-documentation/1-ORD-API-overview/
+- Hosts a verification pass needs: `opendata.dwd.de`, `www.dwd.de` (to measure RW/YW/RV
+  `Last-Modified` against their times and to read the post-2026-11-30 ICON paths); the ORD API host.
 - Cited, blocked: https://opendata.dwd.de/ ; https://www.dwd.de/EN/ourservices/opendata/opendata.html ;
   https://www.dwd.de/EN/service/legal_notice/templates_dwd_as_source.html ;
   https://www.dwd.de/DE/leistungen/radolan/radolan.html ;
