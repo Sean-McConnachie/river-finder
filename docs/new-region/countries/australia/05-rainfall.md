@@ -6,18 +6,19 @@ port of river-finder to Australia. Written 2026-11-29. Main axis report:
 [../new-zealand/05-rainfall.md](../new-zealand/05-rainfall.md).
 
 Tags: **VERIFIED** = probed from this container on 2026-11-28/29; **DOC** = read in a provider or
-maintained client document on 2026-11-29; **UNVERIFIED** = prior knowledge (to mid-2026), not
-checked. Every Australian government host was blocked by the session proxy (`www.bom.gov.au`,
-`ftp.bom.gov.au`, `reg.bom.gov.au`, `api.weather.bom.gov.au`, `thredds.nci.org.au`,
-`dapds00.nci.org.au`, `www.longpaddock.qld.gov.au`, `data.gov.au`), and the web-search budget ran
-out. So most BoM facts are UNVERIFIED. The global sources and SILO's S3 copy were verified.
+maintained client document on 2026-11-29; **SEARCH** = from a search engine's summary of the named
+page on 2026-11-29 (the page itself could not be opened); **UNVERIFIED** = prior knowledge (to
+mid-2026), not checked. Every Australian government host was blocked by the session proxy
+(`www.bom.gov.au`, `ftp.bom.gov.au`, `reg.bom.gov.au`, `api.weather.bom.gov.au`,
+`thredds.nci.org.au`, `dapds00.nci.org.au`, `www.longpaddock.qld.gov.au`, `data.gov.au`). So many
+BoM facts are SEARCH or UNVERIFIED. The global sources and SILO's S3 copy were verified.
 
 ## 1. Recommended sources and why
 
 | use | recommendation | why |
 |---|---|---|
 | forecast, next 1-24 h | **ECMWF IFS HRES**: Open-Meteo's hourly copy (`s3://openmeteo/data_spatial/ecmwf_ifs/`) or ECMWF open data 0.1° GRIB (`s3://ecmwf-forecasts`) | the same code as NZ; CC BY 4.0; anonymous S3 from GitHub runners (VERIFIED). BoM's own ACCESS-G open delivery has been **suspended since 2025-06-26** (DOC Open-Meteo; VERIFIED: its copy ends 2025-06-30 07Z) |
-| observed, past 1-24 h | **IFS short-lead proxy** (`ECMWF_OBS`, as NZ), then gauge factors per zone | no open, anonymous, quantitative radar feed was found. BoM's Rainfields radar QPE is, as far as known, a registered or paid feed (UNVERIFIED). Satellite needs a login (IMERG) or FTP and an account (GSMaP) |
+| observed, past 1-24 h | **IFS short-lead proxy** (`ECMWF_OBS`, as NZ), then gauge factors per zone | no open, anonymous, quantitative radar feed was found. BoM's real-time radar is a paid registered service, radar data needs a data licence agreement to reproduce or publish, and Rainfields estimates and forecasts are sold as a NetCDF4 bundle (SEARCH). Satellite needs a login (IMERG) or FTP and an account (GSMaP) |
 | observed, optional second family | **GPM IMERG Early/Late** (0.1°, 30 min, ~4 h / ~12-14 h) | good in the tropical north (wet-tropics runs) and over data-poor areas; weak for orographic rain in western Tasmania and the Alps. Needs an Earthdata Login (owner's decision) |
 | daily check and validation | **SILO daily rainfall grids** (0.05°, 9 am to 9 am local) | CC BY 4.0, anonymous S3, updated daily (VERIFIED). Interpolated from BoM gauges, so it is the best open "truth" at a daily step |
 | gauges for scale factors | **BoM Water Data Online** (rainfall at hydrometric sites, from the state agencies) and state portals; BoM AWS stations | the only sub-daily gauge networks; licences and APIs need checking before use (UNVERIFIED) |

@@ -108,4 +108,16 @@ Accessed 2026-11-29 unless noted.
   `src/routes/en/docs/chmi-api/+page.svelte`: https://github.com/open-meteo/open-meteo-website
 - VERIFIED: Open-Meteo bucket `https://openmeteo.s3.amazonaws.com/data_spatial/{chmi_aladin_cz_1km,chmi_aladin_central_europe_2km,dwd_icon_d2}/2026/11/28/`,
   their `meta.json`, and `data/chmi_aladin_cz_1km/static/meta.json` (00z run of 2026-11-29 ready at 03:38:11Z).
+- SEARCH: ČHMÚ, "Description of radar data on CHMI server opendata.chmi.cz" (v1.0 2024-06-05,
+  v1.1 2024-06-10): https://opendata.chmi.cz/meteorology/weather/radar/radar_description_en.pdf
+  (Czech: `radar_popis_cz.pdf`); directory indexes
+  https://opendata.chmi.cz/meteorology/weather/radar/composite/merge1h/hdf5/ ,
+  https://opendata.chmi.cz/meteorology/weather/radar/composite/maxz/hdf5/ ,
+  https://opendata.chmi.cz/meteorology/weather/radar/composite/fct_pseudocappi2km/hdf5/ ; ha-chmi
+  (what `merge1h` is): https://github.com/xripper/ha-chmi ; MeteoVerdict PR #92 (about 7 days kept):
+  https://github.com/JerryWoof/MeteoVerdict/pull/92 ; getRad `get_pvol_cz.R`:
+  https://rdrr.io/cran/getRad/src/R/get_pvol_cz.R ; EUMETNET ORD docs:
+  https://eumetnet.github.io/openradardata-documentation/1-ORD-API-overview/
 - Cited, blocked: https://opendata.chmi.cz/ ; https://www.chmi.cz/ ; https://data.gov.cz/
+- Hosts a verification pass needs: `opendata.chmi.cz`, `www.chmi.cz`, `data.gov.cz`;
+  `opendata.dwd.de` (ICON-D2, RADOLAN); the ORD API host.
