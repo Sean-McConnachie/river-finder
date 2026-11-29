@@ -26,6 +26,7 @@ import re
 from collections import Counter
 from pathlib import Path
 
+from . import country
 from .labels import Section
 from .regions import REPO_ROOT
 
@@ -99,12 +100,15 @@ def _num(v) -> float | None:
 
 
 def _lonlat(a: float, b: float) -> tuple[float, float] | None:
-    """Order two numbers as (lon, lat) for New Zealand (lat -29..-53, lon 165..180 or -180..-175)."""
+    """Order two numbers as (lon, lat) inside the country profile's ``points`` box (New Zealand: lat -29..-53,
+    lon 165..180 or -180..-175; a box whose east edge is past 180 continues at -180)."""
+    lon0, lat0, lon1, lat1 = country.bbox_wgs84("points")
+
     def is_lat(v):
-        return -53.0 <= v <= -29.0
+        return lat0 <= v <= lat1
 
     def is_lon(v):
-        return 165.0 <= v <= 180.0 or -180.0 <= v <= -175.0
+        return lon0 <= v <= min(lon1, 180.0) or (lon1 > 180.0 and -180.0 <= v <= lon1 - 360.0)
 
     if is_lon(a) and is_lat(b):
         return (a, b)
@@ -131,7 +135,8 @@ def parse_point(v) -> tuple[float, float] | None:
         nums = re.findall(r"-?\d+(?:\.\d+)?", v)
         if len(nums) >= 2:
             a, b = float(nums[0]), float(nums[1])
-            if "s" in v.lower() and a > 0 and -53 <= -a <= -29:  # "37.5 S, 175.9 E"
+            lat0, lat1 = country.bbox_wgs84("points")[1::2]
+            if "s" in v.lower() and a > 0 and lat0 <= -a <= lat1:  # "37.5 S, 175.9 E"
                 a = -a
             return _lonlat(a, b)
     return None

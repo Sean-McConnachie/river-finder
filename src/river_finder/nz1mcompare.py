@@ -19,7 +19,10 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from . import country
 from .regions import REPO_ROOT, list_regions, load_region
+
+CRS = country.crs()   # the working CRS (config/country.toml)
 
 MATCH_M = 30.0          # a 5 m reach's midpoint lies within this of the 1 m line it is matched to
 RATIO = (0.5, 2.0)      # and their areas are within this ratio
@@ -63,8 +66,8 @@ def reaches_1m_in(root: Path, box) -> gpd.GeoDataFrame:  # noqa: F821
         if len(g):
             parts.append(g)
     if not parts:
-        return gpd.GeoDataFrame(geometry=[], crs="EPSG:2193")
-    return gpd.GeoDataFrame(pd.concat(parts, ignore_index=True), geometry="geometry", crs="EPSG:2193")
+        return gpd.GeoDataFrame(geometry=[], crs=CRS)
+    return gpd.GeoDataFrame(pd.concat(parts, ignore_index=True), geometry="geometry", crs=CRS)
 
 
 def match_reaches(g5, g1, max_m: float = MATCH_M, ratio=RATIO) -> np.ndarray:
@@ -125,7 +128,7 @@ def named_runs(v5: dict, g1, cov=None) -> list[dict]:
     import shapely
     from pyproj import Transformer
 
-    to = Transformer.from_crs("EPSG:4326", "EPSG:2193", always_xy=True)
+    to = Transformer.from_crs("EPSG:4326", CRS, always_xy=True)
     out = []
     if not len(g1):
         return out

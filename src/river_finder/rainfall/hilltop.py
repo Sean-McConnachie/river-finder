@@ -67,6 +67,7 @@ from zoneinfo import ZoneInfo
 
 import numpy as np
 
+from .. import country
 from .fetch import Http
 
 NZST = timezone(timedelta(hours=12), "NZST")
@@ -129,11 +130,12 @@ class HilltopSite:
 
 
 def _nz_lonlat(lat: float, lon: float) -> tuple[float, float]:
-    """(lat, lon) if inside a broad NZ box (Chathams included, longitudes 0..360), else NaN: servers write
-    0, 0 or swapped values for sites without a location."""
+    """(lat, lon) if inside the country profile's ``broad`` box (NZ: Chathams included; longitudes 0..360), else
+    NaN: servers write 0, 0 or swapped values for sites without a location."""
     if math.isfinite(lat) and math.isfinite(lon):
         lon = lon % 360.0
-        if -56.0 <= lat <= -28.0 and 160.0 <= lon <= 190.0:
+        lon0, lat0, lon1, lat1 = country.bbox_wgs84("broad")
+        if lat0 <= lat <= lat1 and lon0 <= lon <= lon1:
             return lat, lon
     return math.nan, math.nan
 

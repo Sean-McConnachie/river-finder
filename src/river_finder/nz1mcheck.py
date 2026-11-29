@@ -21,6 +21,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from . import country
 from . import lidarpipe as P
 from . import nz1m as N
 from .regions import REPO_ROOT
@@ -104,7 +105,7 @@ def osm_falls(g, st, core) -> dict:
 
     from .national import nz_dir
 
-    w = gpd.read_file(nz_dir() / "waterfalls.gpkg", bbox=tuple(core)).to_crs(2193)
+    w = gpd.read_file(nz_dir() / "waterfalls.gpkg", bbox=tuple(core)).to_crs(country.epsg())
     w = w[_in(w.geometry.x.to_numpy(), w.geometry.y.to_numpy(), core) & (w["kind"] == "waterfall")]
     if not len(w):
         return {"n": 0}
@@ -263,7 +264,7 @@ def risers(tid: str, g, st, core, root: Path | None = None) -> dict:
 
     from .models import all_sections
 
-    t = Transformer.from_crs(4326, 2193, always_xy=True)
+    t = Transformer.from_crs(4326, country.epsg(), always_xy=True)
     pr = feather.read_table(N.tile_dir(tid, root) / "profiles.arrow")
     prof = {int(gg): (z0, dz, w4, n) for gg, z0, dz, w4, n in zip(
         pr["gid"].to_numpy(), pr["z0_cm"].to_numpy(), pr["dz"].to_pylist(), pr["w4"].to_pylist(),

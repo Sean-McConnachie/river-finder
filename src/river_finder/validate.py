@@ -11,7 +11,8 @@ import rasterio
 from pyproj import Transformer
 from scipy import ndimage
 
-from .rec2 import upstream_complete
+from . import country
+from .rec2 import NZTM, upstream_complete
 from .regions import Region
 
 
@@ -60,6 +61,7 @@ def snap_tolerant(area, transform, x, y, target_km2, radii_m=(32, 64, 128, 256))
 
 def validate(region: Region, min_area_km2: float = 1.0, radius_m: float = 32.0,
              steep_m_per_km: float = 10.0) -> dict:
+    country.require_crs(NZTM, "the REC2 validation (rec2_nztm.geojson on the area grid)")
     d = region.data_dir()
     with rasterio.open(d / "area_km2.tif") as ds:
         area, transform, b = ds.read(1), ds.transform, ds.bounds
@@ -104,7 +106,7 @@ def validate(region: Region, min_area_km2: float = 1.0, radius_m: float = 32.0,
     # the sea / nodata.
     inland_m = 500.0
     dist_sea = ndimage.distance_transform_edt(np.isfinite(area)) * transform.a
-    to_ll = Transformer.from_crs("EPSG:2193", "EPSG:4326", always_xy=True)
+    to_ll = Transformer.from_crs(NZTM, "EPSG:4326", always_xy=True)
     named = []
     for run in region.known_runs:
         cand = [f for f in feats if f["properties"].get("name") == run.river]

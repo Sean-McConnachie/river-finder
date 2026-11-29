@@ -38,6 +38,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from . import country
 from . import nz1m as N
 
 LEVEL_TOL_M = 0.02          # re-run a tile whose filled lake level differs from the national one by more
@@ -220,7 +221,7 @@ def join(recs: list[dict]):
     cols = ["lake_id", "kind", "level_m", "km2", "n_records", "tiles", "drains", "outlet_x", "outlet_y",
             "outlet_area_tile_km2", "outlet_gid", "outlet_tile", "n_outlets", "level_from"]
     if not len(R):
-        return gpd.GeoDataFrame({c: [] for c in cols}, geometry=[], crs="EPSG:2193"), R
+        return gpd.GeoDataFrame({c: [] for c in cols}, geometry=[], crs=country.crs()), R
     geoms = R["geometry"].to_numpy()
     tree = shapely.STRtree(geoms)
     a, b = tree.query(geoms, predicate="dwithin", distance=JOIN_GAP_M)
@@ -263,7 +264,7 @@ def join(recs: list[dict]):
         rows.append(rec)
         for i in g.index:
             lake_of[i] = len(rows) - 1
-    L = gpd.GeoDataFrame(rows, geometry="geometry", crs="EPSG:2193")
+    L = gpd.GeoDataFrame(rows, geometry="geometry", crs=country.crs())
     # stable ids: north to south, then west to east
     b = L.geometry.bounds
     order = np.lexsort((b["minx"].to_numpy(), -b["maxy"].to_numpy()))

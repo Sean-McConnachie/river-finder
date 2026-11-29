@@ -35,6 +35,8 @@ from zoneinfo import ZoneInfo
 
 import numpy as np
 
+NZTM = "EPSG:2193"   # NZ source CRS: LINZ capture areas are WGS84 or NZTM2000, footprints and lines here NZTM2000
+TILESET_CRS_KEYS = ("2193", "3857")   # Basemaps config: per-CRS tile set entries of a layer (not cached)
 BASE = "https://nz-imagery.s3-ap-southeast-2.amazonaws.com"
 CATEGORIES = ("rural-aerial-photos", "urban-aerial-photos", "ancillary-aerial-photos")
 FALLBACK_CATS = ("rural", "urban")   # used without the Basemaps layer list
@@ -146,7 +148,7 @@ def basemaps_layers(refresh: bool = False, log=print) -> list[dict] | None:
     if refresh or not p.exists():
         try:
             cfg = json.loads(_get(BASEMAPS_CONFIG, tries=2, timeout=60))
-            rows = [{k: v for k, v in ln.items() if k not in ("2193", "3857")} for ln in cfg["layers"]]
+            rows = [{k: v for k, v in ln.items() if k not in TILESET_CRS_KEYS} for ln in cfg["layers"]]
             p.write_text(json.dumps(rows, ensure_ascii=False, indent=0))
         except Exception as e:  # noqa: BLE001
             log(f"aerial: Basemaps layer list not fetched ({type(e).__name__})")
@@ -218,8 +220,8 @@ def footprint_from_geojson(gj: dict, transformer=None):
         return None
     g = shapely.make_valid(shapely.union_all(geoms))
     crs = str((gj.get("crs") or {}).get("properties", {}).get("name", "EPSG:4326"))
-    if "2193" not in crs:
-        tr = transformer.from_crs("EPSG:4326", "EPSG:2193", always_xy=True)
+    if NZTM.removeprefix("EPSG:") not in crs:
+        tr = transformer.from_crs("EPSG:4326", NZTM, always_xy=True)
         g = shapely.transform(g, lambda xy: np.column_stack(tr.transform(xy[:, 0], xy[:, 1])))
     return g
 

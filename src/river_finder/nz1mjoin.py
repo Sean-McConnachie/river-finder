@@ -26,6 +26,8 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from . import country
+
 LINZ_NEAR_M = 30.0     # a point is on a LINZ line within this
 LINZ_CAP_M = 500.0     # linz_dist_m cap (and search radius)
 STEP_M = 25.0          # sample spacing along the reach line
@@ -171,6 +173,9 @@ class LinzLines:
         import pyogrio
         import shapely
 
+        from .linz import NZTM
+
+        country.require_crs(NZTM, "the cached LINZ river lines")   # joined with working-CRS reaches
         x0, y0, x1, y1 = box
         parts = []
         for p, b in self.bounds.items():
@@ -185,7 +190,7 @@ class LinzLines:
         key = shapely.to_wkb(g.geometry.to_numpy())
         g = g[~pd.Series(key).duplicated().to_numpy()].reset_index(drop=True)
         g = g[g.geometry.geom_type.isin(["LineString", "MultiLineString"])].reset_index(drop=True)
-        return gpd.GeoDataFrame(g, geometry="geometry", crs="EPSG:2193")
+        return gpd.GeoDataFrame(g, geometry="geometry", crs=NZTM)
 
 
 def run(root: Path, reaches: Path | None = None, linz_dir: Path | None = None, layer_dir: Path | None = None,
@@ -217,7 +222,7 @@ def run(root: Path, reaches: Path | None = None, linz_dir: Path | None = None, l
         f = tab.to_pandas()
         if not len(f):      # a tile with no reach in its core (the merge writes its row group all the same)
             continue
-        g = gpd.GeoSeries.from_wkb(f["geometry"].to_numpy(), crs="EPSG:2193")
+        g = gpd.GeoSeries.from_wkb(f["geometry"].to_numpy(), crs=country.crs())
         b = g.total_bounds
         box = (b[0] - PAD_M, b[1] - PAD_M, b[2] + PAD_M, b[3] + PAD_M)
         lines = line_arrays(g.values)

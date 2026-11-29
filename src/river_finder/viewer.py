@@ -30,6 +30,7 @@ from rasterio.enums import Resampling
 from rasterio.warp import calculate_default_transform, reproject
 
 from .areacode import CODE_LOG_MIN, CODE_STEP, encode_area
+from .rec2 import NZTM as REC2_CRS   # rec2_nztm.geojson and its downcoordX / downcoordY
 from .regions import Region
 
 # Pixel codes in the area PNG: see areacode.py (every land cell has an area, down to one cell)
@@ -62,7 +63,7 @@ def _rec2_features(path: Path, min_order: int) -> list[dict]:
     """REC2 lines for the viewer, each oriented upstream -> downstream (so the viewer can draw
     flow arrows): the end nearest REC2's recorded downstream node comes last."""
     fc = json.loads(path.read_text())
-    to_ll = Transformer.from_crs("EPSG:2193", "EPSG:4326", always_xy=True)
+    to_ll = Transformer.from_crs(REC2_CRS, "EPSG:4326", always_xy=True)
     out = []
     for f in fc["features"]:
         p = f["properties"]

@@ -46,6 +46,7 @@ import numpy as np
 import pandas as pd
 from numba import njit
 
+from . import country
 from . import lidarpipe as P
 from . import lidarspec as S
 from . import xsec1m as X1
@@ -71,8 +72,9 @@ HAND_TH = (1.0, 2.0, 5.0, 10.0, 20.0)
 GORGE_M = 150.0
 SEAM_CAP_M = 5000.0
 LAKE_MIN_KM2 = 0.1          # hydro-flattened water bodies kept as lakes
-SEA_MAX_Z = 10.0            # surveyed water outside the 8 m land below this is sea
-TIDAL_MAX_M = 1.0           # lakes (holes or flattened water) whose level is below this are tidal water: sea
+SEA_MAX_Z = country.sea("max_z")          # surveyed water outside the 8 m land below this is sea (NZ: 10 m)
+TIDAL_MAX_M = country.sea("tidal_max_m")  # lakes whose level is below this are tidal water: sea (NZ: 1 m)
+CRS = country.crs()         # the working CRS (config/country.toml)
 BUILD = "lidar1m-dev"
 W_LAKE = int(P.W2_LAKE)
 W_FALLBACK = int(P.W2_FALLBACK)
@@ -265,9 +267,10 @@ def fetch_dem8(box, cache: Path | None = None) -> np.ndarray:
     from rasterio.merge import merge
 
     from .nz import DEM_8M
-    from .stac import GDAL_ENV, NODATA, tiles_for_bbox
+    from .stac import GDAL_ENV, NODATA, NZTM, tiles_for_bbox
 
-    bb = Transformer.from_crs(2193, 4326, always_xy=True).transform_bounds(*box, densify_pts=21)
+    country.require_crs(NZTM, "the 8 m contour DEM (s3://nz-elevation)")   # read on the box's grid unprojected
+    bb = Transformer.from_crs(NZTM, 4326, always_xy=True).transform_bounds(*box, densify_pts=21)
     tiles = tiles_for_bbox(DEM_8M, bb, cache or REPO_ROOT / "data" / "_stac")
     H, W = int(round((box[3] - box[1]) / 8)), int(round((box[2] - box[0]) / 8))
     if not tiles:
@@ -1137,7 +1140,7 @@ def _profile(bounds, cell: float, dtype: str, nodata, **kw) -> dict:
 
     x0, y0, x1, y1 = bounds
     p = dict(driver="GTiff", width=int(round((x1 - x0) / cell)), height=int(round((y1 - y0) / cell)), count=1,
-             dtype=dtype, crs="EPSG:2193", transform=from_origin(x0, y1, cell, cell), nodata=nodata, tiled=True,
+             dtype=dtype, crs=CRS, transform=from_origin(x0, y1, cell, cell), nodata=nodata, tiled=True,
              blockxsize=512, blockysize=512, compress="deflate")
     if np.dtype(dtype).itemsize > 1:
         p["predictor"] = 2
@@ -1691,7 +1694,7 @@ def reach_frame(tid: str, R: pd.DataFrame, links, prof: dict):
         else:
             v = v.fillna("").astype(str)
         out[name] = v.to_numpy()
-    return gpd.GeoDataFrame(out, geometry=geoms, crs="EPSG:2193")
+    return gpd.GeoDataFrame(out, geometry=geoms, crs=CRS)
 
 
 def x1_frame(R: pd.DataFrame, prof: dict) -> pd.DataFrame:

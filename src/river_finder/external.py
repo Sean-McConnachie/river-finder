@@ -34,12 +34,14 @@ import numpy as np
 import pandas as pd
 import shapely
 
+from . import country
 from .national import FILTER_ORDER, nz_dir
 from .regions import list_regions, load_region
 
 RELEASE = "2026-10-21.0"
 BUCKET = f"overturemaps-us-west-2/release/{RELEASE}"
-NZ_BBOX = (166.0, -47.6, 179.0, -34.0)   # main islands and Stewart Island (no Chathams)
+NZ_BBOX = country.bbox_wgs84("land")   # the profile's land box (NZ: main islands and Stewart Island, no Chathams)
+EPSG = country.epsg()                  # the working CRS (config/country.toml)
 ATTRIBUTION = "© OpenStreetMap contributors (ODbL), via Overture Maps"
 
 ROAD = {"motorway", "trunk", "primary", "secondary", "tertiary", "unclassified", "residential",
@@ -70,7 +72,7 @@ def _read(typ: str, columns: list[str], log=print):
 
 
 def _geoms(t) -> gpd.GeoSeries:
-    return gpd.GeoSeries.from_wkb(t["geometry"].to_numpy(zero_copy_only=False), crs=4326).to_crs(2193)
+    return gpd.GeoSeries.from_wkb(t["geometry"].to_numpy(zero_copy_only=False), crs=4326).to_crs(EPSG)
 
 
 # OSM tags that point at photos or articles about a waterfall (kept for the viewer's links)
@@ -108,7 +110,7 @@ def falls_frame(t) -> gpd.GeoDataFrame:
                      "linz": bool(g.get("ref:linz:place_id") or "LINZ" in g.get("source", "")),
                      "osm": _record(srcs[i]),
                      "photo": json.dumps({k: g[t] for k, t in PHOTO_TAGS.items() if g.get(t)}, ensure_ascii=False)})
-    return gpd.GeoDataFrame(rows, geometry=geom.to_numpy(), crs=2193)
+    return gpd.GeoDataFrame(rows, geometry=geom.to_numpy(), crs=EPSG)
 
 
 def _private(restr) -> bool:
@@ -144,7 +146,7 @@ def access_frame(t) -> gpd.GeoDataFrame:
     g = gpd.GeoDataFrame({"cls": [out[i] for i in keep], "osm_class": [cls[i] for i in keep],
                           "name": [(names[i] or {}).get("primary") or "" for i in keep],
                           "osm": [_record(srcs[i]).split("@")[0] for i in keep]},
-                         geometry=_geoms(t.take(keep)).to_numpy(), crs=2193)
+                         geometry=_geoms(t.take(keep)).to_numpy(), crs=EPSG)
     return g
 
 

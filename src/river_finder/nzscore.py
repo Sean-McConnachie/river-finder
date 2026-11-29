@@ -24,6 +24,7 @@ import numpy as np
 import pandas as pd
 from pyproj import Transformer
 
+from . import country
 from .national import FILTER_ORDER, assign_regions, nz_dir
 from .regions import Region, list_regions, load_region
 from .scoring import FEATURES, RunParams, assemble_runs, default_ha_ramp, feature_matrix, score_regions
@@ -38,7 +39,7 @@ def ref_regions() -> list[Region]:
 
 
 def _inside(g: gpd.GeoDataFrame, bbox_wgs84) -> np.ndarray:
-    t = Transformer.from_crs("EPSG:2193", "EPSG:4326", always_xy=True)
+    t = Transformer.from_crs(country.crs(), "EPSG:4326", always_xy=True)
     mid = g.geometry.interpolate(0.5, normalized=True)
     lon, lat = t.transform(mid.x.to_numpy(), mid.y.to_numpy())
     x0, y0, x1, y1 = bbox_wgs84
@@ -106,7 +107,7 @@ def national_frames(tiles=None, log=print) -> dict[str, gpd.GeoDataFrame]:
         pos = pd.Series(np.arange(len(f)), index=f["gid"].to_numpy())
         f["seg_id"] = np.arange(len(f))
         f["down_seg"] = f["down_gid"].map(pos).fillna(-1).astype(int).to_numpy()
-        frames[name] = gpd.GeoDataFrame(f, geometry="geometry", crs="EPSG:2193")
+        frames[name] = gpd.GeoDataFrame(f, geometry="geometry", crs=country.crs())
     return frames
 
 

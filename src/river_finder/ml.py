@@ -302,7 +302,7 @@ def add_geology(t: pd.DataFrame) -> pd.DataFrame:
     order = _kahn(down)
     geo = pyogrio.read_dataframe(nz_dir() / "geology.gpkg",
                                  columns=["rockclass", "rockgroup", "mainrock", "absmin_ma", "hard_rock"])
-    pts = gpd.GeoDataFrame(geometry=gpd.points_from_xy(t["x"], t["y"]), crs="EPSG:2193")
+    pts = gpd.GeoDataFrame(geometry=gpd.points_from_xy(t["x"], t["y"]), crs=country.crs())
     j = gpd.sjoin(pts, geo, predicate="within", how="left")
     j = j[~j.index.duplicated()].reindex(pts.index)
     for c in ("rockclass", "rockgroup", "mainrock"):

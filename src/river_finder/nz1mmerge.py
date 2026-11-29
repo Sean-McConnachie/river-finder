@@ -38,6 +38,7 @@ import numpy as np
 import pandas as pd
 from numba import njit
 
+from . import country
 from . import lidarspec as S
 from . import nz1m as N
 from . import nz1mlakes as LK
@@ -1119,7 +1120,7 @@ def karst_up(T: pd.DataFrame, down, order, area) -> np.ndarray:
     x0, y0 = T["mid_x"].min(), T["mid_y"].min()
     x1, y1 = T["mid_x"].max(), T["mid_y"].max()
     geo = gpd.read_file(p, bbox=(x0, y0, x1, y1), columns=["mainrock"])
-    pts = gpd.GeoDataFrame(geometry=gpd.points_from_xy(T["mid_x"], T["mid_y"]), crs="EPSG:2193")
+    pts = gpd.GeoDataFrame(geometry=gpd.points_from_xy(T["mid_x"], T["mid_y"]), crs=country.crs())
     j = gpd.sjoin(pts, geo, predicate="within", how="left")
     j = j[~j.index.duplicated()].reindex(pts.index)
     kb = j["mainrock"].fillna("").astype(str).str.strip().str.lower().isin(KARST_ROCKS).to_numpy()
@@ -1243,7 +1244,7 @@ def merge(tiles: list[str] | None = None, root: Path | None = None, out: Path | 
 
         from .national import assign_regions
 
-        net["region"] = assign_regions(gpd.GeoSeries(gpd.points_from_xy(T["mid_x"], T["mid_y"]), crs="EPSG:2193"))
+        net["region"] = assign_regions(gpd.GeoSeries(gpd.points_from_xy(T["mid_x"], T["mid_y"]), crs=country.crs()))
     else:
         net["region"] = ""
     t = lap("regions", t)
@@ -1363,7 +1364,7 @@ def write_outputs(out: Path, tiles: list[str], root: Path, net: pd.DataFrame, L,
                 if c not in over:
                     g[c] = j[c].to_numpy()
             # GeoParquet: geopandas' own writer path (WKB + "geo" metadata), streamed tile by tile
-            tab = _geopandas_to_arrow(gpd.GeoDataFrame(g, geometry="geometry", crs="EPSG:2193"), index=False)
+            tab = _geopandas_to_arrow(gpd.GeoDataFrame(g, geometry="geometry", crs=country.crs()), index=False)
             if writer is None:
                 schema = tab.schema
                 writer = pq.ParquetWriter(p, schema, compression="zstd")

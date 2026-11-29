@@ -39,6 +39,7 @@ from pathlib import Path
 import numpy as np
 from numba import njit
 
+from . import country
 from .routing import DC, DIST, DR
 
 OUT = np.uint8(8)
@@ -382,9 +383,10 @@ def mosaic_sheets(box, cache_dir: Path) -> list[dict]:
     from pyproj import Transformer
 
     from .lidar import MOSAIC
-    from .stac import GDAL_ENV, tiles_for_bbox
+    from .stac import GDAL_ENV, NZTM, tiles_for_bbox
 
-    bb = Transformer.from_crs(2193, 4326, always_xy=True).transform_bounds(*box, densify_pts=21)
+    country.require_crs(NZTM, "the LINZ 1 m mosaic (s3://nz-elevation)")   # read in its own grid, unprojected
+    bb = Transformer.from_crs(NZTM, 4326, always_xy=True).transform_bounds(*box, densify_pts=21)
     out = []
     with rasterio.Env(**GDAL_ENV):
         for it in tiles_for_bbox(MOSAIC, bb, cache_dir):
@@ -1087,7 +1089,7 @@ def segments(d: np.ndarray, acc_m2: np.ndarray, zf: np.ndarray, transform, min_a
     for li, sid in last.items():
         if nxt[li] >= 0 and int(nxt[li]) in head and head[int(nxt[li])] in first:
             rows[sid]["down_seg"] = first[head[int(nxt[li])]]
-    return gpd.GeoDataFrame(rows, geometry=geoms, crs="EPSG:2193")
+    return gpd.GeoDataFrame(rows, geometry=geoms, crs=country.crs())
 
 
 # ---------------------------------------------------------------------------------------------- lakes, seams, burn

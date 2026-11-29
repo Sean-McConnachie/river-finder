@@ -33,6 +33,7 @@ import pandas as pd
 from pyproj import Transformer
 from scipy.spatial import cKDTree
 
+from . import country
 from .labels import Section, load_sections, one_path, parse_grade, pieces_note, river_outlet
 from .national import FILTER_ORDER, data_kind, is_1m, nz_dir
 from .regions import REPO_ROOT, list_regions, load_region
@@ -58,8 +59,8 @@ FIELDS_1M = ["tile", "z_top", "z_bot", "gradient_m_per_km", "ksn", "relief_m", "
              "stitch", "outlet_kind", "truncated", "missing_up_km2", "rec2_nzsegment", "rec2_area_km2",
              "rec2_area_at_km2", "rec2_dist_m", "river_rec2", "river_linz", "linz_dist_m", "linz_section_id",
              "rec1_nzreach", "specific_maf", "bed_rock", "lidar_survey", "lidar_year", "lidar_year_start"]
-_TO_LL = Transformer.from_crs("EPSG:2193", "EPSG:4326", always_xy=True)
-_TO_NZTM = Transformer.from_crs("EPSG:4326", "EPSG:2193", always_xy=True)
+_TO_LL = Transformer.from_crs(country.crs(), "EPSG:4326", always_xy=True)     # working CRS (config/country.toml)
+_TO_NZTM = Transformer.from_crs("EPSG:4326", country.crs(), always_xy=True)   # ... and back
 
 
 # ---------------------------------------------------------------------------- reach frames
@@ -518,7 +519,7 @@ def all_sections(research: Path | None = None) -> list[Section]:
 
         xy = [_TO_NZTM.transform(*pts[i]) for i in has]
         reg = assign_regions(gpd.GeoSeries(gpd.points_from_xy([a for a, _ in xy], [b for _, b in xy]),
-                                           crs="EPSG:2193"))
+                                           crs=country.crs()))
         for i, r in zip(has, reg, strict=True):
             if r:
                 res[i].region = r

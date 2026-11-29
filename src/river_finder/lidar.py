@@ -48,11 +48,13 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from .aerial import _abs, _get, _local_date, footprint_from_geojson, sample_points
+from . import country
+from .aerial import NZTM, _abs, _get, _local_date, footprint_from_geojson, sample_points
 from .regions import REPO_ROOT
 from .stac import BASE
 
-MOSAIC = "new-zealand/new-zealand/dem_1m/2193"
+CRS = country.crs()    # the working CRS (config/country.toml): the national grid of the gap layer
+MOSAIC = "new-zealand/new-zealand/dem_1m/2193"   # NZ source: nz-elevation 1 m mosaic, NZTM2000 (stac.NZTM)
 MOSAIC_SLUG = "new-zealand"
 STEP_M = 25.0          # sample spacing along a reach line
 MIN_NEW_KM2 = 0.5      # a survey not in the mosaic is kept where it adds at least this much ground
@@ -194,7 +196,7 @@ def build_layer(rows: list[dict], capture_dates: dict, footprints: dict, min_new
                                        "licensor", "lifecycle", "draft")} | {"in_mosaic": False})
         geoms.append(add)
         have = shapely.union(have, add)
-    gdf = gpd.GeoDataFrame(recs, geometry=geoms, crs="EPSG:2193")
+    gdf = gpd.GeoDataFrame(recs, geometry=geoms, crs=NZTM)
     gdf["km2"] = gdf.geometry.area / 1e6
     gdf.insert(0, "code", np.arange(len(gdf), dtype=np.int64))
     return gdf[LAYER_COLS + ["geometry"]]
@@ -214,6 +216,7 @@ def coverage_layer(out: Path | None = None, refresh: bool = False, log=print):
     """The cached coverage layer (``lidar_coverage.gpkg``, layer ``coverage``), built when missing."""
     import geopandas as gpd
 
+    country.require_crs(NZTM, "the LINZ LiDAR coverage layer (survey footprints)")
     out = out or default_dir()
     p = out / "lidar_coverage.gpkg"
     if p.exists() and not refresh:
@@ -501,7 +504,7 @@ def gap_layer(grid_path: Path, min_km2: float = 5.0):
         polys.setdefault(int(v), []).append(shapely.geometry.shape(geom))
     rows = [{"gap_id": k, "land_km2": float(land_km2[k]), "gap_km2": float(gap_km2[k]),
              "geometry": shapely.union_all(v)} for k, v in polys.items() if gap_km2[k] >= min_km2]
-    return gpd.GeoDataFrame(rows, geometry="geometry", crs="EPSG:2193"), lab, gap_km2
+    return gpd.GeoDataFrame(rows, geometry="geometry", crs=CRS), lab, gap_km2
 
 
 # ---------------------------------------------------------------------------- summaries
@@ -633,7 +636,7 @@ def summarise(table: pd.DataFrame, cov: pd.DataFrame, layer, sections: list[dict
             cen = gl.loc[gl["gap_id"] == gid_].geometry.iloc[0].representative_point()
             from pyproj import Transformer
 
-            lon, lat = Transformer.from_crs("EPSG:2193", "EPSG:4326", always_xy=True).transform(cen.x, cen.y)
+            lon, lat = Transformer.from_crs(CRS, "EPSG:4326", always_xy=True).transform(cen.x, cen.y)
             regs = pd.Series(km[m]).groupby(region[m]).sum().sort_values(ascending=False)
             rows.append({"gap_id": int(gid_), "gap_km2": round(float(gap_km2[gid_]), 0),
                          "domain_km_no_lidar": round(float((km[m] * (1 - anys[m])).sum()), 1),

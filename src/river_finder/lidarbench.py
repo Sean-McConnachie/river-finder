@@ -33,9 +33,11 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from . import country
 from . import lidarpipe as P
 from .regions import REPO_ROOT
 
+NZTM = "EPSG:2193"   # NZ-only benchmark: LINZ 1 m data (stac.NZTM), tile x05y07 and its boxes in NZTM2000
 TILE_ID = "x05y07"
 SUB = (1_437_000, 5_229_000, 1_457_000, 5_250_000)  # 1 m / 2 m sub-area: Hokitika gorge, Toaroha, Kokatahi
 MIN_AREA_KM2 = 0.5
@@ -112,7 +114,7 @@ def _profile(box, cell: float, dtype="float32", nodata=np.nan, compress="zstd"):
 
     x0, y0, x1, y1 = box
     p = dict(driver="GTiff", width=int(round((x1 - x0) / cell)), height=int(round((y1 - y0) / cell)), count=1,
-             dtype=dtype, crs="EPSG:2193", transform=from_origin(x0, y1, cell, cell), nodata=nodata,
+             dtype=dtype, crs=NZTM, transform=from_origin(x0, y1, cell, cell), nodata=nodata,
              tiled=True, blockxsize=512, blockysize=512, compress=compress, BIGTIFF="IF_SAFER")
     if dtype.startswith("float"):
         p["predictor"] = 3
@@ -250,7 +252,7 @@ def linz_lines(box, kinds=("river_cl",)):
             g = gpd.read_file(p, bbox=tuple(box))
             parts.append(g[g["feat_type"].isin(kinds)])
     g = pd.concat(parts, ignore_index=True)
-    g = gpd.GeoDataFrame(g, geometry="geometry", crs="EPSG:2193")
+    g = gpd.GeoDataFrame(g, geometry="geometry", crs=NZTM)
     g = g[~g["river_section_id"].duplicated()].reset_index(drop=True)
     g["geometry"] = shapely.clip_by_rect(g.geometry.values, *box)
     return g[~g.geometry.is_empty].reset_index(drop=True)
@@ -271,7 +273,7 @@ def guide_sections(box) -> list[dict]:
 
     from .models import all_sections
 
-    t = Transformer.from_crs(4326, 2193, always_xy=True)
+    t = Transformer.from_crs(4326, NZTM, always_xy=True)
     out = []
     for s in all_sections():
         if s.status != "runnable":
@@ -309,7 +311,7 @@ def prepare_dem(name: str, log=print) -> tuple[np.ndarray, object, dict]:
             del w
         z8 = np.full(z.shape, np.nan, np.float32)
         with rasterio.open(rd / "dem8_contour.tif") as ds:
-            reproject(rasterio.band(ds, 1), z8, dst_transform=tf, dst_crs="EPSG:2193",
+            reproject(rasterio.band(ds, 1), z8, dst_transform=tf, dst_crs=NZTM,
                       resampling=Resampling.bilinear, src_nodata=ds.nodata, dst_nodata=np.nan)
         info["lakes"] = [r for r in P.fill_lakes(z, fs, land=np.isfinite(z8)) if r["cells"] >= 20]
         del fs
@@ -1038,7 +1040,7 @@ def run_tiling(log=print, halo: float = 3000.0, sub_tile: float = 32_000.0, vari
             parts.append(g)
             del z, d, acc, fl
     meter.close()
-    sub = gpd.GeoDataFrame(pd.concat(parts, ignore_index=True), geometry="geometry", crs="EPSG:2193")
+    sub = gpd.GeoDataFrame(pd.concat(parts, ignore_index=True), geometry="geometry", crs=NZTM)
     sub["down_net"] = _stitch(sub, {})
     sub["area_net_km2"] = _net_accumulate(sub["local_km2"].to_numpy(), sub["down_net"].to_numpy())
     sub.to_file(out_dir() / "tiling_segments.gpkg", layer="segments", driver="GPKG")
@@ -1110,7 +1112,7 @@ def run_seam(log=print) -> dict:
     zt = np.ascontiguousarray(zt, np.float32)
     z8 = np.full(zt.shape, np.nan, np.float32)
     with rasterio.open(rasters() / "dem8_contour.tif") as ds:
-        reproject(rasterio.band(ds, 1), z8, dst_transform=tf, dst_crs="EPSG:2193", resampling=Resampling.bilinear,
+        reproject(rasterio.band(ds, 1), z8, dst_transform=tf, dst_crs=NZTM, resampling=Resampling.bilinear,
                   src_nodata=ds.nodata, dst_nodata=np.nan)
     r0, c0 = int(round((tf.f - SEAM_GAP[3]) / 5)), int(round((SEAM_GAP[0] - tf.c) / 5))
     r1, c1 = int(round((tf.f - SEAM_GAP[1]) / 5)), int(round((SEAM_GAP[2] - tf.c) / 5))
@@ -1171,7 +1173,7 @@ def run_seam(log=print) -> dict:
     out["lidar"]["crossing_reaches_ge2"] = int(tb.sum())
     out["lidar"]["crossing_steep50_median"] = round(float(np.median(tg["steepest_50m_m_per_km"][tb])), 1)
     gpd.GeoDataFrame(pd.concat([v.drop(columns=["cells"]).assign(run=k) for k, v in segs.items()], ignore_index=True),
-                     geometry="geometry", crs="EPSG:2193").to_file(out_dir() / "seam_segments.gpkg", driver="GPKG")
+                     geometry="geometry", crs=NZTM).to_file(out_dir() / "seam_segments.gpkg", driver="GPKG")
     (out_dir() / "seam.json").write_text(json.dumps(out, indent=1, default=str))
     return out
 
@@ -1225,7 +1227,7 @@ def lake_runs(z: np.ndarray, fs: np.ndarray, z8: np.ndarray, tf) -> dict:
     from pyproj import Transformer
     from scipy import ndimage
 
-    to_ll = Transformer.from_crs(2193, 4326, always_xy=True)
+    to_ll = Transformer.from_crs(NZTM, 4326, always_xy=True)
     land8 = np.isfinite(z8)
     hole = np.isnan(z)
     lab, _ = ndimage.label(hole, structure=np.ones((3, 3), bool))
@@ -1306,7 +1308,7 @@ def lake_test(log=print) -> dict:
     zt, tf = read(rasters() / "dem5_min.tif")
     z8 = np.full(zt.shape, np.nan, np.float32)
     with rasterio.open(rasters() / "dem8_contour.tif") as ds:
-        reproject(rasterio.band(ds, 1), z8, dst_transform=tf, dst_crs="EPSG:2193", resampling=Resampling.bilinear,
+        reproject(rasterio.band(ds, 1), z8, dst_transform=tf, dst_crs=NZTM, resampling=Resampling.bilinear,
                   src_nodata=ds.nodata, dst_nodata=np.nan)
     lab, _ = ndimage.label(np.isnan(zt), structure=np.ones((3, 3), bool))
     sizes = np.bincount(lab.ravel(), weights=np.isfinite(z8).ravel().astype(float))
@@ -1350,11 +1352,11 @@ def rotorua_test(log=print) -> dict:
     tf = from_origin(box[0], box[3], 5, 5)
     p8 = rasters() / "rotorua_dem8_contour.tif"
     if not p8.exists():
-        bb = Transformer.from_crs(2193, 4326, always_xy=True).transform_bounds(*box, densify_pts=21)
+        bb = Transformer.from_crs(NZTM, 4326, always_xy=True).transform_bounds(*box, densify_pts=21)
         mosaic(DEM_8M, bb, box, 8.0, p8, REPO_ROOT / "data" / "_stac")
     z8 = np.full(z.shape, np.nan, np.float32)
     with rasterio.open(p8) as ds:
-        reproject(rasterio.band(ds, 1), z8, dst_transform=tf, dst_crs="EPSG:2193", resampling=Resampling.bilinear,
+        reproject(rasterio.band(ds, 1), z8, dst_transform=tf, dst_crs=NZTM, resampling=Resampling.bilinear,
                   src_nodata=ds.nodata, dst_nodata=np.nan)
     res = {"box": list(box), "stream": st, "read_s": round(time.time() - t, 1)} | lake_runs(z, fs, z8, tf)
     (out_dir() / "rotorua.json").write_text(json.dumps(res, indent=1, default=str))
@@ -1528,6 +1530,7 @@ def report() -> str:
 
 
 def run(step: str, variants: list[str] | None = None, threads: int = 32, log=print):
+    country.require_crs(NZTM, f"the 1 m pipeline benchmark (tile {TILE_ID})")
     if step == "stream":
         return run_stream(threads=threads, log=log)
     if step == "speed":

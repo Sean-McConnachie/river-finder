@@ -41,6 +41,8 @@ from scipy import ndimage
 from scipy.spatial import cKDTree
 from shapely.geometry import LineString
 
+from . import country
+from .context import NZTM as GEOLOGY_CRS   # geology_nztm.geojson (GNS, NZTM2000)
 from .regions import Region
 from .routing import accumulate, edge_mask
 
@@ -318,7 +320,7 @@ def build_segments(region: Region, min_area_km2: float = 0.5, seg_len_m: float =
         width = max(cnt[k] * cs * cs / max(row["length_m"], cs), cs)
         row["valley_width_m"] = round(width, 1)
         row["height_to_width"] = round(row["gorge_depth_m"] / width, 4)
-    gdf = gpd.GeoDataFrame(seg_rows, geometry=seg_geoms, crs="EPSG:2193")
+    gdf = gpd.GeoDataFrame(seg_rows, geometry=seg_geoms, crs=country.crs())
     # knick ratio: ksn relative to the next segment downstream
     ksn = gdf["ksn"].to_numpy()
     down = gdf["down_seg"].to_numpy()
@@ -336,7 +338,7 @@ def _attach_geology(gdf: gpd.GeoDataFrame, geo: gpd.GeoDataFrame | None) -> None
     if geo is None or not len(geo):
         return
     mids = gpd.GeoDataFrame(geometry=[g.interpolate(0.5, normalized=True) for g in gdf.geometry], crs=gdf.crs)
-    geo = geo.set_crs("EPSG:2193", allow_override=True)
+    geo = geo.set_crs(GEOLOGY_CRS, allow_override=True)
     j = gpd.sjoin(mids, geo[["rockgroup", "geometry"]], how="left", predicate="within")
     j = j[~j.index.duplicated(keep="first")]
     gdf["bed_rock"] = j["rockgroup"].fillna("").str.strip().to_numpy()

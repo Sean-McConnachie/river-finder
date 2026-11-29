@@ -14,7 +14,11 @@ import geopandas as gpd
 import rasterio.shutil
 from shapely.geometry import Point, shape
 
+from . import country
+from .rec2 import NZTM as REC2_CRS   # rec2_nztm.geojson
 from .regions import Region
+
+CRS = country.crs()   # the working CRS (config/country.toml)
 
 RAMP = ["#cde2fb", "#9ec5f4", "#6da7ec", "#3987e5", "#256abf", "#184f95", "#0d366b"]
 STOPS = [0.1, 0.3, 1, 3, 10, 100, 1000]  # km2
@@ -63,23 +67,23 @@ def export_region(region: Region) -> Path:
     if rec2.exists():
         feats = json.loads(rec2.read_text())["features"]
         gdf = gpd.GeoDataFrame([f["properties"] for f in feats],
-                               geometry=[shape(f["geometry"]) for f in feats], crs="EPSG:2193")
+                               geometry=[shape(f["geometry"]) for f in feats], crs=REC2_CRS)
         gdf.to_file(gpkg, layer="rec2_reaches", driver="GPKG")
     runs = gpd.GeoDataFrame(
         [{"river": r.river, "status": r.status, "rec2_cum_area_km2": r.rec2_cum_area_km2} for r in region.known_runs],
-        geometry=[Point(*r.outlet_wgs84) for r in region.known_runs], crs="EPSG:4326").to_crs("EPSG:2193")
+        geometry=[Point(*r.outlet_wgs84) for r in region.known_runs], crs="EPSG:4326").to_crs(CRS)
     runs.to_file(gpkg, layer="reference_runs", driver="GPKG")
     seg = d / "segments_scored.gpkg"
     if seg.exists():
         gpd.read_file(seg).to_file(gpkg, layer="reach_segments", driver="GPKG")
     if (d / "runs.geojson").exists():
-        gpd.read_file(d / "runs.geojson").to_crs("EPSG:2193").to_file(gpkg, layer="runs", driver="GPKG")
+        gpd.read_file(d / "runs.geojson").to_crs(CRS).to_file(gpkg, layer="runs", driver="GPKG")
     for extra in ("validation_rec2.csv", "validation_summary.json", "routing_stats.json", "candidates.csv"):
         if (d / extra).exists():
             shutil.copy(d / extra, out / extra)
     (out / "README.txt").write_text(
         f"river-finder GIS export: {region.name}\n"
-        "All layers are in NZTM2000 (EPSG:2193).\n\n"
+        f"All layers are in {country.crs_name()} ({CRS}).\n\n"
         "area_km2.tif      upstream catchment area per cell (km2); styled by area_km2.qml\n"
         "hillshade.tif     hillshade from the DEM\n"
         "truncated.tif     1 = the cell's catchment reaches the edge of the processed box\n"

@@ -13,7 +13,10 @@ import numpy as np
 import pandas as pd
 from pyproj import Transformer
 
+from . import country
 from .regions import REPO_ROOT
+
+CRS = country.crs()   # the working CRS (config/country.toml)
 
 UNKNOWN, RUNNABLE, NOT_RUNNABLE = 0, 1, 2
 _ROMAN = {"I": 1, "II": 2, "III": 3, "IV": 4, "V": 5, "VI": 6}
@@ -201,7 +204,7 @@ def river_outlet(s: Section) -> tuple | None:
     ``outlet_wgs84``; ``extra["reference_region"]`` when the section was moved to a national region), else
     None. The name rule uses it to tell the river from same-name streams in other catchments."""
     p = _river_outlets().get(((s.extra or {}).get("reference_region", s.region), s.river))
-    return Transformer.from_crs("EPSG:4326", "EPSG:2193", always_xy=True).transform(*p) if p else None
+    return Transformer.from_crs("EPSG:4326", CRS, always_xy=True).transform(*p) if p else None
 
 
 def pieces_note(info: dict) -> str:
@@ -215,7 +218,7 @@ def pieces_note(info: dict) -> str:
 
 
 def _nearest_segment(g: pd.DataFrame, lonlat, river: str | None = None, max_m: float = 400.0) -> int:
-    x, y = Transformer.from_crs("EPSG:4326", "EPSG:2193", always_xy=True).transform(*lonlat)
+    x, y = Transformer.from_crs("EPSG:4326", CRS, always_xy=True).transform(*lonlat)
     cand = g[(g["area_km2"] >= 1.0) & ((g["river"] == river) if river else True)]
     if cand.empty:
         return -1
@@ -258,11 +261,11 @@ def section_placement(g: pd.DataFrame, s: Section) -> tuple[list[int], str, dict
     need_xy = bool(pts) or mouth is not None
     mid = g.geometry.interpolate(0.5, normalized=True) if m.any() and (s.bbox is not None or need_xy) else None
     if s.bbox is not None and m.any():
-        lon, lat = Transformer.from_crs("EPSG:2193", "EPSG:4326", always_xy=True).transform(
+        lon, lat = Transformer.from_crs(CRS, "EPSG:4326", always_xy=True).transform(
             mid.x.to_numpy(), mid.y.to_numpy())
         x0, y0, x1, y1 = s.bbox
         m &= (lon >= x0) & (lon <= x1) & (lat >= y0) & (lat <= y1)
-    to_m = Transformer.from_crs("EPSG:4326", "EPSG:2193", always_xy=True)
+    to_m = Transformer.from_crs("EPSG:4326", CRS, always_xy=True)
     xy = np.column_stack([mid.x.to_numpy(), mid.y.to_numpy()]) if need_xy and mid is not None else None
     rows, info = one_path(np.flatnonzero(m), down, g["length_m"].to_numpy(), g["area_km2"].to_numpy(),
                           g["river"].fillna("").to_numpy(), s.river, xy=xy,

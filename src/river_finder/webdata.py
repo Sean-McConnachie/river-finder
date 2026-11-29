@@ -36,6 +36,7 @@ from pathlib import Path
 
 import numpy as np
 
+from . import country
 from .labels import Section, load_sections, parse_grade
 from .regions import REPO_ROOT, list_regions, load_region
 
@@ -275,7 +276,9 @@ def _to_nztm(lines: list[np.ndarray]) -> list[np.ndarray]:
 
     if not lines:
         return []
-    tr = Transformer.from_crs("EPSG:4326", "EPSG:2193", always_xy=True)
+    from .aerial import NZTM
+
+    tr = Transformer.from_crs("EPSG:4326", NZTM, always_xy=True)   # the aerial footprints' CRS
     allc = np.concatenate(lines)
     x, y = tr.transform(allc[:, 0], allc[:, 1])
     return np.split(np.column_stack([x, y]), np.cumsum([len(c) for c in lines])[:-1])
@@ -288,6 +291,7 @@ def write_aerial(data_dir: Path, refresh: bool = False, log=print) -> dict:
     again)."""
     from . import aerial as A
 
+    country.require_nz("the LINZ aerial photo coverage (aerial.py)")
     ranked, rule = A.rank(A.surveys(refresh, log), A.basemaps_layers(refresh, log), log=log)
     log(f"aerial: {len(ranked)} surveys can be on top at zoom {A.ZOOM} (ranked by {rule})")
     index = json.loads((data_dir / "regions_index.json").read_text())
@@ -329,7 +333,7 @@ def access_lines(g, simplify_m: float = 4.0) -> dict:
     import shapely
     from pyproj import Transformer
 
-    to_ll = Transformer.from_crs("EPSG:2193", "EPSG:4326", always_xy=True)
+    to_ll = Transformer.from_crs(country.crs(), "EPSG:4326", always_xy=True)
     names: list[str] = []
     nidx: dict[str, int] = {}
     osm: list[str] = []
@@ -372,7 +376,7 @@ def write_access(data_dir: Path, log=print) -> dict:
     if not src.exists():
         log("access: data/nz/access.gpkg missing (run river-finder external fetch)")
         return {}
-    to_m = Transformer.from_crs("EPSG:4326", "EPSG:2193", always_xy=True)
+    to_m = Transformer.from_crs("EPSG:4326", country.crs(), always_xy=True)
     counts = {}
     for e in json.loads((data_dir / "regions_index.json").read_text()):
         (la0, lo0), (la1, lo1) = e["bounds"]
@@ -399,9 +403,9 @@ def fetch_gauges(log=print) -> dict:
     Q10, Q100]``; ``rain``: ``[agent no, name, lat, lon, owner]``."""
     from pyproj import Transformer
 
-    from .national import fetch_layer
+    from .national import NZTM, fetch_layer
 
-    to_ll = Transformer.from_crs("EPSG:2193", "EPSG:4326", always_xy=True)
+    to_ll = Transformer.from_crs(NZTM, "EPSG:4326", always_xy=True)   # the NIWA layer's NZTM_E, NZTM_N fields
     flow = []
     for f in fetch_layer(f"{FLOW_GAUGES}/query", "Siteno,Name,NZTM_E,NZTM_N,Region,Operator,Funder,Area_km2,No_years,"
                          "Data_2_33y,Data_10y,Data_100y", geometry=False, log=log):
