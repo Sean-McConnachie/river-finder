@@ -101,6 +101,16 @@ Verdicts (details in each country README):
    nearest-bedrock feature is needed; NZ has no labelled not-runnable reaches, so precision is unknown; 26 of 339
    NZ guide sections mention permission, fees or closures.
 
+## Owner decisions
+
+| Date | Decision |
+|---|---|
+| 2026-11-29 | Research every axis before implementation; findings saved per axis and per country |
+| 2026-11-29 | Verification pass with this environment's network temporarily unrestricted, then back to the limited NZ allowlist |
+| 2026-11-29 | First pilot: **Germany, Bayern** |
+| 2026-11-29 | Licence posture: **non-commercial, share-alike allowed** (share-alike data in separate published files with the required credit) |
+| 2026-11-29 | **Generalise the NZ-only code and make the NZ fixes now** (rf-hyg.13, rf-hyg.14), with NZ outputs unchanged by the generalisation and a NZ retrain for the fixes |
+
 ## Open questions for the owner (cross-country)
 
 The decisions that gate the next step. Country-specific lists are in each country README §8.
