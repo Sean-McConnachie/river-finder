@@ -20,7 +20,10 @@ Per reach (the side table ``<root>/geology_rf.parquet``, key ``gid``; ``build``)
   grid, so the share is of area, as ``upstream_hard_frac`` of the tiles' 2 m pass; the local area on each class
   (``local_km2`` x the local cell share) is accumulated down the national network and divided by the accumulated
   ``local_km2``. ``upstream_hard10_frac`` does the same with the old ``hard_rock`` flag: a check of the method against
-  the tiles' ``upstream_hard_frac``.
+  the tiles' ``upstream_hard_frac``;
+- ``up_lith_<k>``, ``up_lith_<k>_frac`` (``UP_COLS``, k = 1-3): the three ``rf_lith`` classes with the largest
+  catchment shares, the same way (``upstream_classes``); not model inputs: the web app's river details
+  (``webdata.write_geology``).
 
 Adopted as card v6 (2026-11-29): the features (``FEATURES_RF``) are in ``ml.EXTRA`` and ``rf_lith`` in
 ``ml.CATEGORICAL``; ``ml.ml_table`` joins the side table (``ml.join_geology_rf``), recipe ``gbm_xsec_geo2`` is in
@@ -57,6 +60,8 @@ ANALYSIS_DIR = REPO_ROOT / "data" / "analysis" / "geology-rf_lith"
 GNS_FIELDS = ("rockgroup", "rockclass", "simplename", "lithology", "mainrock")
 SIDE_COLS = ("rf_lith", "bed_strength", "bed_consolidated", "bed_karst", "wall_dist_m", "wall_strength",
              "wall_rf_lith", "upstream_s4_frac", "upstream_karst_rf_frac", "upstream_cons_frac")
+UP_TOP = 3                   # upstream classes kept per reach (the web app's river details; upstream_classes)
+UP_COLS = tuple(c for k in range(1, UP_TOP + 1) for c in (f"up_lith_{k}", f"up_lith_{k}_frac"))
 
 
 # ---------------------------------------------------------------------------------------------- the lookup
@@ -315,10 +320,11 @@ def wall(x, y, need, units, cap_m: float = WALL_CAP_M) -> pd.DataFrame:
     return out
 
 
-def local_counts(tiles_dir: Path, units, workers: int = 3, log=print) -> pd.DataFrame:
+def local_counts(tiles_dir: Path, units, workers: int = 3, log=print, classes=None) -> pd.DataFrame:
     """Per gid, the 10 m cells of its local catchment (``<tile>/local_catchment_core.tif`` of every tile) in total
     (``n``), on strength >= 4 (``n_s4``), consolidated (``n_cons``), karst (``n_karst``) and old ``hard_rock``
-    (``n_hard``) units: the map rasterised on each tile's grid (cell centres)."""
+    (``n_hard``) units: the map rasterised on each tile's grid (cell centres). ``classes`` (``rf_lith`` names): also
+    the cells of each class, ``c_<class>`` (outside the map: ``X_none``)."""
     from concurrent.futures import ThreadPoolExecutor
 
     import rasterio
@@ -328,6 +334,15 @@ def local_counts(tiles_dir: Path, units, workers: int = 3, log=print) -> pd.Data
     flags = np.column_stack([units["strength"].to_numpy() >= STRONG, units["consolidated"].to_numpy() == 1,
                              units["karst"].to_numpy() == 1, units["hard_rock"].to_numpy() == 1]).astype(np.int8)
     flags = np.vstack([flags, np.zeros((1, 4), np.int8)])          # row -1: outside the map
+    classes = list(classes or [])
+    nc = len(classes)
+    ckeys = [f"c_{c}" for c in classes]
+    if nc:
+        cid = {c: i for i, c in enumerate(classes)}
+        if NONE not in cid:
+            raise ValueError(f"local_counts: the classes need {NONE}")
+        cls_of = np.array([cid.get(str(c), cid[NONE]) for c in units["rf_lith"]] + [cid[NONE]], np.int64)
+    empty = ["gid", "n", "n_s4", "n_cons", "n_karst", "n_hard", *ckeys]
     geoms = np.asarray(units.geometry.values)
     tree = shapely.STRtree(geoms)
     paths = sorted(Path(tiles_dir).glob("*/local_catchment_core.tif"))
@@ -338,7 +353,7 @@ def local_counts(tiles_dir: Path, units, workers: int = 3, log=print) -> pd.Data
             tf, b = r.transform, r.bounds
         ok = lc >= 0
         if not ok.any():
-            return pd.DataFrame(columns=["gid", "n", "n_s4", "n_cons", "n_karst", "n_hard"])
+            return pd.DataFrame(columns=empty)
         idx = tree.query(shapely.box(b.left, b.bottom, b.right, b.top))
         u = (rasterize(((geoms[i], int(i) + 1) for i in idx), out_shape=lc.shape, transform=tf, fill=0,
                        dtype="int32") if len(idx) else np.zeros(lc.shape, np.int32))
@@ -352,6 +367,12 @@ def local_counts(tiles_dir: Path, units, workers: int = 3, log=print) -> pd.Data
         f = flags[uu]
         for j, k in enumerate(("n_s4", "n_cons", "n_karst", "n_hard")):
             cols[k] = np.bincount(off, weights=f[:, j], minlength=len(cnt))[have].astype(np.int64)
+        if nc:
+            pos = np.full(len(cnt), -1, np.int64)
+            pos[have] = np.arange(len(have))
+            m = np.bincount(pos[off] * nc + cls_of[uu], minlength=len(have) * nc).reshape(len(have), nc)
+            for j, k in enumerate(ckeys):
+                cols[k] = m[:, j].astype(np.int64)
         return pd.DataFrame(cols)
 
     t0 = time.time()
@@ -361,9 +382,29 @@ def local_counts(tiles_dir: Path, units, workers: int = 3, log=print) -> pd.Data
             parts.append(df)
             if (i + 1) % 50 == 0 or i + 1 == len(paths):
                 log(f"geology: local catchments of {i + 1} of {len(paths)} tiles ({time.time() - t0:.0f} s)")
-    out = pd.concat(parts, ignore_index=True) if parts else pd.DataFrame(
-        columns=["gid", "n", "n_s4", "n_cons", "n_karst", "n_hard"])
+    out = pd.concat(parts, ignore_index=True) if parts else pd.DataFrame(columns=empty)
     return out.groupby("gid", sort=True).sum()
+
+
+def _local_sums(t: pd.DataFrame, counts: pd.DataFrame, keys, merged: list | None = None):
+    """The local cell counts (``local_counts``) on the rows of ``t`` (by ``gid``; a zero-length reach the merge
+    dropped counts for the reach that took it): (total cells per row, {key: cells per row})."""
+    n = len(t)
+    pos = pd.Index(t["gid"].to_numpy(np.int64))
+    c = counts.copy()
+    if merged:
+        remap = {int(a): int(b) for a, b in merged if b is not None and int(b) >= 0}
+        g = c.index.to_numpy(np.int64)
+        c.index = pd.Index([remap.get(int(v), int(v)) for v in g], name="gid")
+        c = c.groupby(level=0).sum()
+    rows = pos.get_indexer(c.index.to_numpy(np.int64))
+    ok = rows >= 0
+    tot = np.zeros(n)
+    sums = {k: np.zeros(n) for k in keys}
+    np.add.at(tot, rows[ok], c["n"].to_numpy(float)[ok])
+    for k in sums:
+        np.add.at(sums[k], rows[ok], c[k].to_numpy(float)[ok])
+    return tot, sums
 
 
 def catchment_shares(t: pd.DataFrame, counts: pd.DataFrame, bed_cols: pd.DataFrame,
@@ -376,20 +417,7 @@ def catchment_shares(t: pd.DataFrame, counts: pd.DataFrame, bed_cols: pd.DataFra
     from .ml import _accumulate, _kahn
 
     n = len(t)
-    pos = pd.Index(t["gid"].to_numpy(np.int64))
-    c = counts.copy()
-    if merged:
-        remap = {int(a): int(b) for a, b in merged if b is not None and int(b) >= 0}
-        g = c.index.to_numpy(np.int64)
-        c.index = pd.Index([remap.get(int(v), int(v)) for v in g], name="gid")
-        c = c.groupby(level=0).sum()
-    rows = pos.get_indexer(c.index.to_numpy(np.int64))
-    ok = rows >= 0
-    tot = np.zeros(n)
-    sums = {k: np.zeros(n) for k in ("n_s4", "n_cons", "n_karst", "n_hard")}
-    np.add.at(tot, rows[ok], c["n"].to_numpy(float)[ok])
-    for k in sums:
-        np.add.at(sums[k], rows[ok], c[k].to_numpy(float)[ok])
+    tot, sums = _local_sums(t, counts, ("n_s4", "n_cons", "n_karst", "n_hard"), merged)
     bedf = {"n_s4": bed_cols["bed_strength"].to_numpy() >= STRONG,
             "n_cons": bed_cols["bed_consolidated"].to_numpy() == 1, "n_karst": bed_cols["bed_karst"].to_numpy() == 1,
             "n_hard": bed_cols["bed_hard_old"].to_numpy() == 1 if "bed_hard_old" in bed_cols else
@@ -410,6 +438,41 @@ def catchment_shares(t: pd.DataFrame, counts: pd.DataFrame, bed_cols: pd.DataFra
     return pd.DataFrame(out, index=t.index)
 
 
+def upstream_classes(t: pd.DataFrame, counts: pd.DataFrame, bed_cols: pd.DataFrame, merged: list | None = None,
+                     classes=None, top: int = UP_TOP) -> pd.DataFrame:
+    """The ``top`` ``rf_lith`` classes with the largest catchment shares of each reach of ``t``, as
+    ``catchment_shares`` takes them (local cell shares ``c_<class>`` of ``local_counts(..., classes=)`` x
+    ``local_km2``, accumulated down the network / accumulated ``local_km2``; a reach without cells takes its bed
+    class, ``bed_cols["rf_lith"]``): ``up_lith_<k>`` (class; "" once the classes present run out) and
+    ``up_lith_<k>_frac`` (share 0-1), largest first, k = 1 .. ``top`` (``UP_COLS``)."""
+    from .ml import _accumulate, _kahn
+
+    classes = list(classes or load_classes().index)
+    n, nc = len(t), len(classes)
+    tot, sums = _local_sums(t, counts, [f"c_{c}" for c in classes], merged)
+    bed = bed_cols["rf_lith"].to_numpy().astype(str)
+    down = t["down"].to_numpy().astype(np.int64)
+    down = np.where((down >= 0) & (down < n), down, -1)
+    order = _kahn(down)
+    la = t["local_km2"].to_numpy(float)
+    aacc = _accumulate(down, order, la)
+    share = np.zeros((n, nc), np.float32)
+    with np.errstate(invalid="ignore", divide="ignore"):
+        for j, c in enumerate(classes):
+            frac = np.where(tot > 0, sums[f"c_{c}"] / np.maximum(tot, 1), (bed == c).astype(float))
+            acc = _accumulate(down, order, la * frac)
+            share[:, j] = np.where(aacc > 0, acc / np.maximum(aacc, 1e-12), frac).clip(0, 1)
+    pick = np.argsort(-share, axis=1, kind="stable")[:, :top]
+    names = np.asarray(classes, dtype=object)
+    out = {}
+    for k in range(top):
+        j = pick[:, k] if k < nc else np.zeros(n, np.int64)
+        f = share[np.arange(n), j] if k < nc else np.zeros(n, np.float32)
+        out[f"up_lith_{k + 1}"] = np.where(f > 0, names[j], "").astype(str)
+        out[f"up_lith_{k + 1}_frac"] = np.where(f > 0, f, 0).astype(np.float32)
+    return pd.DataFrame(out, index=t.index)
+
+
 def reach_columns(t: pd.DataFrame, units, cap_m: float = WALL_CAP_M) -> pd.DataFrame:
     """Bed and wall columns for every reach midpoint of ``t`` (``x``, ``y``); on consolidated rock the wall is the
     bed itself (0 m, its strength and class)."""
@@ -427,9 +490,9 @@ def reach_columns(t: pd.DataFrame, units, cap_m: float = WALL_CAP_M) -> pd.DataF
 
 
 def build(root: Path | None = None, out: Path | None = None, analysis_dir: Path | None = None, log=print) -> Path:
-    """The side table ``<root>/geology_rf.parquet`` (key ``gid``; ``SIDE_COLS`` plus the unit rows and checks) for
-    the national table of ``root`` (default ``national.nz_dir()``), and ``features.json`` (counts, the old-flag
-    check) in ``analysis_dir`` (default ``data/analysis/geology-rf_lith/``; ``nz1m finish``: the root's
+    """The side table ``<root>/geology_rf.parquet`` (key ``gid``; ``SIDE_COLS``, ``UP_COLS``, the unit rows and
+    checks) for the national table of ``root`` (default ``national.nz_dir()``), and ``features.json`` (counts, the
+    old-flag check) in ``analysis_dir`` (default ``data/analysis/geology-rf_lith/``; ``nz1m finish``: the root's
     ``analysis/geology-rf_lith``). Needs ``<root>/geology.gpkg``, ``segments_table.pkl`` and, for the catchment
     shares, ``tiles/*/local_catchment_core.tif`` and ``merge.json`` (the 1 m rebuild)."""
     from .models import national_table
@@ -446,13 +509,15 @@ def build(root: Path | None = None, out: Path | None = None, analysis_dir: Path 
     tiles = root / "tiles"
     if not any(tiles.glob("*/local_catchment_core.tif")):
         raise FileNotFoundError(f"no {tiles}/*/local_catchment_core.tif: the catchment shares need the 1 m rebuild")
-    counts = local_counts(tiles, units, log=log)
+    classes = list(load_classes().index)
+    counts = local_counts(tiles, units, log=log, classes=classes)
     mj = root / "merge.json"
     merged = json.loads(mj.read_text()).get("zero_length", {}).get("merged") if mj.exists() else None
     sh = catchment_shares(t, counts, rc, merged)
+    up = upstream_classes(t, counts, rc, merged, classes)
     log(f"geology: catchment shares ({time.time() - t0:.0f} s)")
-    side = pd.concat([t[["gid"]].reset_index(drop=True), rc.reset_index(drop=True), sh.reset_index(drop=True)],
-                     axis=1)
+    side = pd.concat([t[["gid"]].reset_index(drop=True), rc.reset_index(drop=True), sh.reset_index(drop=True),
+                      up.reset_index(drop=True)], axis=1)
     side["bed_unit"] = side["bed_unit"].astype(np.int32)
     side["wall_unit"] = side["wall_unit"].astype(np.int32)
     p = Path(out or root / SIDE_TABLE)

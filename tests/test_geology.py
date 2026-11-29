@@ -219,6 +219,29 @@ def test_local_counts_and_catchment_shares(tmp_path):
     assert np.isclose(sh["upstream_cons_frac"].to_numpy()[1], 0.5 / 1.5)
     assert sh["local_cells_10m"].tolist() == [10000, 10000, 5000, 100, 0]
 
+    # the per-class counts (river details: the classes upstream) leave the flag counts as they were
+    classes = list(G.load_classes().index)
+    cc = G.local_counts(tmp_path, u, workers=1, log=lambda m: None, classes=classes)
+    assert cc[c.columns].equals(c)
+    assert cc.loc[101, "c_I_plutonic"] == 9600 and cc.loc[101, "c_U_alluvial"] == 400
+    assert cc.loc[102, "c_U_alluvial"] == 10000 and cc.loc[103, "c_S_weak"] == 5000
+    assert (cc[[f"c_{k}" for k in classes]].sum(axis=1) == cc["n"]).all()
+    extra = pd.DataFrame({"n": [100], "n_s4": [100], "n_cons": [100], "n_karst": [0], "n_hard": [0],
+                          **{f"c_{k}": [100 if k == "M_foliated" else 0] for k in classes}},
+                         index=pd.Index([105], name="gid"))
+    bed["rf_lith"] = ["I_plutonic", "U_alluvial", "S_weak", "U_alluvial", "C_carbonate"]
+    up = G.upstream_classes(t, pd.concat([cc, extra]), bed, merged=[[105, 104]], classes=classes)
+    assert list(up.columns) == list(G.UP_COLS)
+    assert up.loc[0, ["up_lith_1", "up_lith_2", "up_lith_3"]].tolist() == ["I_plutonic", "U_alluvial", ""]
+    assert np.allclose(up.loc[0, ["up_lith_1_frac", "up_lith_2_frac", "up_lith_3_frac"]].astype(float), [0.96, 0.04, 0])
+    assert up.loc[1, "up_lith_1"] == "U_alluvial" and np.isclose(up.loc[1, "up_lith_1_frac"], 1 / 1.5)
+    assert up.loc[1, "up_lith_2"] == "S_weak" and np.isclose(up.loc[1, "up_lith_2_frac"], 0.5 / 1.5)
+    assert up.loc[4, "up_lith_1"] == "C_carbonate" and up.loc[4, "up_lith_1_frac"] == 1   # no cells: its bed class
+    # the outlet: 101, 102 + 103, its own cells (105's, all schist) and 106's bed (limestone) over 2.71 km2
+    assert up.loc[3, ["up_lith_1", "up_lith_2", "up_lith_3"]].tolist() == ["U_alluvial", "I_plutonic", "S_weak"]
+    assert np.allclose(up.loc[3, ["up_lith_1_frac", "up_lith_2_frac", "up_lith_3_frac"]].astype(float),
+                       np.array([1.04, 0.96, 0.5]) / 2.71, atol=1e-6)
+
 
 def test_side_table_join_and_permanent_recipes(tmp_path, monkeypatch):
     side = pd.DataFrame({"gid": [1, 2], "rf_lith": ["S_weak", "M_foliated"], "bed_strength": [2, 4],

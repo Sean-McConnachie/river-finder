@@ -350,10 +350,18 @@ def step_scores(ctx: Ctx) -> dict:
 def step_web(ctx: Ctx) -> dict:
     from . import webapp
     from .linz import write_linz
-    from .webdata import write_access, write_aerial, write_gauges, write_hydro, write_satellite, write_sections
+    from .webdata import (
+        write_access,
+        write_aerial,
+        write_gauges,
+        write_geology,
+        write_hydro,
+        write_satellite,
+        write_sections,
+    )
 
     steps = {"sections": write_sections, "access": write_access, "gauges": write_gauges, "linz": write_linz,
-             "hydro": write_hydro, "aerial": write_aerial, "satellite": write_satellite}
+             "hydro": write_hydro, "geology": write_geology, "aerial": write_aerial, "satellite": write_satellite}
     out = {}
     for k, fn in steps.items():
         if ctx.web_steps and k not in ctx.web_steps:

@@ -35,6 +35,18 @@
 .det-gaugebtn { display: flex; justify-content: space-between; gap: var(--sp-2); align-items: baseline; text-align: left; padding: 6px 8px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); color: var(--accent); font: 500 var(--fs-sm) var(--font-ui); cursor: pointer; }
 .det-gaugebtn:hover { border-color: var(--accent); }
 @media (pointer: coarse) { .det-gaugebtn { min-height: var(--touch); } }
+/* Rock (48-geology.js) */
+.det-rock { display: grid; gap: var(--sp-2); margin: 0; max-width: 75ch; }
+.det-rock-row { display: grid; grid-template-columns: minmax(120px, 11rem) minmax(0, 1fr); gap: var(--sp-1) var(--sp-3); padding: var(--sp-2) 0; border-bottom: 1px solid var(--line); }
+.det-rock-row:last-child { border-bottom: 0; }
+.det-rock dt { font-size: var(--fs-sm); font-weight: 600; color: var(--fg); }
+.det-rock dd { margin: 0; display: grid; gap: 2px; min-width: 0; }
+.det-rock-v { font-size: var(--fs-md); color: var(--fg); }
+.det-rock-v::first-letter { text-transform: uppercase; }
+.det-rock-n { font-size: var(--fs-xs); color: var(--muted); }
+.det-rock-note { max-width: 75ch; }
+.det-rock-note a { overflow-wrap: anywhere; }
+@media (max-width: 720px) { .det-rock-row { grid-template-columns: minmax(0, 1fr); } }
 /* Rain (57-rain.js) */
 .det-rain-box { display: grid; gap: var(--sp-3); min-width: 0; }
 .det-rain-table { width: auto; min-width: min(100%, 420px); }

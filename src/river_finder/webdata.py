@@ -8,6 +8,7 @@ viewer``, ``external attach``). Written into the viewer data directory (default 
 | ``gauges.json`` | national river-flow gauges (NIWA flood-statistics sites) and rain gauges (NIWA CliFlo) |
 | ``<vid>_hydro.json`` | hydro-diverted, regulated and reservoir reaches (``hydro.py``, ``config/hydro.toml``) |
 | ``<vid>_aerial.json`` | LINZ aerial photo survey over each viewer reach (``aerial.py``; ``write_aerial``) |
+| ``<vid>_geo.json`` | rock type of each viewer reach: bed, valley walls, upstream (``geology.py``; ``write_geology``) |
 
 Sections come from ``labels/known_runs.toml`` (local knowledge) and ``labels/guide_research.json``
 (NZ RiverGuide, packraftingtrips.nz and others), placed with ``models.map_section``. Each record:
@@ -29,7 +30,9 @@ section, but they join its pieces into one line down the river.
 
 from __future__ import annotations
 
+import base64
 import json
+import re
 from dataclasses import replace
 from pathlib import Path
 
@@ -315,6 +318,175 @@ def write_aerial(data_dir: Path, refresh: bool = False, log=print) -> dict:
         counts[e["id"]] = st
         log(f"aerial: {e['id']} {st['covered']}/{st['reaches']} reaches ({st['kmCovered']:.0f} of {st['km']:.0f} km) "
             f"under {len(rec['surveys'])} surveys, {path.stat().st_size / 1e3:.0f} kB")
+    return counts
+
+
+# ---------------------------------------------------------------------------- rock type (rf_lith geology)
+# <vid>_geo.json (web/README.md): per viewer reach one byte per class, band, share and name index, the wall distance
+# as uint16 m, packed plane by plane (uint16 planes first) and base64-encoded in "data"; 255 = no value.
+GEO_NONE = 255
+GEO_FIELDS = (
+    ("wallD", "u16", "distance from the midpoint to the nearest consolidated unit, m (0 on rock; cap: none)"),
+    ("bed", "u8", "rf_lith class at the midpoint (index into classes)"),
+    ("bedS", "u8", "its strength band (ISRM 1981: 1 < 5 MPa ... 5 > 100 MPa; 0 no data)"),
+    ("bedF", "u8", "bits: 1 consolidated, 2 karst"),
+    ("bedRock", "u8", "GNS main rock of the unit (index into rocks)"),
+    ("bedUnit", "u8", "GNS simple name of the unit (index into units)"),
+    ("wall", "u8", "rf_lith class of the nearest consolidated unit within the cap (on rock: the bed's own)"),
+    ("wallS", "u8", "its strength band"),
+    ("wallRock", "u8", "its GNS main rock (index into rocks)"),
+    ("hardUp", "u8", "catchment share on strength >= 4, % (hard_up_s4)"),
+    ("karstUp", "u8", "catchment share on karst units, % (karst_up_rf)"),
+    ("up1", "u8", "rf_lith class with the largest catchment share"), ("up1f", "u8", "its share, %"),
+    ("up2", "u8", "second class upstream"), ("up2f", "u8", "its share, %"),
+    ("up3", "u8", "third class upstream"), ("up3f", "u8", "its share, %"),
+)
+GEO_SOURCE = {"id": "geology", "title": "Geological Map of New Zealand 1:250 000, 4th ed. (2023)", "scale": 250000,
+              "accuracy_m": 250}
+_TIME_WORDS = ("holocene|pleistocene|pliocene|miocene|oligocene|eocene|paleocene|neogene|paleogene|quaternary|"
+               "tertiary|cretaceous|jurassic|triassic|permian|carboniferous|devonian|silurian|ordovician|cambrian")
+_NO_ROCK = {"", "none", "unknown", "nan"}
+
+
+def gns_name(text: str) -> str:
+    """A GNS simple name (stored lower case) written as the map writes it: "late pleistocene river deposits" ->
+    "Late Pleistocene river deposits", "basement (eastern province) sedimentary rocks" -> "Basement (Eastern Province)
+    sedimentary rocks"."""
+    t = " ".join(str(text or "").split())
+    if t.lower() in _NO_ROCK:
+        return ""
+    t = re.sub(rf"\b(?:(early|middle|late)\s+)?({_TIME_WORDS})\b",
+               lambda m: " ".join(w.capitalize() for w in m.group(0).split()), t, flags=re.I)
+    t = re.sub(r"\(([^)]*)\)", lambda m: "(" + " ".join(w.capitalize() for w in m.group(1).split()) + ")", t)
+    return t[:1].upper() + t[1:]
+
+
+def _names(values: np.ndarray, limit: int = GEO_NONE) -> tuple[list[str], np.ndarray]:
+    """Distinct non-empty strings of ``values``, most frequent first (at most ``limit``), and each value's index
+    (``GEO_NONE`` for an empty one or one past the limit)."""
+    v = np.asarray(values, dtype=object).astype(str)
+    keys, inv, cnt = np.unique(v, return_inverse=True, return_counts=True)
+    order = [i for i in np.argsort(-cnt, kind="stable") if keys[i] not in _NO_ROCK][:limit]
+    lut = np.full(len(keys), GEO_NONE, np.uint8)
+    lut[order] = np.arange(len(order), dtype=np.uint8)
+    return [str(keys[i]) for i in order], lut[inv.ravel()]
+
+
+def geology_record(g, classes: list[str]) -> dict:
+    """``<vid>_geo.json`` for one region (format in ``web/README.md``): ``g`` the side-table columns of its viewer
+    reaches in viewer order (``geology.SIDE_COLS``, ``geology.UP_COLS`` when present, and the unit names ``bed_rock``,
+    ``bed_unit_name``, ``wall_rock``; a reach the side table lacks has ``rf_lith`` NaN and gets no values)."""
+    from . import geology as G
+
+    n = len(g)
+    cid = {c: i for i, c in enumerate(classes)}
+
+    def cls(col):
+        v = g[col].astype(object).where(g[col].notna(), "").astype(str).to_numpy() if col in g else np.full(n, "")
+        return np.array([cid.get(x, GEO_NONE) for x in v], np.uint8)
+
+    def band(col):
+        x = g[col].to_numpy(float) if col in g else np.full(n, np.nan)
+        return np.where(np.isfinite(x), np.clip(np.nan_to_num(x), 0, 254), GEO_NONE).astype(np.uint8)
+
+    def pct(col):
+        x = g[col].to_numpy(float) if col in g else np.full(n, np.nan)
+        return np.where(np.isfinite(x), np.clip(np.round(100 * np.nan_to_num(x)), 0, 100), GEO_NONE).astype(np.uint8)
+
+    have = g["rf_lith"].notna().to_numpy()
+    cons = np.nan_to_num(g["bed_consolidated"].to_numpy(float)) > 0
+    karst = np.nan_to_num(g["bed_karst"].to_numpy(float)) > 0
+    flags = np.where(have, cons.astype(np.uint8) | (karst.astype(np.uint8) << 1), GEO_NONE).astype(np.uint8)
+    rocks, rock_ix = _names(np.concatenate([g["bed_rock"].fillna("").to_numpy(object),
+                                            g["wall_rock"].fillna("").to_numpy(object)]))
+    units, unit_ix = _names(g["bed_unit_name"].fillna("").to_numpy(object))
+    dist = g["wall_dist_m"].to_numpy(float)
+    planes = {
+        "wallD": np.where(np.isfinite(dist), np.clip(np.round(np.nan_to_num(dist)), 0, 65535), 65535).astype("<u2"),
+        "bed": cls("rf_lith"), "bedS": band("bed_strength"), "bedF": flags,
+        "bedRock": rock_ix[:n], "bedUnit": unit_ix,
+        "wall": cls("wall_rf_lith"), "wallS": band("wall_strength"), "wallRock": rock_ix[n:],
+        "hardUp": pct("upstream_s4_frac"), "karstUp": pct("upstream_karst_rf_frac"),
+    }
+    for k in range(1, 4):
+        planes[f"up{k}"] = cls(f"up_lith_{k}")
+        planes[f"up{k}f"] = np.where(planes[f"up{k}"] == GEO_NONE, GEO_NONE, pct(f"up_lith_{k}_frac")).astype(np.uint8)
+    for k in ("bedS", "bedRock", "bedUnit", "wall", "wallS", "wallRock"):
+        planes[k] = np.where(have, planes[k], GEO_NONE).astype(np.uint8)
+    blob, fields = bytearray(), []
+    for k, kind, _ in GEO_FIELDS:
+        fields.append({"k": k, "kind": kind, "off": len(blob)})
+        blob += np.ascontiguousarray(planes[k]).tobytes()
+    clt = G.load_classes()
+    lens = g["length_m"].to_numpy(float) if "length_m" in g else np.ones(n)
+    on = have & (planes["bed"] != cid.get(G.NONE, -1))
+    stats = {"reaches": n, "mapped": int(on.sum()), "bedrock_km": round(float(lens[on & cons].sum()) / 1000, 1),
+             "cover_km": round(float(lens[on & ~cons].sum()) / 1000, 1)}
+    return {"v": 1, "n": n, "source": GEO_SOURCE, "strong": G.STRONG, "cap": G.WALL_CAP_M,
+            "classes": [[c, int(clt.loc[c, "strength"]), int(clt.loc[c, "consolidated"]), int(clt.loc[c, "karst"])]
+                        for c in classes],
+            "rocks": rocks, "units": [gns_name(u) for u in units], "fields": fields, "stats": stats,
+            "data": base64.b64encode(bytes(blob)).decode("ascii")}
+
+
+def write_geology(data_dir: Path, log=print) -> dict:
+    """``<vid>_geo.json`` (``geology_record``) for every national region in ``regions_index.json``, from the rf_lith
+    side table ``<root>/geology_rf.parquet`` (``geology features``; the 1 m rebuild) and the GNS unit names of
+    ``<root>/geology.gpkg``. The 5 m reference areas have no side table and get no file (the details say so)."""
+    import pandas as pd
+
+    from . import geology as G
+    from .models import national_table
+    from .national import nz_dir
+    from .nzscore import slug
+
+    root = nz_dir()
+    side_p = root / G.SIDE_TABLE
+    if not side_p.exists():
+        log(f"geology: no {side_p} (run river-finder geology features); no <region>_geo.json written")
+        return {}
+    import pyarrow.parquet as pq
+
+    have = set(pq.read_schema(side_p).names)
+    cols = ["gid", "bed_unit", "wall_unit", *G.SIDE_COLS, *[c for c in G.UP_COLS if c in have]]
+    if not set(G.UP_COLS) <= have:
+        log(f"geology: {side_p.name} has no upstream classes (run river-finder geology features again); left out")
+    side = pd.read_parquet(side_p, columns=cols).drop_duplicates("gid").set_index("gid")
+    units = G.nz_units(root / "geology.gpkg", geometry=False)
+    rock = units["mainrock"].to_numpy(object)
+    simple = units["simplename"].to_numpy(object)
+    classes = list(G.load_classes().index)
+    index = json.loads((data_dir / "regions_index.json").read_text())
+    refs = set(list_regions())
+    nat = [e for e in index if e["id"] not in refs]
+    if not nat:
+        return {}
+    t = national_table()[["gid", "region", "vi", "length_m"]]
+    reg = t["region"].map({r: slug(r) for r in t["region"].unique()}).to_numpy()
+    vi_all = t["vi"].to_numpy()
+    counts = {}
+    for e in nat:
+        sel = np.flatnonzero((reg == e["id"]) & (vi_all >= 0))
+        sel = sel[np.argsort(vi_all[sel], kind="stable")]
+        if e.get("segments") is not None and len(sel) != int(e["segments"]):
+            log(f"geology: {e['id']} has {len(sel)} viewer reaches in the table, the index {e['segments']}; skipped")
+            continue
+        g = side.reindex(t["gid"].to_numpy(np.int64)[sel]).reset_index(drop=True)
+        g["length_m"] = t["length_m"].to_numpy(float)[sel]
+        for col, names, out in (("bed_unit", rock, "bed_rock"), ("bed_unit", simple, "bed_unit_name"),
+                                ("wall_unit", rock, "wall_rock")):
+            u = g[col].fillna(-1).to_numpy(np.int64)
+            g[out] = np.where(u >= 0, names[np.maximum(u, 0)], "")
+        rec = geology_record(g, classes)
+        path = data_dir / f"{e['id']}_geo.json"
+        path.write_text(json.dumps(rec, ensure_ascii=False, separators=(",", ":")))
+        counts[e["id"]] = rec["stats"]
+        st = rec["stats"]
+        log(f"geology: {e['id']} {st['mapped']}/{st['reaches']} reaches on the map ({st['bedrock_km']:.0f} km on "
+            f"bedrock, {st['cover_km']:.0f} km on cover), {path.stat().st_size / 1e3:.0f} kB")
+    for e in index:
+        if e["id"] in refs:
+            log(f"geology: {e['id']} (5 m reference area) has no rf_lith side table; no file")
     return counts
 
 

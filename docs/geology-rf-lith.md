@@ -97,6 +97,7 @@ of national reaches).
 | `wall_dist_m` | `wall_dist_m` | for a midpoint not on a consolidated unit (cover, water, no data): distance to the boundary of the nearest consolidated unit, capped at 500 m (500 = none); 0 on rock |
 | `wall_strength` | `wall_strength` | strength of that unit (0 none); on rock the bed's own |
 | `bed_karst`, `karst_up_rf` | `bed_karst`, `upstream_karst_rf_frac` | the lookup's karst flag at the midpoint and its catchment share (as `hard_up_s4`) |
+| (not a feature) | `up_lith_1` ... `up_lith_3`, `up_lith_<k>_frac` | the three classes with the largest catchment shares and their shares, the same way (`geology.upstream_classes`; added 2026-11-29 for the river details on the web, `<region>_geo.json`) |
 
 Check of the method: the same accumulation with the old `hard_rock` flag (`upstream_hard10_frac`) reproduces the
 tiles' own `upstream_hard_frac` (Pearson 1.000, mean absolute difference 0.0000, p99 0.0003 over the 667,796
@@ -378,3 +379,30 @@ No new hydro or flat artefacts appear; the big low-gradient reaches stay at 8-9 
 lists (whether they braid is not in the table: a hand check). v6's unlisted leads are mostly remote West Coast and Southland rivers (Mahitahi, Joe, Te Naihi,
 Moeraki, Mueller, Otoko, Joe's), plus the Dart, the Poulter, the Ongarue and Siberia Stream. 35 of the 50 runs have
 cover (`U_alluvial`) under the midpoint, as most guide reaches do (section 2.4).
+
+## 9. River details on the web (2026-11-29)
+
+Owner request: "Include the rock type of the river bed and surrounding areas in the river details page." The side
+table now also holds the three `rf_lith` classes with the largest catchment shares of each reach (`up_lith_<k>`,
+`up_lith_<k>_frac`; `geology.upstream_classes` on per-class counts from the same 10 m local catchments,
+`local_counts(..., classes=)`); the other columns are unchanged (the rebuild reproduced them exactly, so v6 is not
+affected). `uv run river-finder web data --only geology` (`webdata.write_geology`, ~10 s) packs the bed, the nearest
+bedrock and the catchment per viewer reach into `<region>_geo.json` (format in `src/river_finder/web/README.md`), and
+the details' **Rock** block (`pages/map/48-geology.js`, `60-detail.js`) words it over the reaches shown, for example
+the Buller River, Gowan Bridge to Rait Road Bridge (Tasman):
+
+- River bed: loose river gravel. *Loose cover, not bedrock, along the whole section. GNS unit: Holocene river deposits.*
+- Valley walls: very hard granite, 100 m away. *Nearest bedrock to the channel (median distance).*
+- Upstream: 56% hard rock. *Catchment above the bottom of the section: greywacke and hard sandstone 23%; granite and
+  similar rock 22%; river gravel and sand 18%.*
+
+A section on bedrock (Hokitika River, Nogo Creek to Kakariki Canyon) reads "River bed: hard schist (bedrock)", "Valley
+walls: the river runs on bedrock", "Upstream: 90% hard rock"; a mixed one gives the shares ("94% bedrock, 6% loose")
+and the nearest bedrock where the bed is loose. From a single reach, the block covers its river and adds a line for the
+reach.
+
+The class names and strength words are in one table (`CLASS`, `STRENGTH` in `48-geology.js`): hard means band 4-5
+(intact strength 50 MPa or more), as `hard_up_s4`. The block ends with the map's limits (units placed to about 250 m:
+small outcrops, a thin gravel cover over bedrock and the actual channel bed can differ) and the GNS credit
+(`core/credits.js`).
+

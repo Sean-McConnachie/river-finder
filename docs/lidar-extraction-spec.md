@@ -22,9 +22,9 @@ or dropped; `tests/test_lidarpipe.py` checks the profile pieces. Dry run outputs
 
 ## Summary
 
-- **265 per-reach fields**: 141 per tile from the 1 m DEM (119 of them cross-section summaries, 75 of those the stage
-  table), 29 per tile from the 2 m grid, 29 after the national merge, 29 from external data joined to the stored
-  lines, and 37 derived where they are used (scoring, MAF correction, reach types). Every field that today's
+- **281 per-reach fields**: 141 per tile from the 1 m DEM (119 of them cross-section summaries, 75 of those the stage
+  table), 29 per tile from the 2 m grid, 29 after the national merge, 45 from external data joined to the stored
+  lines (16 of them the rf_lith geology), and 37 derived where they are used (scoring, MAF correction, reach types). Every field that today's
   consumers read is produced under its name, or replaced by a named field (the 8 m `xs_*` sections by `x1_*`; the
   relink logs by `stitch` and `outlet_kind`), or dropped (5 `xs_*` columns no consumer outside `xsec.py` reads).
 - **What must happen inside the tile job** is only what reads the 1 m or the 2 m data: the long profiles, steps,
@@ -307,10 +307,16 @@ cells/s). Country: ~200 tiles x ~75 s = **~4 h** on top of the ~15 h of streamin
 | `bed_karst` | 0/1 | int8 | ext | the lookup's karst flag at the midpoint | karst_bed | EXTRA bed_karst (v6) |
 | `wall_dist_m` | m | float32 | ext | midpoint not on a consolidated unit: distance to the boundary of the nearest consolidated unit, capped at 500 (500 none); 0 on rock (geology.wall) | new | EXTRA wall_dist_m (v6) |
 | `wall_strength` | band | int8 | ext | strength band of that unit (0 none); on rock the bed's own | new | EXTRA wall_strength (v6) |
-| `wall_rf_lith` |  | category | ext | rf_lith class of that unit (X_none none); on rock the bed's own | new | river details (planned) |
+| `wall_rf_lith` |  | category | ext | rf_lith class of that unit (X_none none); on rock the bed's own | new | river details (webdata.write_geology) |
 | `upstream_s4_frac` | share | float32 | ext | catchment share on units of strength >= 4: each reach's 10 m local catchment (tiles' local_catchment_core.tif) on the rasterised map, local_km2 x local share accumulated down the network / accumulated local_km2 (geology.catchment_shares) | upstream_hard_frac (word list) | EXTRA hard_up_s4 (v6) |
 | `upstream_karst_rf_frac` | share | float32 | ext | the same with the lookup's karst flag | karst_up_frac (midpoint geology) | EXTRA karst_up_rf (v6) |
 | `upstream_cons_frac` | share | float32 | ext | the same with the consolidated flag | new | QA |
+| `up_lith_1` |  | category | ext | rf_lith class with the largest catchment share, the same way (geology.upstream_classes; '' none) | new | river details (webdata.write_geology) |
+| `up_lith_2` |  | category | ext | rf_lith class with the second-largest catchment share, the same way (geology.upstream_classes; '' none) | new | river details (webdata.write_geology) |
+| `up_lith_3` |  | category | ext | rf_lith class with the third-largest catchment share, the same way (geology.upstream_classes; '' none) | new | river details (webdata.write_geology) |
+| `up_lith_1_frac` | share | float32 | ext | catchment share of up_lith_1 | new | river details (webdata.write_geology) |
+| `up_lith_2_frac` | share | float32 | ext | catchment share of up_lith_2 | new | river details (webdata.write_geology) |
+| `up_lith_3_frac` | share | float32 | ext | catchment share of up_lith_3 | new | river details (webdata.write_geology) |
 
 #### Cross-sections (1 m sections, rf-lxa.4)
 
@@ -506,7 +512,7 @@ catchment and accumulated down the network without re-routing.
 | `merge.json` | the merge report: links and outlets by kind, unresolved exits, cycles, lake nodes (replaces `relink_log.csv`, `unresolved_gt200.csv`) | 0.1 |
 | `x1.arrow` | all `x1_reach.arrow` (replaces `xsec.pkl`) | ~300 |
 | `steps.arrow` | all tiles' steps | ~55 |
-| `geology_rf.parquet` | the rf_lith geology per reach (bed, wall, catchment shares; `nz1m finish` step `geology`, [`geology-rf-lith.md`](geology-rf-lith.md)); joined by `ml_table` for card v6 | ~24 |
+| `geology_rf.parquet` | the rf_lith geology per reach (bed, wall, catchment shares and the three largest classes upstream; `nz1m finish` step `geology`, [`geology-rf-lith.md`](geology-rf-lith.md)); joined by `ml_table` for card v6, read by `web data` for the river details (`<region>_geo.json`) | ~36 |
 | `regions/<slug>/segments_scored.gpkg`, `segments_table.pkl`, `ml_table.pkl`, `external.pkl`, `hydro.pkl`, `model.json`, `candidates.csv` | as today, with the new columns | ~3,500 |
 
 ### National size estimate

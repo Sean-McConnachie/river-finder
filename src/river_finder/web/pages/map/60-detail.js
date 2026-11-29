@@ -1,7 +1,7 @@
 /* Full-screen river details (RF.detail renderers for "section", "run" and "reach"): summary, a stats
    table (with the LINZ aerial survey over the river, 47-aerial.js), the long profile (elevation and
-   height-to-area against distance), a flow-rate placeholder, put-in / take-out coordinates, hazards and
-   links to sources. Renderers load their region through RF.data, so they work from any page. Owner: map agent. */
+   height-to-area against distance), the rock type of the bed, walls and catchment (48-geology.js), a
+   flow-rate placeholder, put-in / take-out coordinates, hazards and links to sources. Renderers load their region through RF.data, so they work from any page. Owner: map agent. */
 (() => {
   "use strict";
   const RF = window.RF, M = RF.mapkit, { el, fmt, icon } = RF.util;
@@ -161,6 +161,20 @@
 
   const section = (title, ...kids) => el("section", { class: "det-sec" }, el("h3", { text: title }), ...kids);
 
+  // Rock type (48-geology.js; <id>_geo.json): the bed, the nearest bedrock where the bed is loose and the catchment,
+  // over the reaches the details show; the map's limits and the GNS credit (core/credits.js) under it.
+  function rockSection(geo, S, ms, st, f) {
+    const G = M.geology;
+    const rows = geo ? G.rows(geo, S, ms, st.bottom, { reach: f.kind === "reach" ? f.seg : null,
+      whole: f.kind === "section" ? "section" : f.kind === "run" ? "run" : "stretch" }) : null;
+    const src = (RF.credits?.SOURCES || []).find((x) => x.id === "geology");
+    const note = [el("p", { class: "rf-note det-rock-note", text: G.NOTE }),
+      src ? el("p", { class: "rf-note det-rock-note" }, "Data: ", el("a", { href: src.href, target: "_blank", rel: "noopener" }, src.data), `. ${src.credit}`) : null];
+    if (!rows?.length) return section("Rock", el("p", { class: "rf-muted", text: "No rock-type data for this area." }), ...note);
+    return section("Rock", el("dl", { class: "det-rock" }, ...rows.map((r) => el("div", { class: "det-rock-row" },
+      el("dt", { text: r.k }), el("dd", {}, el("span", { class: "det-rock-v", text: r.v }), r.note ? el("span", { class: "det-rock-n", text: r.note }) : null)))), ...note);
+  }
+
   // Hydro-affected reaches: RF.data.hydro(id) loads <id>_hydro.json (optional), RF.data.hydroOf summarises reaches.
   const HYDRO_PILL = { diverted: "Hydro-diverted", regulated: "Regulated flow", reservoir: "Hydro lake or dam" };
   function hydroNote(hy) {
@@ -186,6 +200,7 @@
     const onSection = f.kind !== "section" ? R.sections.find((x) => ms.some((m) => x.m.includes(m))) : null;
     const hy = RF.data.hydroOf(await RF.data.hydro(R.id), S, f.kind === "reach" ? [f.seg] : ms);
     const air = M.aerial ? M.aerial.of(await M.aerial.file(R.id), S, ms) : null; // 47-aerial.js; null without data
+    const geo = M.geology ? await M.geology.file(R.id) : null;                     // 48-geology.js; null without data
     const name = f.kind === "section" ? sec.river : f.name;
 
     // header
@@ -235,6 +250,7 @@
       el("div", { class: "det-summary" }, pills, ...desc, gen, apart, approxNote, hy ? hydroNote(hy) : null),
       section("Key numbers", statsTable(st, score, air, rankRow(R, ms, sc?.pct?.length ? sc : null, f))),
       section("Long profile", ...profile(S, st.stem, highlight), stemNote),
+      M.geology ? rockSection(geo, S, ms, st, f) : null,
       M.rain?.section(f, R), // 57-rain.js: live rain at the outlet (null without live rain)
       section("Flow rate", RF.chart.placeholder("Flow rate over time",
         `To do: live and historical flow need the river gauges (planned). For now the best guide is the NIWA mean annual flood at the bottom${many ? " of the largest piece" : ""}: ${fmt.flow(st.maf)} m³/s.`)),

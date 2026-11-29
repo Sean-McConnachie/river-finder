@@ -62,7 +62,7 @@ skipped; a step that runs again resets the steps that need it.
 | `v6` | cv | `models/v6.json` + `v6.lgb.txt` (`gbm_xsec_geo2` on `guides-v1`, its held-out and CV `metrics`), `models/audits/v6_top_runs.csv` | | national: 1.4 min, 5.6 GB |
 | `evaluate` | v5, v6 | `models/evaluations-1m.json` (1 m cards only), the ML page again (its registry table) | 2.5 / 1.0 | 3-6 min, 6 GB |
 | `scores` | v5, v6, viewer | `viewer_nz/<region>_m_<card>.txt` for the 1 m cards | 1.6 / 1.0 | 3-6 min, 6 GB |
-| `web` | scores, external, hydro | web data (sections, access, gauges, LINZ, hydro, aerial, satellite) into `viewer_nz/`, then a preview site in `web/` (no Basemaps key, no live rain) | 52 / 1.2 | 20-40 min, 4 GB |
+| `web` | scores, external, hydro | web data (sections, access, gauges, LINZ, hydro, rock type (`<region>_geo.json`), aerial, satellite) into `viewer_nz/`, then a preview site in `web/` (no Basemaps key, no live rain) | 52 / 1.2 | 20-40 min, 4 GB |
 | `rain` | viewer | `rain/weights_gsmap/ecmwf.npz`, `scaling_zones.npz`, `network.npz`; `rain-inputs/` (what the `rain-inputs` branch holds) | 2.8 / 1.0 | 5-8 min, 2-3 GB |
 | `export` | score | `gis/`: GeoPackage, VRTs, the truncation mask per tile, the local catchments of the tiles that hold a dropped gid (below) | 6.4 / 1.4 | 15-25 min, 4 GB, ~2 GB disk (+1.2 MB per tile with a dropped gid) |
 | `compare` | table | `analysis/reference_compare.json` | 0.4 / 1.1 | 1-2 min, 2 GB |

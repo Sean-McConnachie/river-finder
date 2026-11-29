@@ -420,3 +420,169 @@ def test_site_carries_every_credit_and_the_disclaimer(tmp_path):
     for text in ("Leads only", "expert whitewater knowledge", "entirely at your own risk",
                  "accept no liability for any injury, death, loss or damage"):
         assert text in site, text
+
+
+# ---------------------------------------------------------------------------- rock type (<region>_geo.json)
+def _geo_frame():
+    """Five viewer reaches: hard greywacke bedrock; river gravel with granite 120 m away; river gravel with no rock
+    within 500 m; glacial till; a reach the side table lacks."""
+    import numpy as np
+    import pandas as pd
+
+    nan = np.nan
+    return pd.DataFrame({
+        "rf_lith": ["S_strong", "U_alluvial", "U_alluvial", "U_glacial", nan],
+        "bed_strength": [4, 1, 1, 1, nan], "bed_consolidated": [1, 0, 0, 0, nan], "bed_karst": [0, 0, 0, 0, nan],
+        "wall_rf_lith": ["S_strong", "I_plutonic", "X_none", "M_foliated", nan], "wall_strength": [4, 5, 0, 4, nan],
+        "wall_dist_m": [0.0, 121.4, 500.0, 40.0, nan],
+        "upstream_s4_frac": [0.9, 0.64, 0.5, 0.2, nan], "upstream_karst_rf_frac": [0.0, 0.12, 0.0, 0.0, nan],
+        "upstream_cons_frac": [1.0, 0.9, 0.8, 0.5, nan],
+        "up_lith_1": ["S_strong", "S_strong", "U_alluvial", "U_glacial", nan],
+        "up_lith_1_frac": [0.9, 0.55, 0.5, 0.8, nan],
+        "up_lith_2": ["", "I_plutonic", "S_strong", "M_foliated", nan], "up_lith_2_frac": [0.0, 0.09, 0.5, 0.2, nan],
+        "up_lith_3": ["", "U_alluvial", "", "", nan], "up_lith_3_frac": [0.0, 0.3, 0.0, 0.0, nan],
+        "bed_rock": ["greywacke", "gravel", "gravel", "till", ""],
+        "bed_unit_name": ["basement (eastern province) sedimentary rocks", "holocene river deposits",
+                          "late pleistocene river deposits", "late pleistocene glacier deposits", ""],
+        "wall_rock": ["greywacke", "granite", "", "pelite", ""],
+        "length_m": [250.0, 250.0, 250.0, 250.0, 250.0]})
+
+
+def test_gns_name_writes_the_map_s_capitals():
+    from river_finder.webdata import gns_name
+
+    assert gns_name("late pleistocene river deposits") == "Late Pleistocene river deposits"
+    assert gns_name("basement (eastern province) sedimentary rocks") == "Basement (Eastern Province) sedimentary rocks"
+    assert gns_name("early pleistocene - middle pleistocene undifferentiated estuary, river and swamp deposits") == (
+        "Early Pleistocene - Middle Pleistocene undifferentiated estuary, river and swamp deposits")
+    assert gns_name("late cretaceous - paleogene sedimentary rocks") == "Late Cretaceous - Paleogene sedimentary rocks"
+    assert gns_name("unknown") == "" and gns_name("") == ""
+
+
+def test_geology_record_packs_one_byte_per_value():
+    import base64
+
+    import numpy as np
+
+    from river_finder import geology as G
+    from river_finder.webdata import GEO_FIELDS, GEO_NONE, geology_record
+
+    classes = list(G.load_classes().index)
+    rec = geology_record(_geo_frame(), classes)
+    n = rec["n"]
+    blob = base64.b64decode(rec["data"])
+    assert n == 5 and len(blob) == n * sum(2 if k == "u16" else 1 for _, k, _ in GEO_FIELDS)
+    assert [f["k"] for f in rec["fields"]] == [k for k, _, _ in GEO_FIELDS] and rec["fields"][0]["kind"] == "u16"
+    col = {f["k"]: np.frombuffer(blob, "<u2" if f["kind"] == "u16" else "u1", n, f["off"]) for f in rec["fields"]}
+    assert [rec["classes"][i][0] if i != GEO_NONE else None for i in col["bed"]] == [
+        "S_strong", "U_alluvial", "U_alluvial", "U_glacial", None]
+    assert col["bedS"].tolist() == [4, 1, 1, 1, GEO_NONE] and col["bedF"].tolist() == [1, 0, 0, 0, GEO_NONE]
+    assert col["wallD"].tolist() == [0, 121, 500, 40, 65535]               # 0 on rock, the cap: none found
+    assert col["hardUp"].tolist() == [90, 64, 50, 20, GEO_NONE] and col["karstUp"].tolist()[:2] == [0, 12]
+    assert col["up2f"].tolist() == [GEO_NONE, 9, 50, 20, GEO_NONE]       # "" past the classes present: none
+    assert [rec["rocks"][i] for i in col["bedRock"][:4]] == ["greywacke", "gravel", "gravel", "till"]
+    assert col["bedRock"][4] == GEO_NONE and col["wallRock"][2] == GEO_NONE
+    assert rec["units"][col["bedUnit"][0]] == "Basement (Eastern Province) sedimentary rocks"
+    assert rec["stats"] == {"reaches": 5, "mapped": 4, "bedrock_km": 0.2, "cover_km": 0.8}
+    assert rec["classes"][classes.index("I_plutonic")] == ["I_plutonic", 5, 1, 0] and rec["cap"] == G.WALL_CAP_M
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
+def test_rock_block_reads_the_geology_file(tmp_path):
+    """pages/map/48-geology.js decodes what webdata.geology_record writes and words the details' Rock block: the bed,
+    the nearest bedrock where the bed is loose, the catchment, length-weighted over the reaches shown."""
+    from river_finder import geology as G
+    from river_finder.webdata import geology_record
+
+    rec = geology_record(_geo_frame(), list(G.load_classes().index))
+    js = webapp.web_root().joinpath("pages/map/48-geology.js").read_text()
+    (tmp_path / "geo.json").write_text(json.dumps(rec))
+    (tmp_path / "run.mjs").write_text(
+        "import fs from 'node:fs';\n"
+        "const RF = { util: { b64bytes: (t) => Uint8Array.from(atob(t), (c) => c.charCodeAt(0)) } };\n"
+        "globalThis.window = { RF }; RF.mapkit = {};\n"
+        f"(0, eval)({json.dumps(js)});\n"
+        "const G = RF.mapkit.geology;\n"
+        "const g = G.decode(JSON.parse(fs.readFileSync(new URL('geo.json', import.meta.url))));\n"
+        "const S = { len: [250, 250, 250, 250, 250] }, out = {};\n"
+        "out.labels = [0, 1, 2, 3, 4].map((i) => [G.bedLabel(g, i), G.wallLabel(g, i)]);\n"
+        "out.gorge = G.rows(g, S, [0], 0, { whole: 'section' });\n"
+        "out.gravel = G.rows(g, S, [1], 1);\n"
+        "out.open = G.rows(g, S, [2], 2);\n"
+        "out.mixed = G.rows(g, S, [0, 1, 2, 3], 1, { reach: 1 });\n"
+        "out.none = G.rows(g, S, [4], 4);\n"
+        "out.mismatch = G.rows(g, { len: [1, 2] }, [0], 0);\n"
+        "out.sum = G.of(g, S, [0, 1, 2, 3, 4], 1);\n"
+        "console.log(JSON.stringify(out));\n")
+    r = subprocess.run(["node", str(tmp_path / "run.mjs")], capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    got = json.loads(r.stdout)
+    assert got["labels"] == [["hard greywacke", "hard greywacke"], ["loose river gravel", "very hard granite"],
+                             ["loose river gravel", None], ["loose glacial till", "hard schist"],
+                             ["not mapped (water, ice)", None]]
+    rows = {k: {x["k"]: x for x in v} for k, v in got.items() if isinstance(v, list) and k != "labels"}
+    gorge = rows["gorge"]
+    assert gorge["River bed"]["v"] == "hard greywacke (bedrock)"
+    assert "the whole section" in gorge["River bed"]["note"]
+    assert "Basement (Eastern Province)" in gorge["River bed"]["note"]
+    assert gorge["Valley walls"]["v"] == "The river runs on bedrock" and gorge["Upstream"]["v"] == "90% hard rock"
+    assert "greywacke and hard sandstone 90%" in gorge["Upstream"]["note"]
+    gravel = rows["gravel"]
+    assert gravel["River bed"]["v"] == "loose river gravel" and "Holocene river deposits" in gravel["River bed"]["note"]
+    assert gravel["Valley walls"]["v"] == "very hard granite, 120 m away"
+    assert gravel["Upstream"]["v"] == "64% hard rock"
+    assert gravel["Upstream"]["note"] == (
+        "Catchment above the bottom of the stretch: greywacke and hard sandstone 55%; granite and similar rock 9%; "
+        "river gravel and sand 30%. 12% is limestone or marble (karst: water can sink underground).")
+    assert rows["open"]["Valley walls"]["v"] == "No bedrock within 500 m"
+    mixed = rows["mixed"]
+    assert mixed["River bed"]["v"] == "25% bedrock, 75% loose"
+    assert mixed["River bed"]["note"] == "Bedrock: mostly hard greywacke. Loose: mostly loose river gravel."
+    assert mixed["Valley walls"]["note"].startswith("Where the bed is loose: nearest bedrock")
+    assert mixed["Valley walls"]["note"].endswith(
+        "mostly this rock (50%; also hard schist 50%); within 500 m along 67% of the loose length.")
+    assert gravel["Valley walls"]["note"] == "Nearest bedrock to the channel (median distance)."
+    assert mixed["The reach you selected"]["v"] == "Loose river gravel"
+    assert mixed["The reach you selected"]["note"] == "Nearest bedrock: very hard granite, 120 m away."
+    assert rows["none"]["River bed"]["v"] == "Not on the map" and "Upstream" not in rows["none"]
+    assert got["mismatch"] is None   # a file from another build (other reach count) is not used
+    s = got["sum"]
+    assert abs(s["rock"] - 0.2) < 1e-9 and abs(s["cover"] - 0.6) < 1e-9 and abs(s["none"] - 0.2) < 1e-9
+
+
+def test_write_geology_writes_the_national_regions(tmp_path, monkeypatch):
+    import numpy as np
+    import pandas as pd
+
+    from river_finder import geology as G
+    from river_finder import models, national, webdata
+
+    f = _geo_frame().iloc[:4]
+    side = f.drop(columns=["bed_rock", "bed_unit_name", "wall_rock", "length_m"]).assign(
+        gid=[11, 12, 13, 14], bed_unit=[0, 1, 2, 3], wall_unit=[0, 4, -1, 5])
+    side.to_parquet(tmp_path / G.SIDE_TABLE)
+    units = pd.DataFrame({"mainrock": ["greywacke", "gravel", "gravel", "till", "granite", "pelite"],
+                          "simplename": ["basement (eastern province) sedimentary rocks", "holocene river deposits",
+                                         "late pleistocene river deposits", "late pleistocene glacier deposits",
+                                         "basement (median batholith) igneous rocks",
+                                         "basement (eastern province) metamorphic rocks"]})
+    t = pd.DataFrame({"gid": [10, 11, 12, 13, 14, 15], "region": ["West Coast"] * 3 + ["Otago"] * 3,
+                      "vi": [-1, 0, 1, 1, 0, 2], "length_m": [100.0, 250, 250, 250, 250, 250]})
+    monkeypatch.setattr(national, "nz_dir", lambda: tmp_path)
+    monkeypatch.setattr(models, "national_table", lambda: t)
+    monkeypatch.setattr(G, "nz_units", lambda path=None, lookup=None, geometry=True: units)
+    data = tmp_path / "viewer"
+    data.mkdir()
+    (data / "regions_index.json").write_text(json.dumps([
+        {"id": "west-coast", "segments": 2}, {"id": "otago", "segments": 3}, {"id": "kaimai", "segments": 9}]))
+    counts = webdata.write_geology(data, log=lambda m: None)
+    assert set(counts) == {"west-coast", "otago"} and not (data / "kaimai_geo.json").exists()
+    wc = json.loads((data / "west-coast_geo.json").read_text())
+    ot = json.loads((data / "otago_geo.json").read_text())
+    assert wc["n"] == 2 and ot["n"] == 3 and ot["stats"]["mapped"] == 2   # gid 15 is not in the side table
+    import base64
+
+    b = base64.b64decode(ot["data"])
+    bed = np.frombuffer(b, "u1", 3, next(x["off"] for x in ot["fields"] if x["k"] == "bed"))
+    assert [ot["classes"][i][0] if i < 255 else None for i in bed] == ["U_glacial", "U_alluvial", None]  # viewer order
+    assert "granite" not in ot["rocks"] and "pelite" in ot["rocks"] and "Holocene river deposits" in wc["units"]

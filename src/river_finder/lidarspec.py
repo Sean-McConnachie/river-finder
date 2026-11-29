@@ -285,7 +285,7 @@ FIELDS: list[Field] = [
     _f("wall_strength", "band", "int8", "ext", "geology", "strength band of that unit (0 none); on rock the bed's own",
        used_by="EXTRA wall_strength (v6)"),
     _f("wall_rf_lith", "", "category", "ext", "geology", "rf_lith class of that unit (X_none none); on rock the bed's "
-       "own", used_by="river details (planned)"),
+       "own", used_by="river details (webdata.write_geology)"),
     _f("upstream_s4_frac", "share", "float32", "ext", "geology", "catchment share on units of strength >= 4: each "
        "reach's 10 m local catchment (tiles' local_catchment_core.tif) on the rasterised map, local_km2 x local share "
        "accumulated down the network / accumulated local_km2 (geology.catchment_shares)", "upstream_hard_frac "
@@ -294,6 +294,11 @@ FIELDS: list[Field] = [
        "karst_up_frac (midpoint geology)", "EXTRA karst_up_rf (v6)"),
     _f("upstream_cons_frac", "share", "float32", "ext", "geology", "the same with the consolidated flag",
        used_by="QA"),
+    *[_f(f"up_lith_{k}", "", "category", "ext", "geology", f"rf_lith class with the {w} catchment share, the same way "
+         "(geology.upstream_classes; '' none)", used_by="river details (webdata.write_geology)")
+      for k, w in ((1, "largest"), (2, "second-largest"), (3, "third-largest"))],
+    *[_f(f"up_lith_{k}_frac", "share", "float32", "ext", "geology", f"catchment share of up_lith_{k}",
+         used_by="river details (webdata.write_geology)") for k in (1, 2, 3)],
 
     # --- other external
     _f("d_road_m", "m", "float32", "ext", "ext", "distance to the nearest road (OSM via Overture)", "same",
@@ -520,7 +525,7 @@ NATIONAL_FILES: list[dict] = [
     {"name": "steps.arrow", "what": "all tiles' steps", "used_by": "web, ML", "mb": 55},
     {"name": "geology_rf.parquet", "what": "the rf_lith geology per reach (bed, wall, catchment shares; key gid): "
                                            "nz1m finish step geology (geology.build, docs/geology-rf-lith.md)",
-     "used_by": "ml_table (card v6)", "mb": 24},
+     "used_by": "ml_table (card v6), web data (river details)", "mb": 36},
     {"name": "regions/<slug>/segments_scored.gpkg, segments_table.pkl, ml_table.pkl, external.pkl, hydro.pkl, "
              "model.json, candidates.csv", "what": "as today (nz score, models table, ml table, external attach, "
                                                      "hydro attach), with the new columns",
@@ -531,7 +536,7 @@ FILE_CONSUMERS: dict[str, tuple[str, ...]] = {
                                      "xsec.run_tile", "xsec1m.tile_reaches"),
     "tiles/<t>/local_catchment_core.tif": ("rainfall.weights", "relink.tile_local_km2", "lidar.tile_coverage",
                                            "viewer_nz.region_files", "nz.export_gis", "geology.local_counts"),
-    "geology_rf.parquet": ("ml.ml_table", "ml.enrich"),
+    "geology_rf.parquet": ("ml.ml_table", "ml.enrich", "webdata.write_geology"),
     "tiles/<t>/area_code.tif": ("viewer_nz.region_files", "rainfall.weights (land)", "nz.export_gis"),
     "tiles/<t>/hillshade_24m.tif": ("viewer_nz.region_files", "nz.export_gis"),
     "tiles/<t>/truncated_core.tif": ("viewer_nz.region_files", "nz.export_gis"),

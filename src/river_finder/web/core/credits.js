@@ -57,7 +57,7 @@
       credit: "© Stats NZ, CC BY 4.0.", use: "Regions for rain scaling and the region of each river.", licence: "CC BY 4.0" },
     { id: "geology", data: "Geological Map of New Zealand 1:250 000, 4th ed. (2023)", href: "https://doi.org/10.21420/5XTJ-5718",
       credit: "© GNS Science 2023 (now Earth Sciences New Zealand), CC BY 4.0. Heron, D.W. (custodian) 2023: Geological Map of New Zealand 1:250 000 (4th ed.) [digital data]. GNS Science.",
-      use: "Rock type under each reach (hard-rock beds, karst): model features.", licence: "CC BY 4.0" },
+      use: "Rock type of each river bed, its valley walls and its catchment (the Rock block in river details), and model features (rock strength, karst).", licence: "CC BY 4.0" },
     { id: "ecmwf", data: "ECMWF IFS open data, hourly", href: "https://www.ecmwf.int/en/forecasts/datasets/open-data",
       credit: "Rain: © European Centre for Medium-Range Weather Forecasts (ECMWF), CC BY 4.0; weather data by Open-Meteo.com (CC BY 4.0). Modified: regridded and summed over each river's catchment.",
       use: "Live rain over each catchment, past and next 1 to 24 h (model, not gauged; standalone site).", licence: "CC BY 4.0" },

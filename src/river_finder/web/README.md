@@ -36,6 +36,7 @@ uv run river-finder external all                     # waterfalls, roads, tracks
 LINZ_LDS_KEY=... uv run river-finder web data        # known sections, roads/tracks, gauges, LINZ rivers (key: LDS, never committed)
 uv run river-finder web data --only linz             # only <region>_linz.json, from the cached LINZ lines (no key, no network)
 uv run river-finder web data --only aerial           # only <region>_aerial.json, LINZ aerial survey per reach (no key; ~1 min)
+uv run river-finder web data --only geology          # only <region>_geo.json, rock type per reach (needs geology features; ~10 s)
 uv run river-finder web build                        # -> data/web/index.html + artifact.html (+ data files)
 uv run river-finder web serve                        # http://localhost:8000/
 ```
@@ -95,6 +96,40 @@ photo (the rest are 100 % when `s >= 0`, 0 % when -1). `rank`: `"basemaps"` (the
 `cat` rural | urban | ancillary (storm and flood flights Basemaps draws), `km` the length of reaches it is the main
 survey of (times their covered share). A file whose `s` length differs from the
 region's reach count is from another build and is ignored. Coverage numbers per region: `docs/data-sources.md`.
+
+Rock type (`<region>_geo.json`, `webdata.write_geology`, `uv run river-finder web data --only geology`; owner request
+2026-11-29): the "Rock" block of the river details (`pages/map/48-geology.js` decodes and words it, `60-detail.js`
+draws it) says what the river bed is, the nearest bedrock where the bed is loose (the valley walls) and the catchment's
+share of hard rock with its three largest rock classes. It comes from the rf_lith side table `<root>/geology_rf.parquet`
+(`geology features`; [`docs/geology-rf-lith.md`](../../../docs/geology-rf-lith.md)): the GNS 1:250 000 map, one unit
+per reach midpoint, so the details say that small outcrops and the actual channel bed may differ. National regions
+only (the 5 m reference areas have no side table and no file); about 24 bytes per reach (0.2-3.0 MB per region, 16 MB
+nationally, 3.0 MB gzipped).
+
+```json
+{"v": 1, "n": 125863, "source": {"id": "geology", "title": "Geological Map of New Zealand 1:250 000, 4th ed. (2023)",
+ "scale": 250000, "accuracy_m": 250}, "strong": 4, "cap": 500.0,
+ "classes": [["U_alluvial", 1, 0, 0], ..., ["X_none", 0, 0, 0]],
+ "rocks": ["gravel", "greywacke", "schist", ...], "units": ["Holocene river deposits", ...],
+ "fields": [{"k": "wallD", "kind": "u16", "off": 0}, {"k": "bed", "kind": "u8", "off": 251726}, ...],
+ "stats": {"reaches": 125863, "mapped": 121138, "bedrock_km": 8314.2, "cover_km": 21592.6},
+ "data": "<base64>"}
+```
+
+`data` holds one plane per field, `n` values each in viewer reach order (as `Region.segments`), at `off` bytes;
+255 (65535 for `wallD`) = no value (a reach not in the side table). `classes`: `[rf_lith, default strength,
+consolidated, karst]` in the order of `config/geology/rf_lith.csv`; `rocks`: GNS main rocks (bed and wall), `units`:
+GNS simple names (bed), each list holding only what the region uses, most frequent first. A file whose `n` differs from
+the region's reach count is from another build and is ignored.
+
+| field | meaning |
+|---|---|
+| `wallD` | uint16: distance from the reach midpoint to the nearest consolidated unit, m; 0 on rock, `cap` when none is within it |
+| `bed`, `bedS`, `bedF` | rf_lith class at the midpoint (index into `classes`), its strength band (ISRM 1981: 1 < 5 MPa, 2 5-25, 3 25-50, 4 50-100, 5 > 100; 0 no data), bits 1 consolidated, 2 karst |
+| `bedRock`, `bedUnit` | GNS main rock (index into `rocks`) and simple name (index into `units`) of that unit |
+| `wall`, `wallS`, `wallRock` | class, strength band and main rock of the nearest consolidated unit within `cap` (on rock: the bed's own; `X_none` none) |
+| `hardUp`, `karstUp` | catchment share on strength >= `strong` (`hard_up_s4`) and on karst units (`karst_up_rf`), % |
+| `up1`, `up1f` ... `up3`, `up3f` | the three rf_lith classes with the largest catchment shares, largest first, and their shares, % |
 
 ## Writing a page
 
