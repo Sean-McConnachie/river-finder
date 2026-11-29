@@ -83,7 +83,7 @@ WMS CORS unknown.
 | Land | Gauge backend [D] | Geology survey | AMBER [V]: records / weirs / with height | Paddling rules |
 |---|---|---|---|---|
 | Baden-Württemberg | JS file, W + Q; Abfluss-BW [U] (only per-reach flood layer) | LGRB GeoLa GK50; vector may cost | 13,706 / 3,206 / 0 | Wutach NSG, Obere Donau (gauge, season) |
-| Bayern | HTML attributes, W + Q; GKD CSV history [U] | LfU dGK25; CC BY 4.0 believed | 21,593 / 4,871 / 0; no dams | **Most rules** [S]: Ammer, Wiesent (in court), Fränkische Saale (suspended 2025), Pegnitz gauge rule, Marienklause |
+| Bayern | HTML attributes, W + Q; GKD CSV history [U] | LfU dGK25; CC BY 4.0 believed | 21,593 / 4,871 / 0; no dams | **Most rules** [S]: Ammer, Wiesent (in court), Fränkische Saale (2024 order stayed by BayVGH, revoked 08.05.2025 [V]), Pegnitz gauge rule, Marienklause |
 | Berlin | HTML + CSV | negligible | 47 / 9 / 0 | flatwater |
 | Brandenburg | HTML | negligible | 943 / 717 / 0 | flatwater |
 | Bremen | PEGELONLINE + JS | negligible | 45 / 1 / 0 | flatwater |

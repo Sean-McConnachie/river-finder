@@ -125,7 +125,7 @@ Full detail: [`countries/new-zealand/08-access-law.md`](countries/new-zealand/08
 |---|---|---|
 | Rules only as PDFs, without geometry | Hand-built rule table; stale quickly | Bavarian Allgemeinverfügungen; Czech park rules (U) |
 | Non-redistributable data | The site ships its data to every browser | WDPA (section 4); DKV database (U) |
-| Rules in court or often amended | A rule can be suspended between site builds | Fränkische Saale, suspended from 1 Mar 2025 (S) |
+| Rules in court or often amended | A rule can be suspended between site builds | Fränkische Saale: general order of 9 Feb 2024 (falling trees), stayed by BayVGH 24.07.2024 (8 CS 24.676), revoked 08.05.2025 ([V 2026-11-29], `countries/germany/08-access-law.md`) |
 | Total bans in remote, steep, wet terrain | The model's favourite terrain; fines | WaterNSW Schedule 1; Melbourne closed catchments (U) |
 | Culturally restricted places with restricted registers | Publishing even a "closed" flag can expose a site | AHIMS, ACHRIS (U) |
 | Rules that differ by bank side or time of day | One status per reach is not enough | Wiesent (S) |
@@ -222,7 +222,7 @@ registers are restricted: do not use them.
 | Federal | § 25 WHG (common use as Land law allows), § 5 WaStrG (federal waterways; NSG and NP rules by federal ordinance), §§ 23-24 BNatSchG (NSG, NP), § 59 (entering the countryside), **§ 60 (own risk)** | V |
 | Bayern | Art. 18 BayWG (common use incl. small unpowered craft; Abs. 3: Kreisverwaltungsbehörde restricts by ordinance, general order or single order); Art. 27 BayNatSchG | S |
 | Other Länder | Each water law's Gemeingebrauch section; Untere Wasserbehörde; NSG-VO | U |
-| Examples | Ammer (gauge Peißenberg, 9:00-17:30, max 5 boats; 2014); Wiesent (ordinance 2005/2008, rental cap, VG Bayreuth 2022, BayVGH 2024); Fränkische Saale (general order 9 Feb 2024, suspended from 1 Mar 2025); Pegnitz (< 140 cm at Lederersteg banned; HND level ≥ 2 banned); Marienklause (ban) | S |
+| Examples | Ammer (gauge Peißenberg, 9:00-17:30, max 5 boats; 2014); Wiesent (ordinance 2005/2008, rental cap, VG Bayreuth 2022, BayVGH 2024); Fränkische Saale (general order 9 Feb 2024 for falling trees; BayVGH 8 CS 24.676 of 24.07.2024; revoked 08.05.2025, [V 2026-11-29]); Pegnitz (< 140 cm at Lederersteg banned; HND level ≥ 2 banned); Marienklause (ban) | S |
 
 Datasets: the DKV database (Gewässerinfo, eFB "Befahrungsregeln"; codes BV and UV; not open, U); BKV and
 KV NRW PDFs; Amtsblätter; BfN and Länder protected areas (dl-de or CC BY, U); PEGELONLINE and Länder gauges.
@@ -273,7 +273,7 @@ parcels and ZABAGED; DIBAVOD river km; ČHMÚ gauges; Povodí release calendars;
    present them as access routes.
 9. **Rules are bank-specific, time-specific and user-specific** (Wiesent left bank 17-21; rental caps;
    commercial bans). One status per reach is not enough: keep the rule record and show its summary.
-10. **Rules go to court** and get suspended (Fränkische Saale). Store `status` and `checked_on`.
+10. **Rules go to court** and get stayed or revoked (Fränkische Saale, 2024-2025). Store `status` and `checked_on`.
 11. **Gauge rules depend on gauge datums and units.** A gauge zero change shifts the threshold. Some
     staff gauges have no live data.
 12. **Rule geometry is textual** ("from the bridge at X to the weir at Y", river km). Placing rules needs
