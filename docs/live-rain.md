@@ -5,8 +5,8 @@ every hour, with no server. The map layer that reads it is rf-t26.10.
 
 ## How it works
 
-Each run, started every hour at :07 by a Cloudflare Worker once it is set up ("Hourly trigger" below), by GitHub's own
-schedule at :23 (when GitHub runs it: most slots are dropped) or from the Actions tab:
+Each run is started every hour at :07 UTC by a Cloudflare Worker ("Hourly trigger" below) or by hand from the
+Actions tab. `rain.yml` has no schedule of its own (removed 2026-11-29: GitHub ran about 1 slot in 9):
 
 1. checks out the code and, into `rain-data/`, the **`rain-inputs`** branch (~35 MB);
 2. `uv sync --frozen --no-dev`: runtime dependencies only (~300 MB of wheels, ~15 s cold);
@@ -62,10 +62,12 @@ job every hour at :07 UTC. Each time it reads the workflow's state and then:
 
 GitHub 5xx answers and network errors are retried (3 tries, 10 s apart). Other errors (401: the
 token expired or was revoked) fail the cron event, which the Worker's page in the Cloudflare
-dashboard shows. GitHub's own schedule stays in `rain.yml` as a backup. A second run in the same hour
-does no harm: the `concurrency` group queues it, and it publishes the same files with newer times.
-`rain.yml` itself does not change for the Worker. Tests: `tests/test_rain_trigger.py` (a fake GitHub
-API; needs node).
+dashboard shows. The Worker is the only hourly trigger: `rain.yml` lost its GitHub schedule on
+2026-11-29 (the owner's choice). If the Worker stops (token expired or revoked, cron trigger deleted,
+workflow disabled by hand), no run starts and nothing emails: the published files age, and the site
+hides the rain layer once they are 12 h old (`staleHours` in `core/rain.js`). A run started by hand in
+the same hour does no harm: the `concurrency` group queues it, and it publishes the same files with
+newer times. Tests: `tests/test_rain_trigger.py` (a fake GitHub API; needs node).
 
 ### Set it up (about 10 minutes, once)
 
@@ -111,9 +113,9 @@ scaling needs state that grows from day to day:
 - the factor file `rain/scaling/factors_ecmwf.json` (72 kB) and its append-only history
   (`.history.jsonl`, ~13 kB per new version).
 
-The proposal is a separate daily job and a small extra step in the hourly one. Do not edit `rain.yml`
-for this from a branch: a push of the workflow file can unregister the schedule (see the 60-day rule
-below; the schedule registers from `main`).
+The proposal is a separate daily job and a small extra step in the hourly one. A daily job with a
+GitHub schedule would meet the same dropped runs as the hourly one did; start it from the Worker too
+(a second cron trigger) or accept a late day.
 
 1. **A daily workflow** (for example `rain-scale.yml`, once a day at an off-peak minute). It checks
    out `rain-inputs` (the weights and `scaling_zones.npz` give the zones) and a **`rain-scaling`**
@@ -177,7 +179,7 @@ git init -q -b rain-inputs
 git add -A
 git commit -q -m "rain inputs: national build of $(jq -r .national_build.segments_table.mtime manifest.json)"
 git push --force https://github.com/Sean-McConnachie/river-finder.git HEAD:refs/heads/rain-inputs
-gh workflow run rain.yml -R Sean-McConnachie/river-finder   # new rain files now, not at the next :23
+gh workflow run rain.yml -R Sean-McConnachie/river-finder   # new rain files now, not at the next :07
 ```
 
 Push the inputs and run the job when the new site build is deployed (`web pages --push`): until both
@@ -192,10 +194,9 @@ old inputs do not pile up in the repository.
 - Runs: `gh run list --workflow rain.yml`; the newest files: `index.json` on the `rain` branch
   (`generated`, `summary`, `ecmwf.runs`).
 - **60-day rule**: in a public repository GitHub disables scheduled workflows after 60 days without
-  repository activity, with an email beforehand. Whether the job's own pushes to `rain` (by
-  github-actions[bot]) count is not documented, so do not rely on them: any commit to `main`
-  resets the clock, and `gh workflow enable rain.yml` brings a disabled job back. The hourly Worker
-  does that by itself: it enables a workflow GitHub disabled for inactivity before starting it.
+  repository activity. `rain.yml` has no schedule since 2026-11-29, so the rule should not touch it;
+  if GitHub ever does disable it for inactivity, the Worker enables it again before starting it.
+  A workflow disabled by hand stays disabled: the Worker logs "paused" and starts nothing.
 
 ## Local run
 
