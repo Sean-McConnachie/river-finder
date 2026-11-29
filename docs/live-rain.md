@@ -5,7 +5,8 @@ every hour, with no server. The map layer that reads it is rf-t26.10.
 
 ## How it works
 
-Each run, on GitHub Actions at :23 past the hour (scheduled runs can start late) or from the Actions tab:
+Each run, started every hour at :07 by a Cloudflare Worker once it is set up ("Hourly trigger" below), by GitHub's own
+schedule at :23 (when GitHub runs it: most slots are dropped) or from the Actions tab:
 
 1. checks out the code and, into `rain-data/`, the **`rain-inputs`** branch (~35 MB);
 2. `uv sync --frozen --no-dev`: runtime dependencies only (~300 MB of wheels, ~15 s cold);
@@ -43,6 +44,61 @@ published; until then it is false and every reach's scale bits read 1 (raw). Thi
 file (`rain scale` runs locally), and `[scaling] publish = false` (rf-t26.14: gauge licences) keeps
 published values raw anyway; `index.json` `scaling` says which. "Gauge scaling in the job" below is
 the design for running it here.
+
+## Hourly trigger (Cloudflare Worker)
+
+GitHub's schedule is not reliable for this job (rf-t26.15): from 2026-11-21 to 2026-11-29 it started
+22 of about 190 hourly slots, 4-12 h apart. Every run that started worked, and runs started through the
+API start every time. So a Cloudflare Worker cron (`.github/rain-trigger/worker.js`, free plan: 5 cron
+triggers per account, 100,000 requests a day; this uses 2-3 requests an hour) asks GitHub to start the
+job every hour at :07 UTC. Each time it reads the workflow's state and then:
+
+| state | what the Worker does |
+|---|---|
+| `active` | starts the job on `main` (workflow_dispatch) |
+| `disabled_inactivity` (GitHub's 60-day rule) | enables the workflow again, then starts the job |
+| `disabled_manually` (paused in the Actions tab) | nothing: logs "paused", so a pause stays a pause |
+| anything else | fails |
+
+GitHub 5xx answers and network errors are retried (3 tries, 10 s apart). Other errors (401: the
+token expired or was revoked) fail the cron event, which the Worker's page in the Cloudflare
+dashboard shows. GitHub's own schedule stays in `rain.yml` as a backup. A second run in the same hour
+does no harm: the `concurrency` group queues it, and it publishes the same files with newer times.
+`rain.yml` itself does not change for the Worker. Tests: `tests/test_rain_trigger.py` (a fake GitHub
+API; needs node).
+
+### Set it up (about 10 minutes, once)
+
+The token goes only into Cloudflare. Never commit it or paste it anywhere else.
+
+1. **GitHub token.** github.com: Settings -> Developer settings -> Personal access tokens ->
+   Fine-grained tokens -> Generate new token.
+   - Name `river-finder rain trigger`; resource owner `Sean-McConnachie`.
+   - Expiration: "No expiration" (allowed for a personal account), or a date (GitHub emails before
+     it expires; the Worker then fails until the secret is replaced).
+   - Repository access: only `river-finder`.
+   - Permissions -> Repository permissions -> **Actions: Read and write** (Metadata: read is added
+     by itself). Nothing else.
+   - That lets the token start, cancel, re-run, enable and disable workflows and delete run logs in
+     this repository only. It cannot read or change code, settings or secrets.
+2. **Cloudflare** (free account, no card): dash.cloudflare.com -> Workers & Pages -> Create ->
+   Worker ("Start with Hello World") -> name `river-finder-rain-trigger` -> Deploy. Then:
+   - Edit code: replace everything with `.github/rain-trigger/worker.js` -> Deploy.
+   - Settings -> Variables and Secrets -> Add: type **Secret**, name `GITHUB_TOKEN`, value the
+     token -> Deploy.
+   - Settings -> Trigger events -> Add -> Cron Triggers -> `7 * * * *` -> Add.
+   - Optional: Settings -> Domains & Routes -> turn off the workers.dev route (the Worker needs no
+     public URL).
+
+   Or from the command line, in `.github/rain-trigger/`: `npx wrangler login`,
+   `npx wrangler deploy` (reads `wrangler.toml`: name, cron, logs on, no public URL), then
+   `npx wrangler secret put GITHUB_TOKEN`.
+3. **Check** after the next :07: Actions tab -> Live rain shows a `workflow_dispatch` run by the
+   token's owner, and the Worker's logs (Cloudflare dashboard -> the Worker -> Logs) show
+   `rain.yml: started on main`.
+
+To change the token: Settings -> Variables and Secrets -> edit `GITHUB_TOKEN` (or
+`npx wrangler secret put GITHUB_TOKEN`). To stop the Worker: delete its cron trigger, or the Worker.
 
 ## Gauge scaling in the job (design, not built)
 
@@ -131,13 +187,15 @@ old inputs do not pile up in the repository.
 ## Pause, resume, check
 
 - Pause: Actions tab -> Live rain -> `...` -> Disable workflow, or `gh workflow disable rain.yml`.
+  The hourly Worker sees `disabled_manually` and starts nothing until it is enabled again.
   Resume: `gh workflow enable rain.yml`. A run on demand: `gh workflow run rain.yml`.
 - Runs: `gh run list --workflow rain.yml`; the newest files: `index.json` on the `rain` branch
   (`generated`, `summary`, `ecmwf.runs`).
 - **60-day rule**: in a public repository GitHub disables scheduled workflows after 60 days without
   repository activity, with an email beforehand. Whether the job's own pushes to `rain` (by
   github-actions[bot]) count is not documented, so do not rely on them: any commit to `main`
-  resets the clock, and `gh workflow enable rain.yml` brings a disabled job back.
+  resets the clock, and `gh workflow enable rain.yml` brings a disabled job back. The hourly Worker
+  does that by itself: it enables a workflow GitHub disabled for inactivity before starting it.
 
 ## Local run
 

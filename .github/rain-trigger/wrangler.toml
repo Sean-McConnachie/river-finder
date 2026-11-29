@@ -1,0 +1,12 @@
+# Cloudflare Worker that starts the live-rain job every hour (worker.js; docs/live-rain.md "Hourly trigger").
+# Deploy from this folder: npx wrangler deploy, then npx wrangler secret put GITHUB_TOKEN.
+name = "river-finder-rain-trigger"
+main = "worker.js"
+compatibility_date = "2025-09-01"
+workers_dev = false   # no public URL: the Worker only runs on its cron
+
+[triggers]
+crons = ["7 * * * *"] # every hour at :07 UTC; GitHub's own schedule (:23, when it runs) stays as a backup
+
+[observability]
+enabled = true        # keeps the Worker's logs (one line per hour) in the dashboard
