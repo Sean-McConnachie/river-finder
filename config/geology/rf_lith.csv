@@ -1,0 +1,23 @@
+# The cross-country lithology classes of river-finder (rf_lith; docs/new-region/06-geology-channel.md section 3.2,
+# docs/geology-rf-lith.md). Every national geology map gets a per-unit lookup (config/geology/<country>_<map>.csv)
+# that maps each unit to one of these classes; the model reads only these columns, never a national legend.
+# strength: typical intact strength band (ISRM 1981 UCS: 1 < 5 MPa, 2 = 5-25, 3 = 25-50, 4 = 50-100, 5 > 100 MPa;
+#   0 = no data), the class default; a lookup rule may give a unit its own band (age, welding, induration).
+# consolidated: 0 for unconsolidated sediments, fill and no data. karst: 1 for carbonate or evaporite rock.
+# glim_l1: first level of GLiM (Hartmann & Moosdorf 2012): su ss sm py sc ev mt pa pi pb va vi vb wb ig nd.
+rf_lith,glim_l1,strength,consolidated,karst,description
+U_alluvial,su,1,0,0,"river, fan, estuary, shoreline and lake deposits: gravel, sand, silt, mud"
+U_glacial,su,1,0,0,"glacier deposits: till, moraine, outwash; loess"
+U_other,su,1,0,0,"hill slope (scree, colluvium, landslide), lahar, windblown, swamp and human-made deposits"
+S_weak,ss,2,1,0,"mudstone, siltstone, claystone, marl, poorly lithified sandstone, conglomerate, sand and gravel"
+S_strong,ss,3,1,0,"indurated sandstone, greywacke, argillite, conglomerate, breccia, chert, silcrete"
+C_carbonate,sc,3,1,1,"limestone, dolostone, marble, chalk"
+E_evaporite,ev,1,1,1,"gypsum, rock salt"
+V_felsic,va,4,1,0,"rhyolite and dacite lavas, welded ignimbrite"
+V_mafic,vb,4,1,0,"basalt, andesite and trachyte lavas, volcanic breccia"
+P_pyroclastic,py,2,1,0,"tuff, non-welded ignimbrite, pumice, scoria, tephra, agglomerate"
+I_plutonic,pa,5,1,0,"granite, granodiorite, tonalite, diorite, gabbro, dolerite, ultramafic rocks"
+M_foliated,mt,4,1,0,"schist, semischist, greenschist, phyllite, slate, mylonite"
+M_massive,mt,5,1,0,"gneiss, amphibolite, quartzite, hornfels, migmatite, metavolcanic rock"
+T_tectonic,mt,2,1,0,"melange, cataclasite, serpentinite"
+X_none,nd,0,0,0,"water, ice, unknown or outside the map"

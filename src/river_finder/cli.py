@@ -218,6 +218,22 @@ def _ml(args):
         mlpage.build(args.out, log=log)
 
 
+def _geology(args):
+    from . import geology
+
+    t0 = time.time()
+
+    def log(m):
+        print(f"[{(time.time() - t0) / 60:6.1f} min] {m}", flush=True)
+
+    if args.step == "lookup":
+        geology.write_lookup_audit(log=log)
+    elif args.step == "features":
+        geology.build(log=log)
+    else:
+        geology.experiment(args.models or None, repeats=args.repeats, seeds=args.seeds, log=log)
+
+
 def _rain(args):
     from .rainfall import pipeline
     from .rainfall.config import load_config
@@ -461,6 +477,17 @@ def main(argv: list[str] | None = None) -> None:
     pl.add_argument("--models", nargs="*", help="cv: only these model ids (default: the whole zoo)")
     pl.add_argument("--repeats", type=int, default=5, help="cv: repeats of the 5-fold split")
     pl.add_argument("-o", "--out", type=Path, default=None, help="page: viewer data directory (default: as nz viewer)")
+    pg = sub.add_parser("geology", help="cross-country lithology classes (rf_lith): lookup | features | experiment "
+                                        "(src/river_finder/geology.py, docs/geology-rf-lith.md)")
+    pg.add_argument("step", choices=["lookup", "features", "experiment"],
+                    help="lookup: the per-unit lookup (config/geology/nz_gns.csv) applied to every GNS unit, for "
+                         "review -> data/analysis/geology-rf_lith/; features: bed, wall and catchment columns per "
+                         "reach -> <root>/geology_rf.parquet (~5 min); experiment: v5's grouped CV and held-out test "
+                         "with the old and the new geology -> data/analysis/geology-rf_lith/ and "
+                         "models/cv-1m/geology-rf_lith.json (no registry card, ~40 min)")
+    pg.add_argument("--models", nargs="*", help="experiment: only these recipes (default: geology.SPEC_IDS)")
+    pg.add_argument("--repeats", type=int, default=5, help="experiment: repeats of the 5-fold split")
+    pg.add_argument("--seeds", type=int, default=5, help="experiment: LightGBM seeds for the held-out test")
     pr = sub.add_parser("rain", help="rainfall per catchment: weights | ecmwf | gauges | zones | scale | totals | "
                                      "inputs | publish | status (see src/river_finder/rainfall/, docs/live-rain.md, "
                                      "docs/rain-gauges.md, docs/rainfall-scaling.md)")
@@ -686,6 +713,9 @@ def main(argv: list[str] | None = None) -> None:
         return
     if args.cmd == "rain":
         _rain(args)
+        return
+    if args.cmd == "geology":
+        _geology(args)
         return
     if args.cmd == "xsec1m":
         from . import xsec1m, xsec1mstudy

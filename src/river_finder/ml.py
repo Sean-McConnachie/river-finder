@@ -639,8 +639,11 @@ def _gain(b, spec: Spec) -> dict:
 
 
 def _cats(t: pd.DataFrame) -> pd.DataFrame:
+    """The categorical inputs (``CATEGORICAL``) that ``t`` has: the 30 commonest values in the domain, else "other"."""
     out = pd.DataFrame(index=t.index)
     for c in CATEGORICAL:
+        if c not in t:
+            continue
         v = t[c].astype(str)
         top = v[t["area_km2"] >= DOMAIN_KM2].value_counts()
         keep = set(top.index[:30])
@@ -883,15 +886,18 @@ def spec_by_id(sid: str) -> Spec:
 
 
 def train_card(t: pd.DataFrame, mapped: list[Mapped], split: dict, mid: str, title: str, description: str,
-               spec_id: str = "gbm_terrain", order: int | None = None) -> tuple[dict, str]:
+               spec_id: str = "gbm_terrain", order: int | None = None, spec: Spec | None = None,
+               seed: int = SEED) -> tuple[dict, str]:
     """A frozen registry card of kind "gbm", trained like ``models.train`` (variant "all") but with the
     CV recipe of ``spec_id``: positives are the runnable sections of the split's training rivers,
     every reach of a test river is left out, other known reaches are left out, and every other domain
     reach (>= 2 km2) is background. Returns the card and the LightGBM model text.
 
     ``t`` is the national table with the ML columns (``ml_table``); ``mapped`` its section mapping. A test
-    section keeps its test key on another network than the split's, and its rows stay out (``apply_split``)."""
-    spec = spec_by_id(spec_id)
+    section keeps its test key on another network than the split's, and its rows stay out (``apply_split``).
+    ``spec`` (a recipe outside the zoo, e.g. ``geology.specs``) replaces ``spec_id``; ``seed`` is LightGBM's
+    (``SEED`` for every registry card)."""
+    spec = spec or spec_by_id(spec_id)
     t = enrich(t, xsec=sections_of(spec.features))
     n = len(t)
     domain = (t["area_km2"] >= DOMAIN_KM2).to_numpy()
@@ -918,7 +924,7 @@ def train_card(t: pd.DataFrame, mapped: list[Mapped], split: dict, mid: str, tit
     X = matrix(t, spec.features)
     Xcat = _cats(t)
     t0 = time.time()
-    b = _gbm_fit(spec, X, Xcat, trainable, y, np.random.default_rng(SEED), deterministic=True,
+    b = _gbm_fit(spec, X, Xcat, trainable, y, np.random.default_rng(seed), deterministic=True,
                  force_row_wise=True)
     text = b.model_to_string()
     order = order or (max((c.get("order", 0) for c in list_cards()), default=0) + 1)
@@ -927,7 +933,7 @@ def train_card(t: pd.DataFrame, mapped: list[Mapped], split: dict, mid: str, tit
         "created": dt.date.today().isoformat(), "features": spec.features, "categorical": spec.categorical,
         "categories": {c: [str(v) for v in Xcat[c].cat.categories] for c in spec.categorical},
         "recipe": spec.id, "gbm_params": {**GBM_PARAMS, "deterministic": True, "force_row_wise": True},
-        "neg_sample": NEG_SAMPLE, "seed": SEED,
+        "neg_sample": NEG_SAMPLE, "seed": seed,
         "booster_file": f"{mid}.lgb.txt", "booster_sha256": hashlib.sha256(text.encode()).hexdigest(),
         "importance": _gain(b, spec), "coef": {}, "intercept": 0.0, "mean": {}, "std": {},
         "labels": {"source": "labels/known_runs.toml + labels/guide_research.json", "variant": "all",

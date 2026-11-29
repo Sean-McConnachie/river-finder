@@ -1,0 +1,69 @@
+# Per-unit lookup of the GNS Geological Map of New Zealand 1:250 000 (4th ed., 2023, layer 55; data/nz*/geology.gpkg)
+# to the cross-country classes of config/geology/rf_lith.csv. Method, review and the changes against the proposal of
+# docs/new-region/countries/new-zealand/06-geology-channel.md section 5: docs/geology-rf-lith.md. Code: geology.py.
+#
+# A decision table: every unit (polygon) takes the FIRST rule that matches it. Match columns (empty = any):
+#   rockgroup   regular expression that must match the whole GNS rock group (lower case; 61 groups)
+#   rockclass, simplename, lithology, mainrock   regular expressions searched in those GNS fields (case ignored)
+#   age_ge, age_lt   bounds on the unit's minimum age absmin_ma (Ma): age_ge <= absmin_ma < age_lt
+# Output columns: rf_lith (required); strength 1-5, consolidated 0/1, karst 0/1 and glim_l1 default to the class's.
+# GNS rock groups name unconsolidated deposits with rock words ("sandstone" holds Holocene dune sand, "mudstone" river
+# mud and swamp peat, "breccia" landslide debris, "conglomerate" river gravel), so the genesis in simplename
+# ("... river deposits" vs "... sedimentary rocks") decides consolidation first. Age bands: Quaternary < 2.58 Ma,
+# Neogene < 23.03 Ma (ICS 2023). "Basement" units are the indurated Palaeozoic-Mesozoic terranes.
+rule,rockgroup,rockclass,simplename,lithology,mainrock,age_ge,age_lt,rf_lith,strength,consolidated,karst,glim_l1,note
+ign_river,ignimbrite,,igneous deposits,,,,,P_pyroclastic,2,1,,,"Early-Middle Pleistocene river deposits and non-welded ignimbrite"
+till,till,,,,,,,U_glacial,,,,,"till, moraine"
+loess,loess,,,,,,,U_glacial,,,,,"loess (periglacial windblown silt)"
+fill,fill,,,,,,,U_other,,,,,"human-made fill"
+peat_cover,peat,,deposits,,,,,U_other,,,,,"swamp peat"
+cover_glacier,.*,,glacier deposits,,,,,U_glacial,,,,,"glacier deposits (till, outwash) under any rock group"
+cover_river,.*,,river|estuar|shoreline|beach|lake|marine|sediment\b,,,,,U_alluvial,,,,,"river, fan, estuary, shoreline, lake deposits under any rock group (e.g. sandstone = dune sand, conglomerate = river gravel)"
+cover_slope,.*,,hill slope|lahar|windblown|human-made|swamp,,,,,U_other,,,,,"hill slope (landslide, scree: most GNS breccia), lahar, dune, swamp deposits"
+cover_other,.*,,deposits,,,,,U_other,,,,,"any other deposit"
+gravel_rock,gravel,,,,,,,S_weak,1,1,,,"pre-Quaternary gravel in 'sedimentary rocks' (Neogene, poorly consolidated)"
+sand_rock,sand,,,,,,,S_weak,1,1,,,"Neogene sand in 'sedimentary rocks' (poorly consolidated)"
+mud_rock,silt|mud,,,,,,,S_weak,1,1,,,"Pleistocene mud in 'sedimentary rocks'"
+lignite,peat,,,,,,,S_weak,1,1,,,"lignite in Neogene sedimentary rocks"
+chert_basement,chert,,^basement,,,,,S_strong,5,,,,"basement chert"
+chert,chert,,,,,,,S_strong,4,,,,"Paleogene chert"
+greywacke,greywacke,,,,,,,S_strong,4,,,,"basement greywacke (Torlesse, Waipapa, Caples)"
+argillite,argillite,,,,,,,S_strong,4,,,,"basement argillite"
+sed_limestone,sandstone|mudstone,,,,^limestone$,,,C_carbonate,3,,,,"main rock limestone in a sandstone or mudstone group"
+sed_schist,sandstone|conglomerate|breccia|mudstone|siltstone|shale|alternating sandstone/(mudstone|siltstone),schist,,,,,,M_foliated,4,,,,"textural-zone II sandstone (semischist) in the schist class"
+sed_basement,sandstone|conglomerate|breccia|mudstone|siltstone|shale|alternating sandstone/(mudstone|siltstone),,^basement,,,,,S_strong,4,,,,"indurated basement sedimentary rock (greywacke facies)"
+breccia_volcanic,breccia,extrusive|volcanic,,,,,,V_mafic,3,,,vi,"volcanic breccia"
+coarse_old,sandstone|conglomerate|breccia,,,,,23.03,,S_strong,3,,,,"Cretaceous and Paleogene sandstone, conglomerate, breccia"
+coarse_neogene,sandstone|conglomerate|breccia,,,,,2.58,23.03,S_weak,2,,,,"Neogene sandstone, conglomerate, breccia (weakly lithified)"
+coarse_young,sandstone|conglomerate|breccia,,,,,,2.58,S_weak,1,,,,"Pleistocene 'sedimentary rocks'"
+fine_old,mudstone|siltstone|shale|alternating sandstone/(mudstone|siltstone),,,,,2.58,,S_weak,2,,,,"non-basement mudstone, siltstone, alternating beds (papa, smectitic Cretaceous-Paleogene mudstone)"
+fine_young,mudstone|siltstone|shale|alternating sandstone/(mudstone|siltstone),,,,,,2.58,S_weak,1,,,,"Pleistocene mudstone"
+metased_meta,metasediment,schist|gneiss|metamorphic,,,,,,M_foliated,4,,,,"metasediment in a metamorphic class"
+metased,metasediment,,,,,,,S_strong,4,,,,"low-grade metasediment (Greenland, Buller terranes)"
+silcrete,quartzite,chemical sediment,,,,,,S_strong,5,,,,"Neogene quartzite = silcrete (Manuherikia Group)"
+quartzite,quartzite,,,,,,,M_massive,5,,,,"basement quartzite"
+coquina,limestone|marble,,,,coquina|shell beds,,,C_carbonate,2,,,,"shell limestone"
+marble,marble,,,,,,,C_carbonate,4,,,,"marble"
+limestone_basement,limestone,,^basement,,,,,C_carbonate,4,,,,"Palaeozoic limestone (Arthur Marble, Mount Arthur Group)"
+limestone_young,limestone,,,,,,2.58,C_carbonate,2,,,,"Pleistocene limestone, travertine"
+limestone,limestone,,,,,,,C_carbonate,3,,,,"Paleogene-Neogene limestone"
+ignimbrite_welded,ignimbrite,,,pyroclastic rock,,,,V_felsic,4,,,va,"welded ignimbrite (GNS lithology 'pyroclastic rock': Ongatiti, Waiteariki, Mamaku Plateau)"
+ignimbrite,ignimbrite,,,,,,,P_pyroclastic,2,,,,"non- or partly welded ignimbrite (GNS lithology 'pyroclastic material')"
+felsic_pyroclastics,rhyolite|dacite,,,^(tephra|pyroclastic material|tuff),,,,P_pyroclastic,2,,,,"rhyolite pyroclastics and tephra"
+felsic_lava,rhyolite|dacite,,,,,,,V_felsic,4,,,va,"rhyolite, dacite lava"
+andesite,andesite|trachyte,,,,,,,V_mafic,4,,,vi,"andesite, trachyte"
+basalt,basalt,,,,,,,V_mafic,4,,,vb,"basalt"
+tuff_old,tuff,,,,,23.03,,P_pyroclastic,3,,,,"lithified Cretaceous-Paleogene tuff"
+tuff,tuff,,,,,,,P_pyroclastic,2,,,,"tuff, tephra"
+agglomerate,agglomerate,,,,,,,P_pyroclastic,2,,,,"agglomerate"
+scoria,scoria,,,,,,,P_pyroclastic,1,,,,"scoria"
+ultramafic,peridotite|pyroxenite|hornblendite,,,,,,,I_plutonic,4,,,pb,"ultramafic intrusive (often serpentinised)"
+plutonic_acid,granite|granodiorite|syenite,,,,,,,I_plutonic,5,,,pa,"granite, granodiorite, syenite"
+plutonic_int,tonalite|diorite|monzonite|monzodiorite|metaplutonic,,,,,,,I_plutonic,5,,,pi,"tonalite, diorite, monzonite"
+plutonic_basic,gabbro|gabbronorite|dolerite,,,,,,,I_plutonic,5,,,pb,"gabbro, dolerite"
+foliated,schist|semischist|greenschist|mylonite,,,,,,,M_foliated,4,,,,"schist, semischist, greenschist, mylonite"
+massive,gneiss|orthogneiss|paragneiss|amphibolite|hornfels|migmatite,,,,,,,M_massive,5,,,,"gneiss, amphibolite, hornfels, migmatite"
+metavolcanic,metavolcanic,,,,,,,M_massive,4,,,,"metavolcanic (greenstone)"
+tectonic,melange|cataclasite|serpentinite,,,,,,,T_tectonic,2,,,,"melange, cataclasite, serpentinite"
+unknown,unknown,,,,,,,X_none,,,,,"unknown"
+no_rule,.*,,,,,,,X_none,,,,,"no rule matched (none in the 2023 map)"
