@@ -23,6 +23,12 @@ broad = [5.0, 46.0, 16.0, 56.0]
 [sea]
 max_z = 3.0
 tidal_max_m = 0.5
+
+[names]
+kind = ["fluss", "bach", "ache", "achen", "graben"]
+side = ["weiße", "weißer", "schwarze", "schwarzer", "große", "großer", "kleine", "kleiner", "obere", "untere"]
+qualifier = []
+branch = []
 """
 
 
@@ -158,6 +164,15 @@ def test_bad_profiles_fail_loudly(monkeypatch, tmp_path):
     p.write_text(GERMANY.split("[sea]")[0])
     monkeypatch.setenv(country.COUNTRY_ENV, str(p))
     with pytest.raises(country.CountryError, match=r"\[sea\]"):
+        country.crs()
+    p.write_text(GERMANY.split("[names]")[0])
+    with pytest.raises(country.CountryError, match=r"\[names\]"):
+        country.crs()
+    p.write_text(GERMANY.replace('branch = []', ''))
+    with pytest.raises(country.CountryError, match="missing names.branch"):
+        country.crs()
+    p.write_text(GERMANY.replace('branch = []', 'branch = "arm"'))
+    with pytest.raises(country.CountryError, match="names.branch must be a list"):
         country.crs()
     p = tmp_path / "noeps.toml"
     p.write_text(GERMANY.replace('crs = "EPSG:25832"', 'crs = "UTM32"').replace("tidal_max_m = 0.5", ""))

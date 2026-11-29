@@ -1,4 +1,7 @@
+import json
 import math
+import re
+import tomllib
 
 import geopandas as gpd
 import numpy as np
@@ -7,12 +10,14 @@ from shapely.geometry import LineString
 from river_finder.labels import (
     RUNNABLE,
     Section,
+    grade_info,
     one_path,
     parse_grade,
     section_placement,
     section_segments,
     segment_labels,
 )
+from river_finder.regions import REPO_ROOT
 
 
 def test_parse_grade():
@@ -21,6 +26,56 @@ def test_parse_grade():
     assert abs(parse_grade("III+") - 10 / 3) < 1e-9
     assert parse_grade("V") == 5
     assert math.isnan(parse_grade(None)) and math.isnan(parse_grade("flood only"))
+
+
+def _old_parse_grade(text):
+    """labels.parse_grade before rf-hyg.13."""
+    if not text:
+        return math.nan
+    vals = []
+    for part in re.split(r"\s*[-/–]\s*", text.strip().upper()):
+        m = re.fullmatch(r"(VI|V|IV|III|II|I|\d(?:\.\d)?)\s*([+-]?)", part)
+        if m:
+            base = float({"I": 1, "II": 2, "III": 3, "IV": 4, "V": 5, "VI": 6}.get(m.group(1), m.group(1)))
+            vals.append(base + {"+": 1 / 3, "-": -1 / 3, "": 0.0}[m.group(2)])
+    return float(np.mean(vals)) if vals else math.nan
+
+
+def _same(a, b):
+    return a == b or (math.isnan(a) and math.isnan(b))
+
+
+def test_nz_grades_parse_as_before():
+    """Every grade string of the label files, and NZ-style strings, give what the old parser gave."""
+    kr = tomllib.loads((REPO_ROOT / "labels" / "known_runs.toml").read_text())["section"]
+    gr = json.loads((REPO_ROOT / "labels" / "guide_research.json").read_text())["sections"]
+    texts = {str(d[k]) for d in kr + gr for k in ("grade", "class", "difficulty", "grade_range") if d.get(k)}
+    texts |= {"3 (4 in high water)", "5 (p)", "III-IV (V)", "Class IV", "4-", "2-3/4", "3 – 4", " ", "", None, "7",
+              "x3", "V+", "4.5", "X", "portage"}
+    assert len(texts) > 20
+    for t in texts:
+        assert _same(parse_grade(t), _old_parse_grade(t)), t
+    assert parse_grade("3-4") == 3.5
+
+
+def test_european_grades():
+    assert parse_grade("WW III") == 3 and abs(parse_grade("WW II+") - 7 / 3) < 1e-9
+    assert parse_grade("WW III-IV") == parse_grade("3-4") == parse_grade("ww iii–iv") == 3.5   # NZ range convention
+    g = grade_info("WW III-IV (V)")
+    assert (g.value, g.hardest, g.scale, g.reason) == (3.5, 5.0, "ww", "")
+    assert grade_info("WW II-III (IV-V)").hardest == 5 and abs(parse_grade("WW III-") - 8 / 3) < 1e-9
+    g = grade_info("WW III (X)")
+    assert g.value == 3 and g.portage and not g.not_runnable
+    for t, cls in (("ZWC", "ZWC"), ("ZWA-ZWB", "ZWB"), ("ZW", "ZW")):   # touring water: no value, the class kept
+        g = grade_info(t)
+        assert math.isnan(g.value) and g.touring == cls and g.reason == "touring water" and not g.not_runnable
+    g = grade_info("ZWC-WW I")
+    assert (g.value, g.touring) == (1.0, "ZWC")
+    for t in ("unfahrbar", "nesjízdné", "X", "U", "WW X", "Portage"):
+        g = grade_info(t)
+        assert math.isnan(g.value) and g.not_runnable and g.reason == "not runnable", t
+    assert grade_info("WW III-IV, kurz V").reason == "unreadable" and grade_info(None).reason == "missing"
+    assert grade_info("3 (4 in high water)").reason == "unreadable"   # NZ notation: parentheses not read (as before)
 
 
 def _chain():

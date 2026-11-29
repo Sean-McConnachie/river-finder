@@ -64,6 +64,7 @@ from pathlib import Path
 
 import numpy as np
 
+from ..names import fold
 from .config import RainConfig
 from .grid import hour_index, hour_time
 
@@ -430,14 +431,21 @@ def locate_gauges(tiles_dir: Path, x, y, search_px: int = 6, gid_map=None) -> np
 
 def resolve_catchments(specs, table, regions) -> list[dict]:
     """Outlet rows for catchment specs: ``GID``, ``NAME=GID``, or a river name (``rnorm`` or ``river`` of the
-    segment table, case-insensitive): the reach of that name with the largest ``area_km2`` in ``regions``."""
+    segment table, compared after ``names.fold``: case and diacritics do not matter): the reach of that name with
+    the largest ``area_km2`` in ``regions``."""
     import re
+
+    import pandas as pd
+
+    def folded(col):
+        codes, uniq = pd.factorize(table[col].fillna("").astype(str))
+        return np.array([fold(u) for u in uniq] or [""], dtype=object)[codes]
 
     gid = table["gid"].to_numpy(np.int64)
     reg = table["region"].astype(str).to_numpy()
     in_reg = np.isin(reg, list(regions)) if regions else np.ones(gid.size, bool)
-    names = table["rnorm"].fillna("").astype(str).str.lower().to_numpy() if "rnorm" in table else None
-    river = table["river"].fillna("").astype(str).str.lower().to_numpy() if "river" in table else None
+    names = folded("rnorm") if "rnorm" in table else None
+    river = folded("river") if "river" in table else None
     area = table["area_km2"].to_numpy(np.float64)
     out = []
     for s in specs:
@@ -449,9 +457,10 @@ def resolve_catchments(specs, table, regions) -> list[dict]:
             if not rows.size:
                 raise SystemExit(f"--catchment {s}: no reach with gid {g}")
             row = int(rows[0])
-            label = m.group(1) or (river[row].title() if river is not None and river[row] else str(g))
+            name = "" if river is None or pd.isna(table["river"].iat[row]) else str(table["river"].iat[row]).lower()
+            label = m.group(1) or (name.title() if name else str(g))
         else:
-            key = s.lower()
+            key = fold(s)
             hit = np.zeros(gid.size, bool)
             if names is not None:
                 hit |= names == key
