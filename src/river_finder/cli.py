@@ -484,7 +484,7 @@ def main(argv: list[str] | None = None) -> None:
                          "review -> data/analysis/geology-rf_lith/; features: bed, wall and catchment columns per "
                          "reach -> <root>/geology_rf.parquet (~5 min); experiment: v5's grouped CV and held-out test "
                          "with the old and the new geology -> data/analysis/geology-rf_lith/ and "
-                         "models/cv-1m/geology-rf_lith.json (no registry card, ~40 min)")
+                         "models/cv-1m/geology-rf_lith.json (no registry card, ~35 min)")
     pg.add_argument("--models", nargs="*", help="experiment: only these recipes (default: geology.SPEC_IDS)")
     pg.add_argument("--repeats", type=int, default=5, help="experiment: repeats of the 5-fold split")
     pg.add_argument("--seeds", type=int, default=5, help="experiment: LightGBM seeds for the held-out test")

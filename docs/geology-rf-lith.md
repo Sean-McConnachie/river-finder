@@ -5,7 +5,13 @@ rf-hyg.14, part 1 (2026-11-29). The NZ geology features rebuilt on the class set
 reads the same columns another country can give, and measured with card v5's cross-validation and held-out test.
 Nothing published changed: card v5, the site data, `config/national.toml` and the ML page are as they were.
 
-%%RESULTS_SUMMARY%%
+**Result: adopt.** The transferable recipe `gbm_xsec_geo2` (v5 with all its NZ-legend geology replaced by `rf_lith`
+columns) beats v5 in every CV repeat: style-matched AUC 0.9397 -> 0.9471 (+0.0075), style x size 0.8259 -> 0.8486
+(+0.0227), recall in the top 10 % 0.896 -> 0.912. On the 49 held-out test rivers (v5's own seed) style-matched AUC
+goes 0.9579 -> 0.9661 and style x size 0.8797 -> 0.9023; leave-one-region-out improves in 11 of 14 regions. Most of
+the gain comes from fixing the hardness of the units (`hard_up_s4`); valley-wall bedrock adds a smaller, separate
+gain. The old geology adds almost nothing to v5 (removing it costs 0.001 style-matched AUC in CV); the corrected
+one adds +0.008.
 
 ## 1. Why
 
@@ -74,7 +80,7 @@ ignimbrite 1,510, rhyolite pyroclastics 187, Auckland tuff 80, mudstone units wh
 
 ### 2.4 Features per reach: `<root>/geology_rf.parquet`
 
-`river-finder geology features` (~5 min, < 3 GB) writes a side table keyed by `gid` that the experiment joins to
+`river-finder geology features` (~5 min) writes a side table keyed by `gid` that the experiment joins to
 the ML table (`geology.join`); `ml_table.pkl` and every other input stay as they were.
 
 | Feature | Column | Definition |
@@ -91,7 +97,24 @@ Check of the method: the same accumulation with the old `hard_rock` flag (`upstr
 tiles' own `upstream_hard_frac` (Pearson 1.000, mean absolute difference 0.0000, p99 0.0003 over the 667,796
 domain reaches), and the midpoint join reproduces `bed_hard` on every reach.
 
-%%STATS%%
+Guide reaches (14,698 positive reaches in the domain, held-out sections included) against background (653,097):
+
+| Measure | Guide | Background |
+|---|---:|---:|
+| `bed_hard` (old flag) | 0.211 | 0.178 |
+| bed strength >= 4 | 0.327 | 0.251 |
+| `hard_up` (old) mean | 0.350 | 0.297 |
+| `hard_up_s4` mean | **0.676** | **0.464** |
+| midpoint not on a consolidated unit (cover, water, no data) | 0.602 | 0.564 |
+| ... of those, a consolidated unit within 500 m | **0.787** | **0.543** |
+| ... median distance to it (when found) | 130 m | 123 m |
+| ... it has strength >= 4 (when found) | 0.740 | 0.499 |
+| `rf_lith` at the midpoint: `U_alluvial` / `S_strong` / `M_foliated` / `S_weak` | 0.53 / 0.19 / 0.09 / 0.03 | 0.46 / 0.14 / 0.07 / 0.11 |
+| wall class (cover, when found): `S_strong` / `M_foliated` / `S_weak` | 0.40 / 0.23 / 0.16 | 0.29 / 0.13 / 0.36 |
+
+The old catchment share separates guide from background by 0.05; the corrected one by 0.21. The new map sends more
+of NZ to cover (56 % of domain midpoints against 37 % by rock group alone), because the deposits under rock-word
+groups are now counted.
 
 ## 3. Experiment
 
@@ -118,11 +141,114 @@ Recipes (`geology.SPEC_IDS`):
 
 ## 4. Results
 
-%%RESULTS%%
+Full output: `models/cv-1m/geology-rf_lith.json` (compact) and `data/analysis/geology-rf_lith/` (summary.md,
+cv_results.json, heldout.json, oof.npz). Recipe (a) reproduces `models/cv-1m/results.json` for `gbm_xsec` and the
+v5 booster (SHA-256) exactly.
+
+### 4.1 OOF CV (5 folds x 5 repeats; mean over repeats, paired gain against (a), repeats better)
+
+| Recipe | AUC | Style-matched | Size-matched | Style x size | Recall@10 % | Recall@5 % |
+|---|---|---|---|---|---|---|
+| (a) `gbm_xsec` = v5 | 0.9594 | 0.9397 | 0.8239 | 0.8259 | 0.8962 | 0.739 |
+| (b) `gbm_xsec_geo2` | 0.9637 (+0.0043, 5/5) | **0.9471 (+0.0075, 5/5)** | 0.8470 (+0.0231, 5/5) | **0.8486 (+0.0227, 5/5)** | 0.9119 (+0.0156, 5/5) | 0.787 |
+| (c) `gbm_xsec_geo2plus` | 0.9631 (+0.0037, 5/5) | 0.9459 (+0.0062, 5/5) | 0.8436 (+0.0197, 5/5) | 0.8455 (+0.0196, 5/5) | 0.9107 (+0.0145, 5/5) | 0.777 |
+| `gbm_xsec_s4` | 0.9633 (+0.0039, 5/5) | 0.9461 (+0.0064, 5/5) | 0.8425 (+0.0186, 5/5) | 0.8448 (+0.0188, 5/5) | 0.9093 (+0.0131, 5/5) | 0.782 |
+| `gbm_xsec_wall` | 0.9614 (+0.0020, 5/5) | 0.9426 (+0.0029, 5/5) | 0.8333 (+0.0094, 5/5) | 0.8345 (+0.0086, 5/5) | 0.9023 (+0.0061, 4/5) | 0.757 |
+| `gbm_xsec_nogeo` | 0.9587 (-0.0006, 1/5) | 0.9387 (-0.0009, 2/5) | 0.8261 (+0.0022, 2/5) | 0.8241 (-0.0018, 2/5) | 0.8878 (-0.0084, 1/5) | 0.740 |
+
+The repeat-to-repeat sd of (a) is 0.003 (style) and 0.008 (style x size); the paired gains of (b) are 0.007-0.023
+with all 5 repeats better.
+
+### 4.2 Held-out test rivers (split `guides-v1`, 49 rivers, 4,373 reaches)
+
+First value: LightGBM seed `ml.SEED` (v5's: (a) is card v5); in brackets the mean +- sd over 5 seeds.
+
+| Recipe | AUC | Style-matched | Size-matched | Style x size | Recall@10 % |
+|---|---|---|---|---|---|
+| (a) `gbm_xsec` = v5 | 0.9711 (0.9712 +- 0.0008) | 0.9579 (0.9586 +- 0.0010) | 0.8785 (0.8799 +- 0.0027) | 0.8797 (0.8809 +- 0.0029) | 0.917 (0.918 +- 0.007) |
+| (b) `gbm_xsec_geo2` | **0.9758** (0.9750 +- 0.0007) | **0.9661** (0.9650 +- 0.0010) | **0.9015** (0.8997 +- 0.0021) | **0.9023** (0.8993 +- 0.0027) | **0.928** (0.925 +- 0.003) |
+| (c) `gbm_xsec_geo2plus` | 0.9744 (0.9742 +- 0.0004) | 0.9638 (0.9642 +- 0.0003) | 0.8971 (0.8976 +- 0.0013) | 0.8969 (0.8981 +- 0.0012) | 0.922 (0.926 +- 0.006) |
+| `gbm_xsec_s4` | 0.9753 (0.9753 +- 0.0001) | 0.9649 (0.9651 +- 0.0002) | 0.8970 (0.8981 +- 0.0010) | 0.8977 (0.8989 +- 0.0010) | 0.928 (0.926 +- 0.001) |
+| `gbm_xsec_wall` | 0.9715 (0.9726 +- 0.0009) | 0.9588 (0.9606 +- 0.0013) | 0.8824 (0.8872 +- 0.0033) | 0.8815 (0.8874 +- 0.0039) | 0.918 (0.922 +- 0.006) |
+| `gbm_xsec_nogeo` | 0.9702 (0.9689 +- 0.0008) | 0.9570 (0.9550 +- 0.0013) | 0.8775 (0.8723 +- 0.0038) | 0.8777 (0.8718 +- 0.0041) | 0.907 (0.903 +- 0.003) |
+
+With (b), 30 of the 49 test rivers rank higher (median style-matched percentile) and 19 lower than with v5; the
+largest gains are on the Wairehu Canal (+12.9), Waiari (+12.3), Totara (+10.8) and Pearse (+8.8), the largest
+losses on the Inangahua (-6.3), Mangakarengorengo (-3.1), Atiwhakatu and Tutaekuri (-2.9).
+
+### 4.3 Leave one region out (style-matched AUC inside the held-out region)
+
+| Region | Positives | (a) | (b) | (c) | `s4` | `wall` | `nogeo` |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Bay of Plenty | 1,247 | 0.916 | 0.926 | 0.918 | 0.937 | 0.934 | 0.921 |
+| Canterbury | 3,162 | 0.933 | 0.955 | 0.944 | 0.954 | 0.941 | 0.952 |
+| Hawke's Bay | 1,092 | 0.953 | 0.972 | 0.969 | 0.968 | 0.959 | 0.953 |
+| Manawatu | 140 | 0.920 | 0.932 | 0.923 | 0.919 | 0.921 | 0.909 |
+| Marlborough | 316 | 0.932 | 0.940 | 0.939 | 0.917 | 0.927 | 0.921 |
+| Northland | 214 | 0.906 | 0.902 | 0.896 | 0.899 | 0.895 | 0.895 |
+| Otago | 1,195 | 0.957 | 0.948 | 0.952 | 0.958 | 0.953 | 0.947 |
+| Southland | 585 | 0.933 | 0.938 | 0.940 | 0.939 | 0.932 | 0.929 |
+| Taranaki | 234 | 0.967 | 0.950 | 0.959 | 0.957 | 0.969 | 0.957 |
+| Tasman | 1,200 | 0.913 | 0.917 | 0.912 | 0.903 | 0.914 | 0.910 |
+| Waikato | 478 | 0.917 | 0.929 | 0.934 | 0.937 | 0.926 | 0.935 |
+| Wanganui | 1,089 | 0.937 | 0.955 | 0.954 | 0.955 | 0.934 | 0.938 |
+| Wellington | 435 | 0.940 | 0.944 | 0.940 | 0.937 | 0.938 | 0.929 |
+| West Coast | 3,312 | 0.884 | 0.903 | 0.907 | 0.908 | 0.888 | 0.886 |
+| **Mean** | | **0.929** | **0.937** | 0.935 | 0.935 | 0.931 | 0.927 |
+
+(b) is better than v5 in 11 of 14 regions; it loses in Taranaki (-0.017), Otago (-0.009) and Northland (-0.004).
+
+### 4.4 Gain share of the geology inputs (CV mean over 25 fits; held-out mean over 5 seeds)
+
+| Input | (a) v5 | (b) `geo2` | (c) `geo2plus` |
+|---|---|---|---|
+| `hard_up` | 0.074 / 0.078 (4th) | - | 0.057 / 0.060 |
+| `hard_up_s4` | - | **0.094 / 0.100 (2nd, after `maf`)** | 0.084 / 0.089 |
+| `bed_hard` | 0.003 / 0.005 | - | 0.002 / 0.003 |
+| `bed_strength` | - | 0.003 / 0.011 | 0.001 / 0.004 |
+| `bed_consolidated` | - | 0.000 / 0.000 | 0.000 / 0.000 |
+| `wall_strength` | - | 0.020 / 0.008 (13th) | 0.018 / 0.007 |
+| `wall_dist_m` | - | 0.004 / 0.004 | 0.003 / 0.003 |
+| `rockgroup` | 0.037 / 0.036 | - | 0.031 / 0.030 |
+| `rockclass` | 0.004 / 0.003 | - | 0.003 / 0.001 |
+| `rf_lith` | - | 0.021 / 0.021 | 0.010 / 0.009 |
+| `karst_up` / `karst_up_rf` | 0.021 / 0.029 | 0.024 / 0.024 | 0.018 / 0.021 (old) |
+| `karst_bed` / `bed_karst` | 0.000 | 0.000 | 0.000 |
+| `rock_age` | 0.027 / 0.033 | 0.020 / 0.026 | 0.015 / 0.020 |
+| geology total | 0.166 | 0.187 | |
+
+`bed_consolidated` and `bed_karst` carry no gain (the class and the strength already say it). In (c) the old and the
+new columns share the gain and the result is below (b): the old ones add nothing once the new ones are there.
+
+### 4.5 Run times (4 cores, 15 GB)
+
+`geology features` 4.4 min (bed and wall of 1.24 M reaches 1 min, the 378 tiles' local catchments 3.4 min).
+`geology experiment` 34 min for the six recipes: CV 2 min per recipe, LORO 1 min, held-out 5 seeds 2.5 min; the
+process held about 2.4 GB when checked during the CV.
 
 ## 5. Recommendation
 
-%%RECOMMENDATION%%
+**Adopt the class set, with recipe (b) `gbm_xsec_geo2` as the basis of the next card.** It is both transferable
+(no NZ legend value reaches the model) and better than v5 on every headline metric: CV (5/5 repeats), the held-out
+test (every seed) and LORO (mean +0.007, 11 of 14 regions). Prefer (b) to (c): (c) keeps the NZ categoricals and
+the old flags and scores lower. The diagnostics show where the gain comes from: the corrected catchment hardness
+(`gbm_xsec_s4` alone gets 85 % of the CV style-matched gain) and the valley-wall bedrock (`gbm_xsec_wall`, about
+40 % of it on its own); together in (b) they add up to more than either.
+
+What adoption takes (not done here: the published card, site and config are unchanged):
+
+1. Move `geology.FEATURES_RF` into `ml.EXTRA` and `rf_lith` into `ml.CATEGORICAL`, add `gbm_xsec_geo2` to `ml.ZOO`,
+   and declare the side-table fields in `lidarspec.FIELDS` (stage `ext`, group geology) so `test_lidarspec` keeps
+   every consumer's field produced.
+2. Run `geology features` as a step of `nz1m finish` after the joins (it needs the tiles' `local_catchment_core.tif`
+   and `merge.json`), and join `geology_rf.parquet` in `ml.ml_table` / `ml.enrich`.
+3. Train and evaluate a new card (`models train --kind gbm --recipe gbm_xsec_geo2 --name v6`, `models evaluate`), then
+   the usual web data / rain inputs steps (`live-build-1m` memory) on the user's go-ahead.
+4. Optionally drop `bed_consolidated` and `bed_karst` (zero gain), and use strength >= 4 instead of `hard_rock` for
+   `bed_hard` in the viewer and the 8 m pipeline (`context.hard_rock`), so the map and the model say the same.
+
+Watch: Taranaki and Otago lose a little in LORO. The non-welded ignimbrite rule (strength 2) is the least certain
+one and matters in the central North Island, where the ignimbrite is (GNS `descr`, not fetched, may settle it).
 
 ## 6. Limits
 
@@ -151,5 +277,5 @@ Recipes (`geology.SPEC_IDS`):
 ```bash
 uv run river-finder geology lookup       # apply the lookup to every GNS unit (seconds)
 uv run river-finder geology features     # side table for the live root (~5 min)
-uv run river-finder geology experiment   # CV + LORO + held-out for the six recipes (~40 min, < 6 GB)
+uv run river-finder geology experiment   # CV + LORO + held-out for the six recipes (~35 min)
 ```

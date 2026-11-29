@@ -24,7 +24,8 @@ Per reach (the side table ``<root>/geology_rf.parquet``, key ``gid``; ``build``)
 
 The features are registered in ``ml.EXTRA`` (and ``rf_lith`` in ``ml.CATEGORICAL``) only inside ``registered()``,
 so the published recipes, the ML page and the field spec do not change until the class set is adopted.
-``experiment`` runs the v5 recipe's grouped CV and held-out test with the old and the new geology (``SPECS``).
+``experiment`` runs the v5 recipe's grouped CV and held-out test with the old and the new geology (``specs``,
+``SPEC_IDS``).
 """
 
 from __future__ import annotations

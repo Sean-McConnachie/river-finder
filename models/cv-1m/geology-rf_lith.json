@@ -1,0 +1,1791 @@
+{
+ "created": "2026-11-29T19:42",
+ "repeats": 5,
+ "folds": 5,
+ "seed": 20261118,
+ "gbm_params": {
+  "objective": "binary",
+  "learning_rate": 0.05,
+  "n_estimators": 400,
+  "num_leaves": 31,
+  "min_data_in_leaf": 200,
+  "bagging_fraction": 0.8,
+  "bagging_freq": 1,
+  "feature_fraction": 0.8,
+  "lambda_l2": 1.0,
+  "verbose": -1,
+  "num_threads": 3
+ },
+ "neg_sample": 0.3,
+ "split": "guides-v1",
+ "lookup": "config/geology/nz_gns.csv",
+ "specs": {
+  "gbm_xsec": {
+   "title": "LightGBM, terrain + geology + 1 m sections",
+   "description": "gbm_terrain + the 1 m LiDAR sections of the rebuild (rf-lxa.4 keep list): widths at the 10 and 20 m stages, lower wall, valley floor width-to-height, channel shape exponent and bankfull form factor, bank angle and bedrock-step share, bed roughness and drop concentration.",
+   "features": [
+    "gradient",
+    "steep50",
+    "ksn",
+    "power",
+    "maf",
+    "gorge",
+    "head",
+    "plateau",
+    "hard_up",
+    "bed_hard",
+    "knick",
+    "melton",
+    "h_to_w",
+    "valley_w",
+    "confine",
+    "karst_bed",
+    "karst_up",
+    "rock_age",
+    "x1_w10",
+    "x1_w20",
+    "x1_wall",
+    "x1_vf",
+    "x1_b",
+    "x1_ffbf",
+    "x1_bank",
+    "x1_steep",
+    "x1_rough",
+    "x1_dropconc"
+   ],
+   "categorical": [
+    "rockclass",
+    "rockgroup"
+   ],
+   "cv": {
+    "auc": {
+     "mean": 0.9594,
+     "sd": 0.0019
+    },
+    "auc_style": {
+     "mean": 0.9397,
+     "sd": 0.0029
+    },
+    "auc_size": {
+     "mean": 0.8239,
+     "sd": 0.0096
+    },
+    "auc_style_size": {
+     "mean": 0.8259,
+     "sd": 0.0083
+    },
+    "recall_top10": {
+     "mean": 0.8962,
+     "sd": 0.0063
+    },
+    "recall_top5": {
+     "mean": 0.739,
+     "sd": 0.0166
+    }
+   },
+   "cv_vs_v5": null,
+   "loro": [
+    {
+     "region": "Bay of Plenty",
+     "positives": 1247,
+     "auc": 0.9377,
+     "auc_style": 0.9157,
+     "recall_top10": 0.8228
+    },
+    {
+     "region": "Canterbury",
+     "positives": 3162,
+     "auc": 0.9625,
+     "auc_style": 0.933,
+     "recall_top10": 0.9108
+    },
+    {
+     "region": "Hawke's Bay",
+     "positives": 1092,
+     "auc": 0.9706,
+     "auc_style": 0.9525,
+     "recall_top10": 0.956
+    },
+    {
+     "region": "Manawatu",
+     "positives": 140,
+     "auc": 0.9389,
+     "auc_style": 0.9201,
+     "recall_top10": 0.8643
+    },
+    {
+     "region": "Marlborough",
+     "positives": 316,
+     "auc": 0.9604,
+     "auc_style": 0.9323,
+     "recall_top10": 0.9335
+    },
+    {
+     "region": "Northland",
+     "positives": 214,
+     "auc": 0.9507,
+     "auc_style": 0.906,
+     "recall_top10": 0.9252
+    },
+    {
+     "region": "Otago",
+     "positives": 1195,
+     "auc": 0.9658,
+     "auc_style": 0.9568,
+     "recall_top10": 0.923
+    },
+    {
+     "region": "Southland",
+     "positives": 585,
+     "auc": 0.9541,
+     "auc_style": 0.9331,
+     "recall_top10": 0.8786
+    },
+    {
+     "region": "Taranaki",
+     "positives": 234,
+     "auc": 0.9786,
+     "auc_style": 0.9674,
+     "recall_top10": 0.9402
+    },
+    {
+     "region": "Tasman",
+     "positives": 1200,
+     "auc": 0.9384,
+     "auc_style": 0.9131,
+     "recall_top10": 0.7967
+    },
+    {
+     "region": "Waikato",
+     "positives": 478,
+     "auc": 0.9444,
+     "auc_style": 0.9173,
+     "recall_top10": 0.841
+    },
+    {
+     "region": "Wanganui",
+     "positives": 1089,
+     "auc": 0.9536,
+     "auc_style": 0.9367,
+     "recall_top10": 0.8549
+    },
+    {
+     "region": "Wellington",
+     "positives": 435,
+     "auc": 0.9716,
+     "auc_style": 0.94,
+     "recall_top10": 0.9586
+    },
+    {
+     "region": "West Coast",
+     "positives": 3312,
+     "auc": 0.9025,
+     "auc_style": 0.8836,
+     "recall_top10": 0.6848
+    }
+   ],
+   "importance_cv": {
+    "gradient": 0.0344,
+    "steep50": 0.0024,
+    "ksn": 0.0334,
+    "power": 0.0846,
+    "maf": 0.3507,
+    "gorge": 0.014,
+    "head": 0.0583,
+    "plateau": 0.0721,
+    "hard_up": 0.0743,
+    "bed_hard": 0.0025,
+    "knick": 0.0009,
+    "melton": 0.0847,
+    "h_to_w": 0.0047,
+    "valley_w": 0.002,
+    "confine": 0.0075,
+    "karst_bed": 0.0,
+    "karst_up": 0.0212,
+    "rock_age": 0.0273,
+    "x1_w10": 0.008,
+    "x1_w20": 0.0098,
+    "x1_wall": 0.0111,
+    "x1_vf": 0.0177,
+    "x1_b": 0.0215,
+    "x1_ffbf": 0.0045,
+    "x1_bank": 0.0032,
+    "x1_steep": 0.0004,
+    "x1_rough": 0.0019,
+    "x1_dropconc": 0.0062,
+    "rockclass": 0.0043,
+    "rockgroup": 0.0365
+   },
+   "heldout": {
+    "auc": {
+     "first": 0.9711,
+     "mean": 0.9712,
+     "sd": 0.0008
+    },
+    "auc_style_matched": {
+     "first": 0.9579,
+     "mean": 0.9586,
+     "sd": 0.001
+    },
+    "auc_size_matched": {
+     "first": 0.8785,
+     "mean": 0.8799,
+     "sd": 0.0027
+    },
+    "auc_style_size_matched": {
+     "first": 0.8797,
+     "mean": 0.8809,
+     "sd": 0.0029
+    },
+    "recall_top10": {
+     "first": 0.917,
+     "mean": 0.918,
+     "sd": 0.0073
+    },
+    "recall_top5": {
+     "first": 0.804,
+     "mean": 0.8102,
+     "sd": 0.0069
+    }
+   },
+   "heldout_rivers": 49,
+   "importance_heldout": {
+    "gradient": 0.02718,
+    "steep50": 0.00219,
+    "ksn": 0.02288,
+    "power": 0.0824,
+    "maf": 0.33821,
+    "gorge": 0.01955,
+    "head": 0.05418,
+    "plateau": 0.07716,
+    "hard_up": 0.07782,
+    "bed_hard": 0.00497,
+    "knick": 0.00093,
+    "melton": 0.08296,
+    "h_to_w": 0.00332,
+    "valley_w": 0.00317,
+    "confine": 0.01178,
+    "karst_bed": 0.0,
+    "karst_up": 0.02886,
+    "rock_age": 0.03308,
+    "x1_w10": 0.00762,
+    "x1_w20": 0.0089,
+    "x1_wall": 0.01033,
+    "x1_vf": 0.01685,
+    "x1_b": 0.03228,
+    "x1_ffbf": 0.00471,
+    "x1_bank": 0.00329,
+    "x1_steep": 0.00055,
+    "x1_rough": 0.00225,
+    "x1_dropconc": 0.00394,
+    "rockclass": 0.0031,
+    "rockgroup": 0.03555
+   }
+  },
+  "gbm_xsec_geo2": {
+   "title": "LightGBM, v5 with the rf_lith geology",
+   "description": "gbm_xsec with every NZ-legend geology input replaced by the cross-country class set: hard_up -> hard_up_s4, bed_hard -> bed_strength + bed_consolidated, karst_bed/karst_up -> the rf_lith karst flag at the bed and upstream, rockclass/rockgroup -> rf_lith; plus valley-wall bedrock (wall_dist_m, wall_strength). rock_age (Ma) is kept.",
+   "features": [
+    "gradient",
+    "steep50",
+    "ksn",
+    "power",
+    "maf",
+    "gorge",
+    "head",
+    "plateau",
+    "hard_up_s4",
+    "bed_strength",
+    "bed_consolidated",
+    "wall_dist_m",
+    "wall_strength",
+    "knick",
+    "melton",
+    "h_to_w",
+    "valley_w",
+    "confine",
+    "bed_karst",
+    "karst_up_rf",
+    "rock_age",
+    "x1_w10",
+    "x1_w20",
+    "x1_wall",
+    "x1_vf",
+    "x1_b",
+    "x1_ffbf",
+    "x1_bank",
+    "x1_steep",
+    "x1_rough",
+    "x1_dropconc"
+   ],
+   "categorical": [
+    "rf_lith"
+   ],
+   "cv": {
+    "auc": {
+     "mean": 0.9637,
+     "sd": 0.001
+    },
+    "auc_style": {
+     "mean": 0.9471,
+     "sd": 0.0016
+    },
+    "auc_size": {
+     "mean": 0.847,
+     "sd": 0.0061
+    },
+    "auc_style_size": {
+     "mean": 0.8486,
+     "sd": 0.0049
+    },
+    "recall_top10": {
+     "mean": 0.9119,
+     "sd": 0.0027
+    },
+    "recall_top5": {
+     "mean": 0.7874,
+     "sd": 0.0105
+    }
+   },
+   "cv_vs_v5": {
+    "auc": {
+     "mean": 0.0043,
+     "sd": 0.001,
+     "better": 5,
+     "repeats": 5
+    },
+    "auc_style": {
+     "mean": 0.0075,
+     "sd": 0.0013,
+     "better": 5,
+     "repeats": 5
+    },
+    "auc_size": {
+     "mean": 0.0231,
+     "sd": 0.0047,
+     "better": 5,
+     "repeats": 5
+    },
+    "auc_style_size": {
+     "mean": 0.0227,
+     "sd": 0.0044,
+     "better": 5,
+     "repeats": 5
+    },
+    "recall_top10": {
+     "mean": 0.0156,
+     "sd": 0.0049,
+     "better": 5,
+     "repeats": 5
+    },
+    "recall_top5": {
+     "mean": 0.0484,
+     "sd": 0.014,
+     "better": 5,
+     "repeats": 5
+    }
+   },
+   "loro": [
+    {
+     "region": "Bay of Plenty",
+     "positives": 1247,
+     "auc": 0.9473,
+     "auc_style": 0.9259,
+     "recall_top10": 0.8292
+    },
+    {
+     "region": "Canterbury",
+     "positives": 3162,
+     "auc": 0.9741,
+     "auc_style": 0.9545,
+     "recall_top10": 0.9497
+    },
+    {
+     "region": "Hawke's Bay",
+     "positives": 1092,
+     "auc": 0.9827,
+     "auc_style": 0.972,
+     "recall_top10": 0.9945
+    },
+    {
+     "region": "Manawatu",
+     "positives": 140,
+     "auc": 0.9465,
+     "auc_style": 0.932,
+     "recall_top10": 0.8571
+    },
+    {
+     "region": "Marlborough",
+     "positives": 316,
+     "auc": 0.9622,
+     "auc_style": 0.9402,
+     "recall_top10": 0.9399
+    },
+    {
+     "region": "Northland",
+     "positives": 214,
+     "auc": 0.9506,
+     "auc_style": 0.9024,
+     "recall_top10": 0.8738
+    },
+    {
+     "region": "Otago",
+     "positives": 1195,
+     "auc": 0.9593,
+     "auc_style": 0.9478,
+     "recall_top10": 0.8996
+    },
+    {
+     "region": "Southland",
+     "positives": 585,
+     "auc": 0.9525,
+     "auc_style": 0.9381,
+     "recall_top10": 0.8581
+    },
+    {
+     "region": "Taranaki",
+     "positives": 234,
+     "auc": 0.9745,
+     "auc_style": 0.9503,
+     "recall_top10": 0.953
+    },
+    {
+     "region": "Tasman",
+     "positives": 1200,
+     "auc": 0.9396,
+     "auc_style": 0.9172,
+     "recall_top10": 0.8292
+    },
+    {
+     "region": "Waikato",
+     "positives": 478,
+     "auc": 0.9525,
+     "auc_style": 0.9292,
+     "recall_top10": 0.8619
+    },
+    {
+     "region": "Wanganui",
+     "positives": 1089,
+     "auc": 0.9645,
+     "auc_style": 0.9551,
+     "recall_top10": 0.9302
+    },
+    {
+     "region": "Wellington",
+     "positives": 435,
+     "auc": 0.9733,
+     "auc_style": 0.9437,
+     "recall_top10": 0.9724
+    },
+    {
+     "region": "West Coast",
+     "positives": 3312,
+     "auc": 0.9156,
+     "auc_style": 0.9033,
+     "recall_top10": 0.7144
+    }
+   ],
+   "importance_cv": {
+    "gradient": 0.0318,
+    "steep50": 0.0026,
+    "ksn": 0.0338,
+    "power": 0.077,
+    "maf": 0.3606,
+    "gorge": 0.0146,
+    "head": 0.0479,
+    "plateau": 0.0681,
+    "hard_up_s4": 0.0944,
+    "bed_strength": 0.0027,
+    "bed_consolidated": 0.0,
+    "wall_dist_m": 0.0037,
+    "wall_strength": 0.0198,
+    "knick": 0.001,
+    "melton": 0.0843,
+    "h_to_w": 0.0064,
+    "valley_w": 0.0018,
+    "confine": 0.0065,
+    "bed_karst": 0.0,
+    "karst_up_rf": 0.0244,
+    "rock_age": 0.0204,
+    "x1_w10": 0.01,
+    "x1_w20": 0.0087,
+    "x1_wall": 0.0102,
+    "x1_vf": 0.0122,
+    "x1_b": 0.0201,
+    "x1_ffbf": 0.0039,
+    "x1_bank": 0.0032,
+    "x1_steep": 0.0004,
+    "x1_rough": 0.0022,
+    "x1_dropconc": 0.0063,
+    "rf_lith": 0.0212
+   },
+   "heldout": {
+    "auc": {
+     "first": 0.9758,
+     "mean": 0.975,
+     "sd": 0.0007
+    },
+    "auc_style_matched": {
+     "first": 0.9661,
+     "mean": 0.965,
+     "sd": 0.001
+    },
+    "auc_size_matched": {
+     "first": 0.9015,
+     "mean": 0.8997,
+     "sd": 0.0021
+    },
+    "auc_style_size_matched": {
+     "first": 0.9023,
+     "mean": 0.8993,
+     "sd": 0.0027
+    },
+    "recall_top10": {
+     "first": 0.928,
+     "mean": 0.9248,
+     "sd": 0.0033
+    },
+    "recall_top5": {
+     "first": 0.85,
+     "mean": 0.8436,
+     "sd": 0.0083
+    }
+   },
+   "heldout_rivers": 49,
+   "importance_heldout": {
+    "gradient": 0.02855,
+    "steep50": 0.00198,
+    "ksn": 0.02985,
+    "power": 0.05961,
+    "maf": 0.35499,
+    "gorge": 0.01753,
+    "head": 0.04887,
+    "plateau": 0.07212,
+    "hard_up_s4": 0.09991,
+    "bed_strength": 0.01073,
+    "bed_consolidated": 0.0001,
+    "wall_dist_m": 0.00434,
+    "wall_strength": 0.00815,
+    "knick": 0.00108,
+    "melton": 0.08859,
+    "h_to_w": 0.00637,
+    "valley_w": 0.00203,
+    "confine": 0.00891,
+    "bed_karst": 0.0,
+    "karst_up_rf": 0.02409,
+    "rock_age": 0.02567,
+    "x1_w10": 0.0088,
+    "x1_w20": 0.01042,
+    "x1_wall": 0.00955,
+    "x1_vf": 0.01269,
+    "x1_b": 0.02958,
+    "x1_ffbf": 0.00385,
+    "x1_bank": 0.00352,
+    "x1_steep": 0.00062,
+    "x1_rough": 0.00233,
+    "x1_dropconc": 0.00372,
+    "rf_lith": 0.02143
+   }
+  },
+  "gbm_xsec_geo2plus": {
+   "title": "LightGBM, v5 + the rf_lith geology",
+   "description": "gbm_xsec plus hard_up_s4, bed_strength, bed_consolidated, wall_dist_m, wall_strength and rf_lith, the old geology kept.",
+   "features": [
+    "gradient",
+    "steep50",
+    "ksn",
+    "power",
+    "maf",
+    "gorge",
+    "head",
+    "plateau",
+    "hard_up",
+    "bed_hard",
+    "knick",
+    "melton",
+    "h_to_w",
+    "valley_w",
+    "confine",
+    "karst_bed",
+    "karst_up",
+    "rock_age",
+    "x1_w10",
+    "x1_w20",
+    "x1_wall",
+    "x1_vf",
+    "x1_b",
+    "x1_ffbf",
+    "x1_bank",
+    "x1_steep",
+    "x1_rough",
+    "x1_dropconc",
+    "hard_up_s4",
+    "bed_strength",
+    "bed_consolidated",
+    "wall_dist_m",
+    "wall_strength"
+   ],
+   "categorical": [
+    "rockclass",
+    "rockgroup",
+    "rf_lith"
+   ],
+   "cv": {
+    "auc": {
+     "mean": 0.9631,
+     "sd": 0.0015
+    },
+    "auc_style": {
+     "mean": 0.9459,
+     "sd": 0.0025
+    },
+    "auc_size": {
+     "mean": 0.8436,
+     "sd": 0.0083
+    },
+    "auc_style_size": {
+     "mean": 0.8455,
+     "sd": 0.0068
+    },
+    "recall_top10": {
+     "mean": 0.9107,
+     "sd": 0.0048
+    },
+    "recall_top5": {
+     "mean": 0.7771,
+     "sd": 0.0102
+    }
+   },
+   "cv_vs_v5": {
+    "auc": {
+     "mean": 0.0037,
+     "sd": 0.0005,
+     "better": 5,
+     "repeats": 5
+    },
+    "auc_style": {
+     "mean": 0.0062,
+     "sd": 0.0006,
+     "better": 5,
+     "repeats": 5
+    },
+    "auc_size": {
+     "mean": 0.0197,
+     "sd": 0.0026,
+     "better": 5,
+     "repeats": 5
+    },
+    "auc_style_size": {
+     "mean": 0.0196,
+     "sd": 0.0026,
+     "better": 5,
+     "repeats": 5
+    },
+    "recall_top10": {
+     "mean": 0.0145,
+     "sd": 0.006,
+     "better": 5,
+     "repeats": 5
+    },
+    "recall_top5": {
+     "mean": 0.0381,
+     "sd": 0.0101,
+     "better": 5,
+     "repeats": 5
+    }
+   },
+   "loro": [
+    {
+     "region": "Bay of Plenty",
+     "positives": 1247,
+     "auc": 0.9396,
+     "auc_style": 0.918,
+     "recall_top10": 0.822
+    },
+    {
+     "region": "Canterbury",
+     "positives": 3162,
+     "auc": 0.9683,
+     "auc_style": 0.9438,
+     "recall_top10": 0.9314
+    },
+    {
+     "region": "Hawke's Bay",
+     "positives": 1092,
+     "auc": 0.9797,
+     "auc_style": 0.9686,
+     "recall_top10": 0.9844
+    },
+    {
+     "region": "Manawatu",
+     "positives": 140,
+     "auc": 0.9395,
+     "auc_style": 0.9225,
+     "recall_top10": 0.8714
+    },
+    {
+     "region": "Marlborough",
+     "positives": 316,
+     "auc": 0.9623,
+     "auc_style": 0.9392,
+     "recall_top10": 0.9177
+    },
+    {
+     "region": "Northland",
+     "positives": 214,
+     "auc": 0.948,
+     "auc_style": 0.8962,
+     "recall_top10": 0.8972
+    },
+    {
+     "region": "Otago",
+     "positives": 1195,
+     "auc": 0.9622,
+     "auc_style": 0.9517,
+     "recall_top10": 0.9088
+    },
+    {
+     "region": "Southland",
+     "positives": 585,
+     "auc": 0.9572,
+     "auc_style": 0.9397,
+     "recall_top10": 0.8821
+    },
+    {
+     "region": "Taranaki",
+     "positives": 234,
+     "auc": 0.9795,
+     "auc_style": 0.9585,
+     "recall_top10": 0.9915
+    },
+    {
+     "region": "Tasman",
+     "positives": 1200,
+     "auc": 0.9361,
+     "auc_style": 0.9115,
+     "recall_top10": 0.8125
+    },
+    {
+     "region": "Waikato",
+     "positives": 478,
+     "auc": 0.953,
+     "auc_style": 0.934,
+     "recall_top10": 0.8619
+    },
+    {
+     "region": "Wanganui",
+     "positives": 1089,
+     "auc": 0.9647,
+     "auc_style": 0.9537,
+     "recall_top10": 0.9183
+    },
+    {
+     "region": "Wellington",
+     "positives": 435,
+     "auc": 0.9727,
+     "auc_style": 0.9397,
+     "recall_top10": 0.9517
+    },
+    {
+     "region": "West Coast",
+     "positives": 3312,
+     "auc": 0.9218,
+     "auc_style": 0.9068,
+     "recall_top10": 0.7355
+    }
+   ],
+   "importance_cv": {
+    "gradient": 0.0326,
+    "steep50": 0.0019,
+    "ksn": 0.0302,
+    "power": 0.0748,
+    "maf": 0.3426,
+    "gorge": 0.0122,
+    "head": 0.0458,
+    "plateau": 0.0608,
+    "hard_up": 0.0567,
+    "bed_hard": 0.0018,
+    "knick": 0.0007,
+    "melton": 0.0756,
+    "h_to_w": 0.005,
+    "valley_w": 0.0015,
+    "confine": 0.0064,
+    "karst_bed": 0.0,
+    "karst_up": 0.0175,
+    "rock_age": 0.0145,
+    "x1_w10": 0.0088,
+    "x1_w20": 0.0073,
+    "x1_wall": 0.0102,
+    "x1_vf": 0.0106,
+    "x1_b": 0.0204,
+    "x1_ffbf": 0.0032,
+    "x1_bank": 0.0028,
+    "x1_steep": 0.0003,
+    "x1_rough": 0.0016,
+    "x1_dropconc": 0.0049,
+    "hard_up_s4": 0.0835,
+    "bed_strength": 0.0014,
+    "bed_consolidated": 0.0,
+    "wall_dist_m": 0.0031,
+    "wall_strength": 0.0184,
+    "rockclass": 0.0026,
+    "rockgroup": 0.0306,
+    "rf_lith": 0.0095
+   },
+   "heldout": {
+    "auc": {
+     "first": 0.9744,
+     "mean": 0.9742,
+     "sd": 0.0004
+    },
+    "auc_style_matched": {
+     "first": 0.9638,
+     "mean": 0.9642,
+     "sd": 0.0003
+    },
+    "auc_size_matched": {
+     "first": 0.8971,
+     "mean": 0.8976,
+     "sd": 0.0013
+    },
+    "auc_style_size_matched": {
+     "first": 0.8969,
+     "mean": 0.8981,
+     "sd": 0.0012
+    },
+    "recall_top10": {
+     "first": 0.922,
+     "mean": 0.9264,
+     "sd": 0.0062
+    },
+    "recall_top5": {
+     "first": 0.837,
+     "mean": 0.8366,
+     "sd": 0.0021
+    }
+   },
+   "heldout_rivers": 49,
+   "importance_heldout": {
+    "gradient": 0.03137,
+    "steep50": 0.0019,
+    "ksn": 0.02057,
+    "power": 0.09035,
+    "maf": 0.31114,
+    "gorge": 0.01868,
+    "head": 0.04428,
+    "plateau": 0.06056,
+    "hard_up": 0.05976,
+    "bed_hard": 0.00337,
+    "knick": 0.00068,
+    "melton": 0.07608,
+    "h_to_w": 0.00416,
+    "valley_w": 0.00296,
+    "confine": 0.0106,
+    "karst_bed": 1e-05,
+    "karst_up": 0.02117,
+    "rock_age": 0.01965,
+    "x1_w10": 0.00954,
+    "x1_w20": 0.00647,
+    "x1_wall": 0.00793,
+    "x1_vf": 0.01391,
+    "x1_b": 0.02948,
+    "x1_ffbf": 0.00302,
+    "x1_bank": 0.0027,
+    "x1_steep": 0.00041,
+    "x1_rough": 0.00175,
+    "x1_dropconc": 0.00299,
+    "hard_up_s4": 0.08906,
+    "bed_strength": 0.00401,
+    "bed_consolidated": 2e-05,
+    "wall_dist_m": 0.0032,
+    "wall_strength": 0.00734,
+    "rockclass": 0.00131,
+    "rockgroup": 0.03021,
+    "rf_lith": 0.00933
+   }
+  },
+  "gbm_xsec_s4": {
+   "title": "LightGBM, v5 with hard_up_s4",
+   "description": "Diagnostic: gbm_xsec with only the catchment share swapped (hard_up -> hard_up_s4).",
+   "features": [
+    "gradient",
+    "steep50",
+    "ksn",
+    "power",
+    "maf",
+    "gorge",
+    "head",
+    "plateau",
+    "hard_up_s4",
+    "bed_hard",
+    "knick",
+    "melton",
+    "h_to_w",
+    "valley_w",
+    "confine",
+    "karst_bed",
+    "karst_up",
+    "rock_age",
+    "x1_w10",
+    "x1_w20",
+    "x1_wall",
+    "x1_vf",
+    "x1_b",
+    "x1_ffbf",
+    "x1_bank",
+    "x1_steep",
+    "x1_rough",
+    "x1_dropconc"
+   ],
+   "categorical": [
+    "rockclass",
+    "rockgroup"
+   ],
+   "cv": {
+    "auc": {
+     "mean": 0.9633,
+     "sd": 0.0012
+    },
+    "auc_style": {
+     "mean": 0.9461,
+     "sd": 0.0019
+    },
+    "auc_size": {
+     "mean": 0.8425,
+     "sd": 0.0067
+    },
+    "auc_style_size": {
+     "mean": 0.8448,
+     "sd": 0.0055
+    },
+    "recall_top10": {
+     "mean": 0.9093,
+     "sd": 0.0051
+    },
+    "recall_top5": {
+     "mean": 0.7815,
+     "sd": 0.0088
+    }
+   },
+   "cv_vs_v5": {
+    "auc": {
+     "mean": 0.0039,
+     "sd": 0.0008,
+     "better": 5,
+     "repeats": 5
+    },
+    "auc_style": {
+     "mean": 0.0064,
+     "sd": 0.001,
+     "better": 5,
+     "repeats": 5
+    },
+    "auc_size": {
+     "mean": 0.0186,
+     "sd": 0.0035,
+     "better": 5,
+     "repeats": 5
+    },
+    "auc_style_size": {
+     "mean": 0.0188,
+     "sd": 0.0032,
+     "better": 5,
+     "repeats": 5
+    },
+    "recall_top10": {
+     "mean": 0.0131,
+     "sd": 0.0036,
+     "better": 5,
+     "repeats": 5
+    },
+    "recall_top5": {
+     "mean": 0.0425,
+     "sd": 0.0117,
+     "better": 5,
+     "repeats": 5
+    }
+   },
+   "loro": [
+    {
+     "region": "Bay of Plenty",
+     "positives": 1247,
+     "auc": 0.9552,
+     "auc_style": 0.9371,
+     "recall_top10": 0.8789
+    },
+    {
+     "region": "Canterbury",
+     "positives": 3162,
+     "auc": 0.9743,
+     "auc_style": 0.9538,
+     "recall_top10": 0.956
+    },
+    {
+     "region": "Hawke's Bay",
+     "positives": 1092,
+     "auc": 0.9802,
+     "auc_style": 0.9682,
+     "recall_top10": 0.9954
+    },
+    {
+     "region": "Manawatu",
+     "positives": 140,
+     "auc": 0.9375,
+     "auc_style": 0.9188,
+     "recall_top10": 0.85
+    },
+    {
+     "region": "Marlborough",
+     "positives": 316,
+     "auc": 0.9472,
+     "auc_style": 0.9167,
+     "recall_top10": 0.9367
+    },
+    {
+     "region": "Northland",
+     "positives": 214,
+     "auc": 0.9502,
+     "auc_style": 0.899,
+     "recall_top10": 0.8879
+    },
+    {
+     "region": "Otago",
+     "positives": 1195,
+     "auc": 0.9664,
+     "auc_style": 0.9576,
+     "recall_top10": 0.9331
+    },
+    {
+     "region": "Southland",
+     "positives": 585,
+     "auc": 0.9549,
+     "auc_style": 0.9392,
+     "recall_top10": 0.8598
+    },
+    {
+     "region": "Taranaki",
+     "positives": 234,
+     "auc": 0.9763,
+     "auc_style": 0.9574,
+     "recall_top10": 0.9701
+    },
+    {
+     "region": "Tasman",
+     "positives": 1200,
+     "auc": 0.9292,
+     "auc_style": 0.9028,
+     "recall_top10": 0.7883
+    },
+    {
+     "region": "Waikato",
+     "positives": 478,
+     "auc": 0.9568,
+     "auc_style": 0.9373,
+     "recall_top10": 0.8619
+    },
+    {
+     "region": "Wanganui",
+     "positives": 1089,
+     "auc": 0.9661,
+     "auc_style": 0.9548,
+     "recall_top10": 0.9366
+    },
+    {
+     "region": "Wellington",
+     "positives": 435,
+     "auc": 0.9698,
+     "auc_style": 0.937,
+     "recall_top10": 0.9356
+    },
+    {
+     "region": "West Coast",
+     "positives": 3312,
+     "auc": 0.9226,
+     "auc_style": 0.9079,
+     "recall_top10": 0.7494
+    }
+   ],
+   "importance_cv": {
+    "gradient": 0.0343,
+    "steep50": 0.0025,
+    "ksn": 0.0326,
+    "power": 0.0815,
+    "maf": 0.3473,
+    "gorge": 0.0141,
+    "head": 0.0467,
+    "plateau": 0.0665,
+    "hard_up_s4": 0.0991,
+    "bed_hard": 0.003,
+    "knick": 0.001,
+    "melton": 0.0866,
+    "h_to_w": 0.0063,
+    "valley_w": 0.0022,
+    "confine": 0.0082,
+    "karst_bed": 0.0,
+    "karst_up": 0.0217,
+    "rock_age": 0.0217,
+    "x1_w10": 0.0094,
+    "x1_w20": 0.0095,
+    "x1_wall": 0.0105,
+    "x1_vf": 0.0173,
+    "x1_b": 0.0203,
+    "x1_ffbf": 0.0042,
+    "x1_bank": 0.0031,
+    "x1_steep": 0.0005,
+    "x1_rough": 0.0022,
+    "x1_dropconc": 0.006,
+    "rockclass": 0.004,
+    "rockgroup": 0.0377
+   },
+   "heldout": {
+    "auc": {
+     "first": 0.9753,
+     "mean": 0.9753,
+     "sd": 0.0001
+    },
+    "auc_style_matched": {
+     "first": 0.9649,
+     "mean": 0.9651,
+     "sd": 0.0002
+    },
+    "auc_size_matched": {
+     "first": 0.897,
+     "mean": 0.8981,
+     "sd": 0.001
+    },
+    "auc_style_size_matched": {
+     "first": 0.8977,
+     "mean": 0.8989,
+     "sd": 0.001
+    },
+    "recall_top10": {
+     "first": 0.928,
+     "mean": 0.9256,
+     "sd": 0.0014
+    },
+    "recall_top5": {
+     "first": 0.842,
+     "mean": 0.8424,
+     "sd": 0.0026
+    }
+   },
+   "heldout_rivers": 49,
+   "importance_heldout": {
+    "gradient": 0.03033,
+    "steep50": 0.00223,
+    "ksn": 0.02196,
+    "power": 0.08033,
+    "maf": 0.33519,
+    "gorge": 0.01776,
+    "head": 0.04523,
+    "plateau": 0.07003,
+    "hard_up_s4": 0.10423,
+    "bed_hard": 0.00607,
+    "knick": 0.00103,
+    "melton": 0.08328,
+    "h_to_w": 0.00521,
+    "valley_w": 0.00274,
+    "confine": 0.01212,
+    "karst_bed": 1e-05,
+    "karst_up": 0.02763,
+    "rock_age": 0.02986,
+    "x1_w10": 0.00854,
+    "x1_w20": 0.00776,
+    "x1_wall": 0.00868,
+    "x1_vf": 0.01622,
+    "x1_b": 0.03191,
+    "x1_ffbf": 0.00373,
+    "x1_bank": 0.00337,
+    "x1_steep": 0.0006,
+    "x1_rough": 0.00229,
+    "x1_dropconc": 0.00353,
+    "rockclass": 0.00284,
+    "rockgroup": 0.03526
+   }
+  },
+  "gbm_xsec_wall": {
+   "title": "LightGBM, v5 + wall bedrock",
+   "description": "Diagnostic: gbm_xsec plus wall_dist_m and wall_strength.",
+   "features": [
+    "gradient",
+    "steep50",
+    "ksn",
+    "power",
+    "maf",
+    "gorge",
+    "head",
+    "plateau",
+    "hard_up",
+    "bed_hard",
+    "knick",
+    "melton",
+    "h_to_w",
+    "valley_w",
+    "confine",
+    "karst_bed",
+    "karst_up",
+    "rock_age",
+    "x1_w10",
+    "x1_w20",
+    "x1_wall",
+    "x1_vf",
+    "x1_b",
+    "x1_ffbf",
+    "x1_bank",
+    "x1_steep",
+    "x1_rough",
+    "x1_dropconc",
+    "wall_dist_m",
+    "wall_strength"
+   ],
+   "categorical": [
+    "rockclass",
+    "rockgroup"
+   ],
+   "cv": {
+    "auc": {
+     "mean": 0.9614,
+     "sd": 0.0019
+    },
+    "auc_style": {
+     "mean": 0.9426,
+     "sd": 0.003
+    },
+    "auc_size": {
+     "mean": 0.8333,
+     "sd": 0.0099
+    },
+    "auc_style_size": {
+     "mean": 0.8345,
+     "sd": 0.0086
+    },
+    "recall_top10": {
+     "mean": 0.9023,
+     "sd": 0.0065
+    },
+    "recall_top5": {
+     "mean": 0.757,
+     "sd": 0.0167
+    }
+   },
+   "cv_vs_v5": {
+    "auc": {
+     "mean": 0.002,
+     "sd": 0.0007,
+     "better": 5,
+     "repeats": 5
+    },
+    "auc_style": {
+     "mean": 0.0029,
+     "sd": 0.0009,
+     "better": 5,
+     "repeats": 5
+    },
+    "auc_size": {
+     "mean": 0.0094,
+     "sd": 0.0022,
+     "better": 5,
+     "repeats": 5
+    },
+    "auc_style_size": {
+     "mean": 0.0086,
+     "sd": 0.0025,
+     "better": 5,
+     "repeats": 5
+    },
+    "recall_top10": {
+     "mean": 0.0061,
+     "sd": 0.0063,
+     "better": 4,
+     "repeats": 5
+    },
+    "recall_top5": {
+     "mean": 0.018,
+     "sd": 0.0083,
+     "better": 5,
+     "repeats": 5
+    }
+   },
+   "loro": [
+    {
+     "region": "Bay of Plenty",
+     "positives": 1247,
+     "auc": 0.9505,
+     "auc_style": 0.9341,
+     "recall_top10": 0.8428
+    },
+    {
+     "region": "Canterbury",
+     "positives": 3162,
+     "auc": 0.9669,
+     "auc_style": 0.9411,
+     "recall_top10": 0.9235
+    },
+    {
+     "region": "Hawke's Bay",
+     "positives": 1092,
+     "auc": 0.9744,
+     "auc_style": 0.9591,
+     "recall_top10": 0.9606
+    },
+    {
+     "region": "Manawatu",
+     "positives": 140,
+     "auc": 0.9393,
+     "auc_style": 0.921,
+     "recall_top10": 0.8571
+    },
+    {
+     "region": "Marlborough",
+     "positives": 316,
+     "auc": 0.9569,
+     "auc_style": 0.9265,
+     "recall_top10": 0.9335
+    },
+    {
+     "region": "Northland",
+     "positives": 214,
+     "auc": 0.9405,
+     "auc_style": 0.895,
+     "recall_top10": 0.8738
+    },
+    {
+     "region": "Otago",
+     "positives": 1195,
+     "auc": 0.963,
+     "auc_style": 0.9527,
+     "recall_top10": 0.9297
+    },
+    {
+     "region": "Southland",
+     "positives": 585,
+     "auc": 0.9511,
+     "auc_style": 0.932,
+     "recall_top10": 0.8821
+    },
+    {
+     "region": "Taranaki",
+     "positives": 234,
+     "auc": 0.9817,
+     "auc_style": 0.9693,
+     "recall_top10": 0.9957
+    },
+    {
+     "region": "Tasman",
+     "positives": 1200,
+     "auc": 0.939,
+     "auc_style": 0.9138,
+     "recall_top10": 0.8217
+    },
+    {
+     "region": "Waikato",
+     "positives": 478,
+     "auc": 0.9502,
+     "auc_style": 0.926,
+     "recall_top10": 0.8494
+    },
+    {
+     "region": "Wanganui",
+     "positives": 1089,
+     "auc": 0.9516,
+     "auc_style": 0.9339,
+     "recall_top10": 0.8439
+    },
+    {
+     "region": "Wellington",
+     "positives": 435,
+     "auc": 0.9709,
+     "auc_style": 0.9379,
+     "recall_top10": 0.9563
+    },
+    {
+     "region": "West Coast",
+     "positives": 3312,
+     "auc": 0.911,
+     "auc_style": 0.8884,
+     "recall_top10": 0.7056
+    }
+   ],
+   "importance_cv": {
+    "gradient": 0.0315,
+    "steep50": 0.0025,
+    "ksn": 0.0338,
+    "power": 0.0778,
+    "maf": 0.3599,
+    "gorge": 0.0129,
+    "head": 0.0544,
+    "plateau": 0.0708,
+    "hard_up": 0.0723,
+    "bed_hard": 0.0016,
+    "knick": 0.0009,
+    "melton": 0.0821,
+    "h_to_w": 0.0046,
+    "valley_w": 0.0016,
+    "confine": 0.005,
+    "karst_bed": 0.0,
+    "karst_up": 0.0204,
+    "rock_age": 0.0205,
+    "x1_w10": 0.0088,
+    "x1_w20": 0.008,
+    "x1_wall": 0.0108,
+    "x1_vf": 0.0133,
+    "x1_b": 0.0216,
+    "x1_ffbf": 0.0039,
+    "x1_bank": 0.0031,
+    "x1_steep": 0.0004,
+    "x1_rough": 0.002,
+    "x1_dropconc": 0.0055,
+    "wall_dist_m": 0.0036,
+    "wall_strength": 0.0258,
+    "rockclass": 0.0041,
+    "rockgroup": 0.0366
+   },
+   "heldout": {
+    "auc": {
+     "first": 0.9715,
+     "mean": 0.9726,
+     "sd": 0.0009
+    },
+    "auc_style_matched": {
+     "first": 0.9588,
+     "mean": 0.9606,
+     "sd": 0.0013
+    },
+    "auc_size_matched": {
+     "first": 0.8824,
+     "mean": 0.8872,
+     "sd": 0.0033
+    },
+    "auc_style_size_matched": {
+     "first": 0.8815,
+     "mean": 0.8874,
+     "sd": 0.0039
+    },
+    "recall_top10": {
+     "first": 0.918,
+     "mean": 0.9222,
+     "sd": 0.006
+    },
+    "recall_top5": {
+     "first": 0.807,
+     "mean": 0.8224,
+     "sd": 0.0091
+    }
+   },
+   "heldout_rivers": 49,
+   "importance_heldout": {
+    "gradient": 0.02305,
+    "steep50": 0.00195,
+    "ksn": 0.0314,
+    "power": 0.06187,
+    "maf": 0.35584,
+    "gorge": 0.01876,
+    "head": 0.0536,
+    "plateau": 0.07659,
+    "hard_up": 0.07798,
+    "bed_hard": 0.00386,
+    "knick": 0.0009,
+    "melton": 0.08406,
+    "h_to_w": 0.00227,
+    "valley_w": 0.00204,
+    "confine": 0.00672,
+    "karst_bed": 1e-05,
+    "karst_up": 0.02616,
+    "rock_age": 0.03256,
+    "x1_w10": 0.00639,
+    "x1_w20": 0.01169,
+    "x1_wall": 0.00879,
+    "x1_vf": 0.01722,
+    "x1_b": 0.02968,
+    "x1_ffbf": 0.00369,
+    "x1_bank": 0.00314,
+    "x1_steep": 0.00034,
+    "x1_rough": 0.00215,
+    "x1_dropconc": 0.00377,
+    "wall_dist_m": 0.00369,
+    "wall_strength": 0.01234,
+    "rockclass": 0.00246,
+    "rockgroup": 0.03504
+   }
+  },
+  "gbm_xsec_nogeo": {
+   "title": "LightGBM, v5 without geology",
+   "description": "Diagnostic: gbm_xsec without any geology input (what geology adds at all).",
+   "features": [
+    "gradient",
+    "steep50",
+    "ksn",
+    "power",
+    "maf",
+    "gorge",
+    "head",
+    "plateau",
+    "knick",
+    "melton",
+    "h_to_w",
+    "valley_w",
+    "confine",
+    "x1_w10",
+    "x1_w20",
+    "x1_wall",
+    "x1_vf",
+    "x1_b",
+    "x1_ffbf",
+    "x1_bank",
+    "x1_steep",
+    "x1_rough",
+    "x1_dropconc"
+   ],
+   "categorical": [],
+   "cv": {
+    "auc": {
+     "mean": 0.9587,
+     "sd": 0.0015
+    },
+    "auc_style": {
+     "mean": 0.9387,
+     "sd": 0.0019
+    },
+    "auc_size": {
+     "mean": 0.8261,
+     "sd": 0.006
+    },
+    "auc_style_size": {
+     "mean": 0.8241,
+     "sd": 0.006
+    },
+    "recall_top10": {
+     "mean": 0.8878,
+     "sd": 0.0089
+    },
+    "recall_top5": {
+     "mean": 0.7402,
+     "sd": 0.0116
+    }
+   },
+   "cv_vs_v5": {
+    "auc": {
+     "mean": -0.0006,
+     "sd": 0.0022,
+     "better": 1,
+     "repeats": 5
+    },
+    "auc_style": {
+     "mean": -0.0009,
+     "sd": 0.0031,
+     "better": 2,
+     "repeats": 5
+    },
+    "auc_size": {
+     "mean": 0.0022,
+     "sd": 0.0086,
+     "better": 2,
+     "repeats": 5
+    },
+    "auc_style_size": {
+     "mean": -0.0018,
+     "sd": 0.0086,
+     "better": 2,
+     "repeats": 5
+    },
+    "recall_top10": {
+     "mean": -0.0084,
+     "sd": 0.0103,
+     "better": 1,
+     "repeats": 5
+    },
+    "recall_top5": {
+     "mean": 0.0012,
+     "sd": 0.0165,
+     "better": 2,
+     "repeats": 5
+    }
+   },
+   "loro": [
+    {
+     "region": "Bay of Plenty",
+     "positives": 1247,
+     "auc": 0.9467,
+     "auc_style": 0.9214,
+     "recall_top10": 0.8348
+    },
+    {
+     "region": "Canterbury",
+     "positives": 3162,
+     "auc": 0.9725,
+     "auc_style": 0.952,
+     "recall_top10": 0.9494
+    },
+    {
+     "region": "Hawke's Bay",
+     "positives": 1092,
+     "auc": 0.97,
+     "auc_style": 0.9527,
+     "recall_top10": 0.9588
+    },
+    {
+     "region": "Manawatu",
+     "positives": 140,
+     "auc": 0.932,
+     "auc_style": 0.9088,
+     "recall_top10": 0.7286
+    },
+    {
+     "region": "Marlborough",
+     "positives": 316,
+     "auc": 0.9513,
+     "auc_style": 0.9213,
+     "recall_top10": 0.8924
+    },
+    {
+     "region": "Northland",
+     "positives": 214,
+     "auc": 0.9513,
+     "auc_style": 0.8947,
+     "recall_top10": 0.8505
+    },
+    {
+     "region": "Otago",
+     "positives": 1195,
+     "auc": 0.9578,
+     "auc_style": 0.9471,
+     "recall_top10": 0.9121
+    },
+    {
+     "region": "Southland",
+     "positives": 585,
+     "auc": 0.9507,
+     "auc_style": 0.9286,
+     "recall_top10": 0.8325
+    },
+    {
+     "region": "Taranaki",
+     "positives": 234,
+     "auc": 0.9677,
+     "auc_style": 0.9568,
+     "recall_top10": 0.9145
+    },
+    {
+     "region": "Tasman",
+     "positives": 1200,
+     "auc": 0.9364,
+     "auc_style": 0.9096,
+     "recall_top10": 0.7683
+    },
+    {
+     "region": "Waikato",
+     "positives": 478,
+     "auc": 0.9535,
+     "auc_style": 0.935,
+     "recall_top10": 0.8724
+    },
+    {
+     "region": "Wanganui",
+     "positives": 1089,
+     "auc": 0.9527,
+     "auc_style": 0.9375,
+     "recall_top10": 0.8852
+    },
+    {
+     "region": "Wellington",
+     "positives": 435,
+     "auc": 0.9681,
+     "auc_style": 0.929,
+     "recall_top10": 0.9425
+    },
+    {
+     "region": "West Coast",
+     "positives": 3312,
+     "auc": 0.9048,
+     "auc_style": 0.8856,
+     "recall_top10": 0.6673
+    }
+   ],
+   "importance_cv": {
+    "gradient": 0.037,
+    "steep50": 0.0043,
+    "ksn": 0.0449,
+    "power": 0.0906,
+    "maf": 0.3888,
+    "gorge": 0.0225,
+    "head": 0.0716,
+    "plateau": 0.0945,
+    "knick": 0.0019,
+    "melton": 0.1024,
+    "h_to_w": 0.0076,
+    "valley_w": 0.0047,
+    "confine": 0.0103,
+    "x1_w10": 0.0135,
+    "x1_w20": 0.0138,
+    "x1_wall": 0.0159,
+    "x1_vf": 0.0207,
+    "x1_b": 0.0272,
+    "x1_ffbf": 0.0066,
+    "x1_bank": 0.0052,
+    "x1_steep": 0.0009,
+    "x1_rough": 0.0039,
+    "x1_dropconc": 0.0112
+   },
+   "heldout": {
+    "auc": {
+     "first": 0.9702,
+     "mean": 0.9689,
+     "sd": 0.0008
+    },
+    "auc_style_matched": {
+     "first": 0.957,
+     "mean": 0.955,
+     "sd": 0.0013
+    },
+    "auc_size_matched": {
+     "first": 0.8775,
+     "mean": 0.8723,
+     "sd": 0.0038
+    },
+    "auc_style_size_matched": {
+     "first": 0.8777,
+     "mean": 0.8718,
+     "sd": 0.0041
+    },
+    "recall_top10": {
+     "first": 0.907,
+     "mean": 0.9034,
+     "sd": 0.0031
+    },
+    "recall_top5": {
+     "first": 0.809,
+     "mean": 0.8024,
+     "sd": 0.0051
+    }
+   },
+   "heldout_rivers": 49,
+   "importance_heldout": {
+    "gradient": 0.03666,
+    "steep50": 0.00364,
+    "ksn": 0.03285,
+    "power": 0.09369,
+    "maf": 0.34636,
+    "gorge": 0.02599,
+    "head": 0.07334,
+    "plateau": 0.10577,
+    "knick": 0.00227,
+    "melton": 0.11362,
+    "h_to_w": 0.00693,
+    "valley_w": 0.00996,
+    "confine": 0.02352,
+    "x1_w10": 0.01469,
+    "x1_w20": 0.01436,
+    "x1_wall": 0.01253,
+    "x1_vf": 0.01947,
+    "x1_b": 0.03767,
+    "x1_ffbf": 0.00836,
+    "x1_bank": 0.00509,
+    "x1_steep": 0.00101,
+    "x1_rough": 0.00432,
+    "x1_dropconc": 0.00789
+   }
+  }
+ },
+ "v5_reproduced": true,
+ "seconds": 2057.4
+}
