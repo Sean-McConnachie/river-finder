@@ -44,25 +44,26 @@ little verified. Verification: V = recommended sources read directly, P = partly
 
 | Axis | New Zealand | Australia | Germany | Czechia |
 |---|---|---|---|---|
-| 01 terrain | In use: LINZ 1 m LiDAR (88 % of river km), 8 m fallback | Gaps · P (ELVIS orders; DEM-H 30 m on S3) | Gaps · U (16 Länder DGM1, ~0.57 TB) | Gaps · U (DMR 5G points, 2009-2013) |
-| 02 hydrography | In use: REC2 (load-bearing), LINZ lines | Gaps · U (Geofabric V3, lineage check) | Gaps · P (ATKIS per Land or EU-Hydro) | Gaps · P (DIBAVOD; OSM is a DIBAVOD import) |
-| 03 known runs | In use: RiverGuide + guides (195 rivers) | **Blocker** · U (PaddleNSW permission; WikiRiver licence) | **Blocker** · P (Rivermap ~117 sections, SA; DKV permission) | **Blocker** · P (Rivermap ~66 sections; raft.cz permission) |
-| 04 flow and floods | In use: H&C MAF per reach (CC BY-NC) | Gaps · P (own regression; RFFE check) | Gaps · P (own MHQ regression; 16 backends) | Unknown · P (ČHMÚ Q_N paid?) |
-| 05 rainfall | In use: ECMWF IFS proxy, hourly job | Ready · P (IFS proxy; BoM radar paid) | **Ready** · P (RADOLAN RW, ICON-D2, CC BY) | Gaps · P (merge1h, ALADIN 1 km, CC BY) |
-| 06 geology and channel | In use: GNS 1:250k (hard-rock list needs fixing) | Gaps · U (GA 1:1M + state maps) | Gaps · P (GÜK250, LAWA types) | Unknown · U (ČGS 1:50k licence) |
-| 07 dams and hydro | In use: hand config, 24 schemes | Gaps · P (hand config + OSM) | Gaps · P (MaStR + AMBER + OSM; automate) | Gaps · P (VÚV TGM + ERÚ + OSM) |
-| 08 access and law | In use: OSM access; rivers broadly open | Unknown · U (water-supply no-go zones) | **Blocker** for leads · P (local PDF rules, court cases) | Gaps · U (NP rules in PDFs) |
-| 09 imagery | In use: LINZ Basemaps (site key) | Gaps · P (NSW, Qld; EOX fallback) | Gaps · P (13/16 Länder DOP20 WMS) | Gaps · P (ČÚZK ortho tiles, 0.125 m) |
-| 10 model transfer | Card v5 (AUC 0.971 on 49 test rivers) | Gaps · U (T2, pooled NZ + AU) | **Blocker** · U (waits on labels) | Gaps · U (pooled DE + CZ only) |
+| 01 terrain | In use: LINZ 1 m LiDAR (88 % of river km), 8 m fallback | Gaps · P (ELVIS orders; DEM-H 30 m on S3) | **Ready for Bayern** · V (CC BY 4.0, 1 cm, flight dates; water rules to recalibrate) | Gaps · U (DMR 5G points, 2009-2013) |
+| 02 hydrography | In use: REC2 (load-bearing), LINZ lines | Gaps · U (Geofabric V3, lineage check) | Workable for Bayern · V (Basis-DLM CC BY 4.0, catchment register) | Gaps · P (DIBAVOD; OSM is a DIBAVOD import) |
+| 03 known runs | In use: RiverGuide + guides (195 rivers) | **Blocker** · U (PaddleNSW permission; WikiRiver licence) | Gaps · V (Rivermap CC BY-SA: 140 sections, 96 rivers) | **Blocker** · P (Rivermap ~66 sections; raft.cz permission) |
+| 04 flow and floods | In use: H&C MAF per reach (CC BY-NC) | Gaps · P (own regression; RFFE check) | Gaps · V (MHQ per gauge in BY; live pages private use) | Unknown · P (ČHMÚ Q_N paid?) |
+| 05 rainfall | In use: ECMWF IFS proxy, hourly job | Ready · P (IFS proxy; BoM radar paid) | **Ready** · V (RADOLAN RW +25-28 min; ICON native grid from 2026-12-01) | Gaps · P (merge1h, ALADIN 1 km, CC BY) |
+| 06 geology and channel | In use: GNS 1:250k (hard-rock list needs fixing) | Gaps · U (GA 1:1M + state maps) | **Ready** · V (GÜK250 97 % to rf_lith; dGK25 CC BY) | Unknown · U (ČGS 1:50k licence) |
+| 07 dams and hydro | In use: hand config, 24 schemes | Gaps · P (hand config + OSM) | Gaps · V (MaStR 4,228 BY units, 709 diversions; LfU weirs) | Gaps · P (VÚV TGM + ERÚ + OSM) |
+| 08 access and law | In use: OSM access; rivers broadly open | Unknown · U (water-supply no-go zones) | **Blocker** for leads · V (Bayern rule table from the DKV list) | Gaps · U (NP rules in PDFs) |
+| 09 imagery | In use: LINZ Basemaps (site key) | Gaps · P (NSW, Qld; EOX fallback) | **Ready for Bayern** · V (WMTS, CORS, dates) | Gaps · P (ČÚZK ortho tiles, 0.125 m) |
+| 10 model transfer | Card v5 (AUC 0.971 on 49 test rivers) | Gaps · U (T2, pooled NZ + AU) | Gaps (pooled DE + CZ) · V; Blocker Germany-only | Gaps · U (pooled DE + CZ only) |
 
 Verdicts (details in each country README):
 
 - **Australia**: portable at tier T2 (30 m DEM-H plus harmonised geology), not publishable yet. Blockers: labels,
   access law (no-entry water-supply areas in the model's favourite terrain), no per-reach flood index in a skewed,
   intermittent climate. Pilot: NSW northern escarpment or Tasmania.
-- **Germany**: the most complete European candidate on paper (open DGM1, DWD radar CC BY, GÜK250, MaStR), almost
-  nothing verified at Land level. Blockers: labels, local paddling rules, the 16-Land patchwork. Pilot: Bayern, or
-  Baden-Württemberg's Black Forest as the lower-risk option.
+- **Germany** (verified for Bayern on 2026-11-29): terrain, imagery, rainfall and geology are ready for a Bayern
+  pilot; labels are workable (Rivermap's CC BY-SA extract: 70 Bavarian sections on 52 rivers, 96 rivers nationally,
+  enough for a pooled Germany + Czechia model); flow needs our own regression (Bayern publishes MHQ per gauge);
+  access law stays the blocker for publishing leads, with a hand-built Bayern rule table as the path. Pilot: Bayern.
 - **Czechia**: the easiest port on paper (national LiDAR, DIBAVOD, ČHMÚ CC BY, one ortho cache; ~8 h build), least
   verified. Blockers: labels, the flood index, the ČGS geology licence. Pilot: Šumava, as the test country of a
   pooled Germany + Czechia model.
