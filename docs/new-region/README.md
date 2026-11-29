@@ -111,6 +111,10 @@ Verdicts (details in each country README):
 | 2026-11-29 | First pilot: **Germany, Bayern** |
 | 2026-11-29 | Licence posture: **non-commercial, share-alike allowed** (share-alike data in separate published files with the required credit) |
 | 2026-11-29 | **Generalise the NZ-only code and make the NZ fixes now** (rf-hyg.13, rf-hyg.14), with NZ outputs unchanged by the generalisation and a NZ retrain for the fixes |
+| 2026-11-29 | **Australia and Czechia deferred** (no verification pass for now); the Germany pilot is **Bayern only** |
+| 2026-11-29 | Known runs for Germany: check RiverApp and every other German source against Rivermap before labels are built |
+| 2026-11-29 | DWD's ICON on the native grid from 2026-12-01: read it with **ecCodes** (Apache-2.0) |
+| 2026-11-29 | **Live gauge values are not republished** (LfU Bayern's live pages are private use only): the site links to the official gauge pages instead |
 
 ## Open questions for the owner (cross-country)
 

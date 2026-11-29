@@ -16,6 +16,10 @@ facts are unverified. This page keeps the axis files' marks in one notation:
 
 dl-by = Datenlizenz Deutschland Namensnennung 2.0 (dl-de/by-2-0); dl-zero = dl-de/zero-2-0.
 
+**Owner decisions (2026-11-29):** pilot **Bayern only**; known runs to be checked across RiverApp and every other
+German source before labels are built; ICON read with ecCodes; **live gauge values are not republished, the site
+links to the official gauge pages** (LfU Bayern's live pages are private use only); share-alike files allowed.
+
 ## 1. Verdict
 
 On paper Germany is the most complete European candidate: open 1 m DGM1 is expected in all 16 Länder, DWD's
