@@ -336,8 +336,24 @@ only row groups lying wholly inside a smaller inner box (a lower bound). NZ need
 | WRI GPPD hydro plants | 24 | 73 | 112 | 8 |
 
 Read: OSM has twice as many weirs as AMBER in Czechia, but AMBER has more than OSM in Germany, where it pools the
-Länder inventories (section 5.2). No single global register comes near the thousands of small plants in Germany
-and Czechia; that needs the national register.
+Länder inventories (see the Germany file). No single global register comes near the thousands of small plants in
+Germany and Czechia; that needs the national register.
+
+### 4.5 Release calendars
+
+No global or European release calendar exists that this session found (American Whitewater's release calendar
+covers the USA only; UNVERIFIED for its API terms). What was found:
+
+| source | country | form | status |
+|---|---|---|---|
+| Whitewater NZ events, `https://whitewater.nz/wp-json/tribe/events/v1/events?search=release&start_date=...&end_date=...` | NZ | **JSON API** (WordPress *The Events Calendar*), no key: 25 release events 2024-2026 with date, time, time zone and the flow in the title ("Tongariro Poutū release – 30 cumecs", "Whakapapa release – natural flow release if flows are over 16 cumecs", Waikaretaheke weekends, Wairoa season dates, Waipori) | **V-probe** |
+| Hydro Tasmania upcoming releases, https://www.hydro.com.au/water/water-releases/upcoming-releases | AU (Tasmania) | HTML calendar: Mersey below Rowallan, Forth, King, Cataract Gorge, Woodwards Canal; releases "voluntarily" met and cancellable; 2026 without Mersey and Forth | V-s (search result, known-runs axis) |
+| operators' and agencies' notices (Snowy, Tully, Mitta Mitta, Thomson; Oker, Wupper, Rur; Lipno, Moravice, Kamenice, Mohelno) | AU, DE, CZ | HTML or PDF, per operator | UNVERIFIED |
+
+A release-event record needs: river and section (put-in and take-out positions or the reaches), operator, date,
+start and end time with time zone, flow (m³/s; ML/d in Australia), purpose (recreation, environment, irrigation,
+maintenance), the source URL and the date it was captured, and a confidence (scheduled, conditional on natural flow
+as on the Whakapapa, cancelled). Gauges below the dam (flow axis) confirm what was released.
 
 ---
 
@@ -349,7 +365,7 @@ and Czechia; that needs the national register.
 | shape of the problem | few, large schemes (Snowy Mountains, Hydro Tasmania, Kiewa, Tully-Barron); many water-supply and irrigation dams; about 1.7 M farm dams (UNVERIFIED) | about 7,000-8,000 hydro units, most < 1 MW, mostly diversion and at-weir plants on mill races (UNVERIFIED count); 179,000 barriers in AMBER | about 1,500 small hydro plants (UNVERIFIED); a dense network of weirs (OSM 6,400-11,100); a Vltava and Moravian dam cascade |
 | plant register | AEMO registration lists, GA power-station layer (UNVERIFIED); GPPD 73 hydro | **MaStR** (BNetzA): every unit, DL-DE-BY-2.0, daily XML; `artDesZuflusses` = Flusskraftwerk / Restwasserkraftwerk / **Ausleitungskraftwerk**; no coordinates < 30 kW (V-doc) | ERÚ licence register (production licences with sites and capacity; UNVERIFIED format); OSM 446 hydro plants (box) |
 | barriers | GA national surface hydrology points (dam walls, weirs; UNVERIFIED), ANCOLD register, state fish-barrier layers | AMBER (pools the Länder inventories; types inconsistent; Saarland missing), Länder WRRL Querbauwerke layers (UNVERIFIED) | VÚV TGM transverse barriers (HEIS, DIBAVOD; UNVERIFIED), ČÚZK ZABAGED weirs/dams (UNVERIFIED), AMBER 5,482 |
-| releases | Tully (CleanCo), Mitta Mitta (GMW), Snowy River environmental flows, Hydro Tasmania (all UNVERIFIED) | Oker, Bode, Wupper, Weißeritz and others reported (all UNVERIFIED); WFD Mindestwasser in permits | Povodí "vypouštění" calendars for vodáci: Vltava below Lipno (Čertova stěna), Kamenice, Divoká Orlice, Moravice, Jihlava below Mohelno, Svratka below Vír (all UNVERIFIED) |
+| releases | Hydro Tasmania upcoming-releases calendar (Mersey, Forth, King, Cataract Gorge; V-s via the known-runs axis); Tully (CleanCo), Mitta Mitta (GMW), Snowy River environmental flows (UNVERIFIED) | Oker, Bode, Wupper, Weißeritz and others reported (all UNVERIFIED); WFD Mindestwasser in permits | Povodí "vypouštění" calendars for vodáci: Vltava below Lipno (Čertova stěna), Kamenice, Divoká Orlice, Moravice, Jihlava below Mohelno, Svratka below Vír (all UNVERIFIED) |
 | verdict for this axis | feasible with a hand-built config for about 10 schemes (like NZ) plus OSM; the main risk is Tasmania, where the classic runs sit in hydro catchments | **decides feasibility.** Only an automatic method with MaStR + OSM + AMBER works; expect many bypass reaches (Restwasserstrecken) that are runnable at high flows | automatic method with ERÚ + OSM + VÚV barriers; release calendars are rich; the Lipno bypass is the archetype "diverted + release run" |
 
 ---
@@ -416,6 +432,8 @@ was seen in a web-search excerpt or comes from prior knowledge, as marked.
 - MaStR LinkML schema from the official XSD: https://raw.githubusercontent.com/OpenEnergyPlatform/mastr-docs/main/linkml/mastr.yml (`EinheitWasser`, `ArtDerWasserkraftanlage`, `Zuflussart`)
 - Earth Engine community catalogue entries (GDW, GROD, GOODD, GDAT, GPPD): https://raw.githubusercontent.com/samapriya/awesome-gee-community-datasets/master/docs/projects/gdw.md (and `grod.md`, `goodd.md`, `gdat.md`, `pwplants.md`)
 - Digital Earth Australia public bucket listing: `s3://dea-public-data/projects/WaterBodies/` (`water_bodies.geojson`, 640 MB, 2020-11-05; not downloaded)
+- Whitewater NZ events API: https://whitewater.nz/wp-json/tribe/events/v1/events?search=release&per_page=50&start_date=2024-01-01&end_date=2027-12-31
+- Hydro Tasmania upcoming releases (V-s through the known-runs axis, `countries/australia/03-known-runs.md`): https://www.hydro.com.au/water/water-releases/upcoming-releases
 
 **Seen in web-search excerpts (V-doc; hosts not reachable):**
 
