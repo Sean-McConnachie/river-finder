@@ -6,7 +6,7 @@ compatibility_date = "2025-09-01"
 workers_dev = false   # no public URL: the Worker only runs on its cron
 
 [triggers]
-crons = ["7 * * * *"] # every hour at :07 UTC; GitHub's own schedule (:23, when it runs) stays as a backup
+crons = ["7 * * * *"] # every hour at :07 UTC; the only hourly trigger (rain.yml has no schedule of its own)
 
 [observability]
 enabled = true        # keeps the Worker's logs (one line per hour) in the dashboard

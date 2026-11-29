@@ -1,6 +1,7 @@
 // Hourly trigger for the live-rain job (.github/workflows/rain.yml), run as a Cloudflare Worker
-// cron. GitHub's own schedule starts only about 1 in 9 hourly runs (rf-t26.15). Runs started
-// through the API start every time, so this Worker asks GitHub to start one every hour.
+// cron. GitHub's own schedule started only about 1 in 9 hourly runs (rf-t26.15) and was removed from
+// rain.yml on 2026-11-29. Runs started through the API start every time, so this Worker is the only
+// hourly trigger.
 // Setup, checks and pausing: docs/live-rain.md "Hourly trigger".
 //
 // Each cron event:
