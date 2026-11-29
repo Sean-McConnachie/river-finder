@@ -15,7 +15,7 @@ The Basemaps key itself is not recorded anywhere in this file.
 | Photo metadata per river | LINZ imagery STAC (`s3://nz-imagery`) + Basemaps layer order (`linz/basemaps-config`) | Survey footprints, GSD and capture dates per survey; public, no key; lets the card name the photo people see |
 | Topographic | LINZ Basemaps `topo-raster` (NZ Topo50) | The paddlers' reference map |
 | Satellite | EOxCloudless 2025 (EOX) | Global, CORS, no key; the only imagery the claude.ai artifact can show (pre-rendered) |
-| Relief | Own hillshade of the LIDAR/8 m DEM per region | No tile server; theme-aware; works on the artifact |
+| Relief | Own hillshade of the LiDAR (or 8 m) DEM per region | No tile server; theme-aware; works on the artifact |
 | Cross-checks | Deep links: LINZ Basemaps viewer, OSM, Google Maps, YouTube and Google search | Familiar tools; links work on every host |
 
 ## 2. Service table
