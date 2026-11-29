@@ -8,9 +8,10 @@ cover Czechia): [../germany/05-rainfall.md](../germany/05-rainfall.md).
 
 Tags: **VERIFIED** = probed from this container on 2026-11-28/29; **DOC** = read on 2026-11-29 in
 maintained docs or code that quote ČHMÚ (the `wetterdienst` CHMI pages, read by their maintainers
-2026-10-29 to 2026-11-06, and Open-Meteo's ČHMÚ downloader); **UNVERIFIED** = prior knowledge, not
-checked. `opendata.chmi.cz`, `www.chmi.cz`, `hydro.chmi.cz` and `data.gov.cz` were blocked by the
-session proxy, so no ČHMÚ file or listing was read directly.
+2026-10-29 to 2026-11-06, and Open-Meteo's ČHMÚ downloader); **SEARCH** = from a search engine's
+summary of the named page on 2026-11-29 (the page itself could not be opened); **UNVERIFIED** =
+prior knowledge, not checked. `opendata.chmi.cz`, `www.chmi.cz`, `hydro.chmi.cz` and `data.gov.cz`
+were blocked by the session proxy, so no ČHMÚ file or listing was read directly.
 
 ## 1. Recommended sources and why
 
@@ -18,7 +19,7 @@ session proxy, so no ČHMÚ file or listing was read directly.
 |---|---|---|
 | forecast, next 1-24 h | **ALADIN CZ 1 km** (ČHMÚ; hourly to +72 h, 4 runs a day, ready about 3.6-4.5 h after the run, VERIFIED via Open-Meteo) | the national model at 1 km, CC BY 4.0, anonymous HTTPS (DOC) |
 | forecast, second model | **ICON-D2** (DWD; 2.2 km, a run every 3 h to +48 h, ready ≈ 1.4 h after the run, VERIFIED via Open-Meteo) | covers all of Czechia and its foreign headwaters; refreshes twice as often |
-| observed, past 1-24 h | **ČHMÚ radar QPE or the radar-gauge merge**, if open (**UNVERIFIED**: not confirmed on the portal). Otherwise a **short-lead proxy from ICON-D2** (newest run ≤ ~1.5 h old, so leads 1-4 reach now) **or ALADIN CZ** (leads 1-10), plus gauge factors | the proxy works without radar (the NZ method); ICON-D2's short latency makes it a better proxy than IFS here |
+| observed, past 1-24 h | **ČHMÚ `merge1h`**: hourly radar precipitation merged with the readings of ČHMÚ and partner gauges by kriging with external drift, ODIM HDF5 on the portal (SEARCH). For the newest hour, or when `merge1h` is late: a **short-lead proxy from ICON-D2** (newest run ≤ ~1.5 h old, so leads 1-4 reach now) **or ALADIN CZ** (leads 1-10) | a gauge-adjusted radar product, as RADOLAN RW in Germany. Its grid, latency and retention must be measured first (host blocked here). Because it already uses the gauges, do not scale it to them |
 | observed, cross-check | RADOLAN (DWD) over western Bohemia | DWD's grid reaches Czechia; its gauge adjustment uses German gauges (quality over Czechia UNVERIFIED) |
 | gauges | **ČHMÚ open data**: 10-min and hourly station CSV (from 2018), daily (CC BY 4.0, DOC) | the national network; licence clear. Real-time freshness to confirm |
 | climatology (features) | ČHMÚ gridded climatology (UNVERIFIED availability); E-OBS, ERA5-Land, CHELSA as fallbacks | no confirmed national open grid |
@@ -31,7 +32,10 @@ session proxy, so no ČHMÚ file or listing was read directly.
 | ALADIN Central Europe 2.3 km | ČHMÚ | same path, the CE domain (DOC) | Lambert conformal 1053 x 837 at 2325 m, first point 38.599 N 1.334 E (DOC) | 2.3 km; hourly to +72 h | 06z first file 11:32Z (+5.5 h) (VERIFIED via Open-Meteo) | as above | as above | covers the headwaters outside the CZ domain |
 | ICON-D2 | DWD | `opendata.dwd.de/weather/nwp/icon-d2/` (UNVERIFIED path); Open-Meteo `s3://openmeteo/data_spatial/dwd_icon_d2/` | 43.18-58.08 N, 3.94 W-20.34 E (VERIFIED) | 2.2 km; hourly and 15-min; native grid only from 2026-11-30 (DOC Open-Meteo) | complete ≈ +1.4 h (VERIFIED) | anonymous | CC BY 4.0, "Source: Deutscher Wetterdienst" (DOC) | every 3 h, +48 h |
 | ECMWF IFS 0.1° | ECMWF | `s3://ecmwf-forecasts` | global | 0.1°; 3-hourly (Open-Meteo hourly) | +8.5-9.5 h / +6 h (VERIFIED) | anonymous S3 | CC BY 4.0 | fallback |
-| ČHMÚ radar composite (CZRAD) and merged radar-gauge precipitation | ČHMÚ | expected under `https://opendata.chmi.cz/meteorology/weather/` (**UNVERIFIED**: no path confirmed) | Czechia from two C-band radars (Brdy near Prague, Skalky in Moravia) plus neighbours' data (UNVERIFIED) | ~1 km; 5-min composites; hourly and daily merged estimates (UNVERIFIED) | minutes to an hour (UNVERIFIED) | to confirm | CC BY 4.0 if on the portal (the portal's licence, DOC) | the EU High-Value Datasets regulation covers radar data (UNVERIFIED wording) |
+| `merge1h` (radar merged with gauges) | ČHMÚ | `https://opendata.chmi.cz/meteorology/weather/radar/composite/merge1h/hdf5/` (SEARCH: the directory index is indexed) | Czechia (grid UNVERIFIED) | hourly (resolution UNVERIFIED) | UNVERIFIED | anonymous HTTPS directory listing (SEARCH); composites kept about 7 days (SEARCH, a third-party pull request) | CC BY 4.0, the portal's licence (DOC) | the **recommended observed product** |
+| radar composites MAX_Z, PseudoCAPPI 2 km, forecast PseudoCAPPI 2 km | ČHMÚ | `.../radar/composite/maxz/hdf5/` (+ masked PNG), `.../composite/pseudocappi2km/hdf5/`, `.../composite/fct_pseudocappi2km/hdf5/` (SEARCH) | Czechia | reflectivity composites; every 5 min (SEARCH) | UNVERIFIED | as above | CC BY 4.0 | reflectivity, not precipitation: needs a Z-R relation; the forecast composite can serve a nowcast |
+| single-radar volumes (Brdy `brd`, Skalky `ska`) | ČHMÚ | `.../radar/sites/brd/vol_z/hdf5/` (also `vol_u`, `vol_v`, `vol_w`, `vol_zdr`); files `T_PAJZ60_C_OKPR_<YYYYMMDDhhmmss>...` stamped with the end of the lowest elevation (UTC) (SEARCH) | 2 C-band radars | 5-min volumes | UNVERIFIED | as above | CC BY 4.0 | the portal's radar data since June 2024 (radar description v1.0 2024-06-05, SEARCH) |
+| OPERA composites (EUMETNET ORD API) | EUMETNET | ORD API (onboarding via MeteoGate) (SEARCH) | Europe | ~2 km; rain rate and 1 h accumulation (SEARCH) | real time | API | CC BY 4.0 (SEARCH) | for the foreign headwaters (Germany, Austria, Poland) |
 | INCA-CZ analysis and nowcast | ČHMÚ | to confirm (UNVERIFIED) | Czechia | 1 km; 15 min to 1 h (UNVERIFIED) | real time | to confirm | to confirm | a radar-gauge-model blend, if open |
 | RADOLAN RW / RV | DWD | see the Germany file | the DE1200 grid reaches 18.7 E | 1 km | ≈ 5-40 min | anonymous | CC BY 4.0 | radar coverage and adjustment over Czechia to check |
 | Station data: 10-min and hourly | ČHMÚ | `https://opendata.chmi.cz/meteorology/climate/historical_csv/` (`10min/`, hourly), metadata `metadata/meta1.csv`, quality codes `metadata/meta4.csv` (DOC) | 257 stations with 10-min files, 435 with hourly files (2018-2025, DOC) | 10 min; hourly `SRA1H` (SYNOP; the 10-min values add up to it, DOC) | one CSV per station, element and month under a year directory (≤ 2.4 MB each); the freshness of the current month's file is **UNVERIFIED** | anonymous HTTPS, no key (DOC) | CC BY 4.0 (DOC) | files from 2018 |
@@ -45,7 +49,8 @@ session proxy, so no ČHMÚ file or listing was read directly.
 
 | gap | fallback |
 |---|---|
-| no confirmed open radar QPE | ICON-D2 short leads (ready ≈ 1.4 h after a run every 3 h) or ALADIN CZ, with gauge factors; RADOLAN over western Bohemia as a check |
+| `merge1h` late, missing, or not hour-aligned | ICON-D2 short leads (ready ≈ 1.4 h after a run every 3 h) or ALADIN CZ, with the product tagged per hour; RADOLAN over western Bohemia as a check |
+| radar outside the two Czech radars' reach | OPERA composites (CC BY 4.0) for the foreign headwaters |
 | headwaters outside the ALADIN CZ domain (west of 12.0 E) | the Ohře/Eger rises in the Fichtelgebirge at about 11.9 E (UNVERIFIED exact position), outside the 1 km domain: use ALADIN CE 2.3 km or ICON-D2 there |
 | real-time gauges | the current-month 10-min CSV if updated daily (to confirm); else a daily job with a day's lag |
 | national rainfall climatology | E-OBS (licence to check), ERA5-Land, CHELSA, or a long gauge-based grid from ČHMÚ if published |
@@ -79,8 +84,8 @@ session proxy, so no ČHMÚ file or listing was read directly.
 
 ## 5. Open questions for the owner
 
-1. Wait for confirmation of ČHMÚ radar or merged radar-gauge products on `opendata.chmi.cz` (host
-   to be allowed in the development environment), or start with the ICON-D2 / ALADIN proxy?
+1. Use `merge1h` as the observed product once a verification pass has measured its grid, latency
+   and retention (`opendata.chmi.cz` to be allowed in the development environment)?
 2. ALADIN (1 km, every 6 h, +3.6-4.5 h) or ICON-D2 (2.2 km, every 3 h, +1.4 h) as the main forecast?
    Or both as separate families, with the product shown?
 3. Use the river boards' gauges, which would need their licence first?

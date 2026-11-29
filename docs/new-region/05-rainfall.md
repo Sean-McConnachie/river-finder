@@ -19,6 +19,7 @@ Per-country files (each stands alone):
 | **VERIFIED** | probed from this container on 2026-11-28/29: S3 or GCS listings with `LastModified`, metadata files, index files, one 0.2 MB GeoTIFF |
 | **DOC** | read on 2026-11-29 in a primary document, or in maintained client code or docs that quote the provider (file and date given in Sources) |
 | **NZ** | measured by the NZ project and recorded in this repository |
+| **SEARCH** | from a search engine's summary of the named page on 2026-11-29; the page itself could not be opened (host blocked) |
 | **UNVERIFIED** | prior knowledge (to mid-2026), not checked. The reason is given: the host was blocked, or the search budget was used up |
 
 **Limits of this research.** The session's network proxy refused most provider hosts (HTTP 403 on
@@ -26,10 +27,11 @@ CONNECT): `opendata.dwd.de`, `opendata.chmi.cz`, `www.bom.gov.au`, `ftp.bom.gov.
 `thredds.nci.org.au`, `www.longpaddock.qld.gov.au`, `data.ecmwf.int`, `www.ecmwf.int`,
 `confluence.ecmwf.int`, `open-meteo.com`, the NASA and JAXA hosts, `cds.climate.copernicus.eu` and
 `data.chc.ucsb.edu`. WebFetch was restricted the same way. The web-search budget, which is shared by
-all agents in this turn, ran out after two queries. So the DWD and ČHMÚ facts come mainly from the
-maintained `wetterdienst` docs (which quote DWD and ČHMÚ, read 2026-10/11) and from Open-Meteo's
-source code and docs. The BoM facts are mostly UNVERIFIED. The public buckets on S3 and GCS could be
-reached, and their facts are VERIFIED.
+all agents, ran out after two queries; after it reset, nine more queries were made (tag SEARCH). So
+the DWD and ČHMÚ facts come mainly from the maintained `wetterdienst` docs (which quote DWD and
+ČHMÚ, read 2026-10/11), from Open-Meteo's source code and docs, and from search summaries. Many BoM
+facts are UNVERIFIED. The public buckets on S3 and GCS could be reached, and their facts are
+VERIFIED. §8 lists the hosts a verification pass needs.
 
 ---
 
@@ -144,12 +146,12 @@ Full detail: [countries/new-zealand/05-rainfall.md](countries/new-zealand/05-rai
 
 | red flag | example |
 |---|---|
-| no stated licence, or "no redistribution" or "non-commercial" | NZ councils WCRC/TDC; BoM Climate Data Online (UNVERIFIED wording, §5); MSWEP (CC BY-NC, UNVERIFIED); WorldClim (UNVERIFIED) |
+| no stated licence, or "no redistribution" or "non-commercial" | NZ councils WCRC/TDC; BoM Climate Data Online (its terms were not found; BoM content outside CC BY may need a data licence agreement, SEARCH); MSWEP (CC BY-NC, UNVERIFIED); WorldClim (UNVERIFIED) |
 | share-alike that would propagate to the published files | UK Met Office data CC BY-SA 4.0 (DOC, Open-Meteo) |
 | indemnity or "keep current or remove" clauses | ECan; SILO GeoTIFF tags ask users to "continually indemnify the State of Queensland" (VERIFIED in the file's tags) |
 | login with expiring tokens or approvals | NASA Earthdata (IMERG); ECMWF CDS (ERA5 direct); JAXA (GSMaP) |
 | FTP or SFTP only | GSMaP; BoM anonymous FTP products (UNVERIFIED); real-time CMORPH (UNVERIFIED) |
-| paid feeds or "registered user" | BoM data feeds, Rainfields (UNVERIFIED); ECMWF direct real-time dissemination (service charges, DOC) |
+| paid feeds or "registered user" | BoM real-time radar and Rainfields (paid registered service, SEARCH); ECMWF direct real-time dissemination (service charges, DOC) |
 | delivery "suspended" | BoM ACCESS-G open delivery since 2025-06-26 (DOC Open-Meteo; VERIFIED data end in its bucket) |
 | format or grid change at short notice | DWD: regular lat/lon ICON grids end 2026-11-30 (DOC Open-Meteo); RADOLAN RW now HDF5 named `.bin.hdf5` (DOC wetterdienst) |
 | hour ends not on :00, local time without DST rules | RADOLAN RW hh:50 (DOC); NZ councils NZST; Australian daily rain to 9 am local (UNVERIFIED for every source) |
@@ -182,7 +184,7 @@ Full detail: [countries/new-zealand/05-rainfall.md](countries/new-zealand/05-rai
 | ICON-EU | DWD | 6.5 km (0.0625°) | hourly | 8/day; 5 days (Open-Meteo table) | VERIFIED via Open-Meteo: 03z at 05:45Z (+2.75 h) | as ICON | as ICON | as ICON | Europe only |
 | ICON-D2 | DWD | 2.2 km (0.02° regular until 2026-11-30) | hourly and 15-min | every 3 h, +48 h | VERIFIED via Open-Meteo: 03z first file 03:46Z, complete 04:23Z (+1.4 h); domain 43.18-58.08 N, 3.94 W-20.34 E | as ICON; Open-Meteo `dwd_icon_d2` | as ICON | as ICON | convection-permitting; covers Germany and Czechia |
 | ALADIN CZ 1 km and CE 2.3 km | ČHMÚ | 1 km regular lat/lon (501 x 290, 48.5-51.098 N, 12.0-18.995 E); CE: Lambert 1053 x 837 at 2325 m | hourly, accumulated from the start | 4/day, +72 h | VERIFIED via Open-Meteo: 00z at 03:38Z (+3.6 h) | `opendata.chmi.cz/meteorology/weather/nwp_aladin/{domain}/{HH}/` (DOC Open-Meteo source; blocked here) | **GRIB1**, bzip2, one file per parameter holding all steps | CC BY 4.0 (DOC wetterdienst) | 1 km |
-| ACCESS-G / -C / -GE | BoM | G: ~12 km (2048 x 1536) | hourly | 4/day | **open delivery suspended; last run 2025-06-26** (DOC Open-Meteo; VERIFIED: its bucket ends 2025-06-30 07Z) | was a server Open-Meteo does not name (`--server`); BoM registered-user services (UNVERIFIED) | NetCDF | Open-Meteo listed it as CC BY (DOC) | n/a |
+| ACCESS-G / -C / -GE | BoM | G: ~12 km (2048 x 1536) | hourly | 4/day | **open delivery suspended; last run 2025-06-26** (DOC Open-Meteo; VERIFIED: its bucket ends 2025-06-30 07Z). BoM: ACCESS upgraded to APS4, products unchanged (SEARCH, BoM NWP page); in Open-Meteo issue #1416 (Feb-Jun 2026) BoM says ACCESS-G runs operationally, perhaps on FTP, but the maintainer knows of no open licence (SEARCH) | was a server Open-Meteo does not name (`--server`); BoM registered-user services | NetCDF | open licence unclear in 2026 | n/a |
 
 Notes:
 
@@ -222,7 +224,7 @@ mountain catchments in the pilots. All three pilots lie inside 60 N-60 S. German
 | CHELSA v2.1 | 30″, normals 1981-2010 and monthly series | static | chelsa-climate.org (S3-like) | to check (UNVERIFIED) | orographically downscaled precipitation (wind and valley effects) | model-based | UNVERIFIED |
 | GPCC | 0.25-1°, monthly and daily | 1891-; monitoring ~2 months | DWD | CC BY 4.0 (UNVERIFIED) | gauge reference | coarse | UNVERIFIED |
 | E-OBS | 0.1°, daily, Europe | 1950-; monthly updates | ECA&D / CDS | to check: historically non-commercial research only (UNVERIFIED) | European climatology | gauge density varies | UNVERIFIED |
-| OPERA composite | EUMETNET, ~2 km, 5-15 min, Europe | real time | open-data status to check (UNVERIFIED) | to check | cross-border radar (Czech margins) | not gauge-adjusted | UNVERIFIED |
+| OPERA composites via the EUMETNET Open Radar Data (ORD) API | EUMETNET, ~2 km, Europe: maximum reflectivity, instantaneous rain rate, 1 h accumulation | real time; single-site data in a 24 h rolling cache, archive from 2012 | ORD API; onboarding through MeteoGate, no whitelisting any more | composites **CC BY 4.0** (EUMETNET holds the rights); single-site data CC BY 4.0 by default with exceptions in the metadata (e.g. Météo-France: Etalab 2.0); some data under a research licence | cross-border radar (Czech and German margins) | not gauge-adjusted; no dual-pol exchange yet | SEARCH (ORD docs `eumetnet.github.io/openradardata-documentation`) |
 
 ### 4.4 APIs and aggregators
 
@@ -240,20 +242,24 @@ Summary. The details, tables and sources are in the country files.
 
 | | Australia | Germany | Czechia |
 |---|---|---|---|
-| best observed | **no open radar QPE** (UNVERIFIED: Rainfields is a paid or registered feed). Use the IFS short-lead proxy (as NZ) plus gauge factors; IMERG Early/Late if an Earthdata login is accepted | **RADOLAN RW** (1 km, hourly, gauge-adjusted; CC BY 4.0), YW/RV (5 min) for the newest hour | ČHMÚ radar composites and radar-gauge merge: open status and paths **UNVERIFIED**. Fallbacks: ALADIN 1 km or ICON-D2 short-lead proxy; RADOLAN's grid reaches Czechia, its quality there is to check |
+| best observed | **no open radar QPE**: real-time radar is a paid registered service, and radar data needs a BoM data licence agreement; the charges page lists an "All Rainfields rainfall estimates and forecasts" NetCDF4 bundle (SEARCH). Use the IFS short-lead proxy (as NZ) plus gauge factors; IMERG Early/Late if an Earthdata login is accepted | **RADOLAN RW** (1 km, hourly, gauge-adjusted, a new file every 10 min since 2024; CC BY 4.0), YW/RV (5 min) for the newest hour | **ČHMÚ `merge1h`**: radar merged with ČHMÚ and partner gauges (kriging with external drift), HDF5 at `opendata.chmi.cz/meteorology/weather/radar/composite/merge1h/hdf5/` (SEARCH; latency and licence wording to verify). Fallbacks: ICON-D2 or ALADIN 1 km short-lead proxy |
 | best forecast | ECMWF IFS 0.1° (open data or Open-Meteo hourly). ACCESS suspended since 2025-06-26 | ICON-D2 (2.2 km, 3-hourly runs, +1.4 h), then IFS | ALADIN CZ 1 km (+72 h, +3.6 h latency), ICON-D2 |
-| nowcast | none open (UNVERIFIED) | RADVOR in RV: +5 to +120 min every 5 min (DOC) | UNVERIFIED |
-| gauges | BoM Water Data Online and state portals (UNVERIFIED licences); BoM Climate Data Online daily (UNVERIFIED: non-commercial note) | DWD CDC 10-min "now" and hourly (CC BY 4.0, over 1000 stations) | ČHMÚ open data 10-min and hourly CSV from 2018 (CC BY 4.0); real-time path UNVERIFIED |
+| nowcast | none open (Rainfields forecasts are in the paid bundle, SEARCH) | RADVOR in RV: +5 to +120 min every 5 min (DOC) | `composite/fct_pseudocappi2km/` reflectivity forecast (SEARCH); a precipitation nowcast is UNVERIFIED |
+| gauges | BoM Water Data Online (CC BY, 3.0 AU or 4.0 by source; some suppliers must be asked; **no real-time data**, SEARCH) and state real-time portals (UNVERIFIED); BoM Climate Data Online daily (terms not found) | DWD CDC 10-min "now" and hourly (CC BY 4.0, over 1000 stations) | ČHMÚ open data 10-min and hourly CSV from 2018 (CC BY 4.0); real-time path UNVERIFIED |
 | daily grids, climatology | **SILO** daily 0.05° from 1889, CC BY 4.0, S3 (VERIFIED, updated daily); AGCD (UNVERIFIED) | HYRAS-DE-PR, REGNIE, RADKLIM, KOSTRA-DWD-2020 (CC BY 4.0) | ČHMÚ grids (UNVERIFIED); E-OBS, ERA5-Land, CHELSA |
 | licence risk | **high** (BoM copyright and fees; state agency terms) | low (CC BY 4.0 nationally; EU High-Value Datasets) | low to medium (CC BY 4.0; check radar products) |
-| port effort | low (NZ code as is: new IFS window, new gauge adapters) | medium (projected 1 km grids, HDF5/ODIM, hh:50 hours, 5-min summing, native ICON grid) | medium (GRIB1 bz2, possibly radar HDF5; cross-border) |
+| port effort | low (NZ code as is: new IFS window, new gauge adapters) | medium (projected 1 km grids, HDF5/ODIM, hh:50 hours, 5-min summing, native ICON grid) | medium (radar ODIM HDF5 on a projected grid, GRIB1 bz2, cross-border headwaters) |
 
-EU context (UNVERIFIED as to wording; well-established): Implementing Regulation (EU) 2023/138 on
-High-Value Datasets has applied since 9 June 2024. It requires national meteorological services to
-publish meteorological observations, radar data, NWP output and climate data free of charge, under
-CC BY 4.0 or a more open licence, with APIs and bulk download. This is why DWD and ČHMÚ data are
-CC BY 4.0. It is also the lever if a Czech radar product is missing from the portal. Australia has
-no equivalent rule.
+EU context: Implementing Regulation (EU) 2023/138 on High-Value Datasets lists five meteorological
+datasets: station observations, validated observations, warnings, **radar data** (per radar and
+national composites: reflectivity, dual-pol variables, precipitation rate and accumulation, radial
+velocity) and **NWP model data**. They must be free of charge, and implemented by June 2024 (SEARCH:
+data.europa.eu and the EUMETNET ORD HVD summary). The licence condition (CC BY 4.0 or less
+restrictive) and the exact date (9 June 2024) are UNVERIFIED wording. This explains DWD's and
+ČHMÚ's CC BY 4.0 data and ČHMÚ's radar portal (opened June 2024). Australia has no equivalent rule:
+BoM has fee-based registered services (Registered User establishment fee $1,271, annual FTP
+registration $1,220, SEARCH: BoM charges page) and new data licence agreements (April, June and
+October 2026 versions, SEARCH).
 
 ---
 
@@ -278,7 +284,7 @@ no equivalent rule.
 | G13 | radar already uses the gauges | RADOLAN RW is adjusted with DWD gauges, so scaling it to the same gauges is circular | use the gauges for validation, or hold out a gauge set |
 | G14 | share-alike and non-commercial | UKMO CC BY-SA 4.0; MSWEP CC BY-NC; Open-Meteo **API** non-commercial (the S3 data is CC BY 4.0) | stay on CC BY/public domain for published values |
 | G15 | indemnities | SILO's files ask users to indemnify Queensland (VERIFIED in the GeoTIFF tags) while its README says CC BY 4.0 | owner to accept or avoid |
-| G16 | retention | Open-Meteo `data_spatial` 7 days; DWD radar about 2 days in `weather/radar` (DOC); DWD NWP about 1 day (UNVERIFIED); IFS on AWS since 2023 (0.25°) and 2026-10-20 (0.1°) | stateless job reads what is on the server; backfill early |
+| G16 | retention | Open-Meteo `data_spatial` 7 days; DWD radar about 2 days in `weather/radar` (DOC); DWD NWP about 1 day (UNVERIFIED); ČHMÚ radar composites about 7 days (SEARCH, a third-party pull request); ORD single-site data 24 h (SEARCH); IFS on AWS since 2023 (0.25°) and 2026-10-20 (0.1°) | stateless job reads what is on the server; backfill early, and keep a cell store for the scaling window |
 | G17 | volume | GFS pgrb2 ≈ 0.5 GB per step (use `.idx` ranges); IFS 0.1° sfc ≈ 80 MB per step (ranges: 1.1 MB); RADOLAN RV `.tar` 7.7 MB per run, analysis ≈ 320 kB (DOC); UKMO 3 MB per global hourly field | always range-read or pick small files |
 | G18 | weights size | a 1 km grid over Germany has about 1.3 M cells; most local catchments fall in 1-3 cells, so the CSR matrix stays near rows x 2 (NZ 0.1°: 18 MB) | fine; rebuild per grid |
 | G19 | dataset version drift | IMERG V07 (a V08 may come), RADKLIM versions, HYRAS versions, SILO reprocessing (the 2023-2024 annual files were rewritten 2026-04-14, VERIFIED) | record version and file time in the manifest (as `rain inputs` does) |
@@ -315,8 +321,9 @@ no equivalent rule.
    grids (RADOLAN, ALADIN CE, ICON native) instead of using Open-Meteo's regridded copies?
 5. **Germany: gauge scaling.** RADOLAN RW is already gauge-adjusted. Skip `rain scale` for it and
    keep the gauges for validation only?
-6. **Czechia: radar.** Wait for confirmation that ČHMÚ publishes radar QPE or the radar-gauge merge
-   on `opendata.chmi.cz` (host to be allowed), or start with ALADIN 1 km and ICON-D2 proxies?
+6. **Czechia: radar.** ČHMÚ's `merge1h` (radar merged with gauges) is on `opendata.chmi.cz`
+   (SEARCH). Use it as the observed product once a verification pass (host to be allowed) has
+   measured its latency and grid, with ICON-D2 or ALADIN short leads for the newest hour?
 7. **Snow.** For the alpine pilots, show rain and snowfall separately, or show total precipitation as
    NZ does?
 8. **Domain scope.** National grids, or only regions with known or candidate runs (for Australia:
@@ -380,6 +387,30 @@ Accessed 2026-11-29 unless noted. "Probed" = listing or metadata read by script 
 - ECMWF Confluence, "ECMWF open data: what's new at 0.1°":
   https://confluence.ecmwf.int/spaces/DAC/pages/738041087/ECMWF+open+data+what+s+new+at+0.1%C2%B0
 - Open-Meteo ECMWF API docs: https://open-meteo.com/en/docs/ecmwf-api
+- ČHMÚ, "Description of radar data on CHMI server opendata.chmi.cz" (v1.0 2024-06-05, v1.1
+  2024-06-10): https://opendata.chmi.cz/meteorology/weather/radar/radar_description_en.pdf ;
+  directory indexes `.../radar/composite/merge1h/hdf5/`, `.../composite/maxz/hdf5/`,
+  `.../composite/fct_pseudocappi2km/hdf5/`; ha-chmi (merge1h description):
+  https://github.com/xripper/ha-chmi ; MeteoVerdict PR #92 (composites kept about 7 days):
+  https://github.com/JerryWoof/MeteoVerdict/pull/92 ; getRad `get_pvol_cz.R`:
+  https://rdrr.io/cran/getRad/src/R/get_pvol_cz.R
+- EUMETNET Open Radar Data docs: https://eumetnet.github.io/openradardata-documentation/1-ORD-API-overview/ ,
+  https://eumetnet.github.io/openradardata-documentation/ORD_HVD_summary/
+- BoM: charges https://www.bom.gov.au/other/charges.shtml ; copyright https://www.bom.gov.au/copyright ;
+  data licence agreement (October 2026)
+  https://www.bom.gov.au/sites/default/files/2026-10/bureau-of-meteorology-data-licence-agreement-october-2026.pdf ;
+  policy for licensing water information (2026)
+  https://www.bom.gov.au/sites/default/files/2026-06/policy-for-licensing-information-water.pdf ;
+  ACCESS NWP data https://www.bom.gov.au/nwp/doc/access/NWPData.shtml ; radar images user guide
+  https://www.bom.gov.au/catalogue/Bureau_of_Meteorology_radar_images_user_guide.pdf ; Water Data
+  Online on data.gov.au https://www.data.gov.au/data/dataset/water-data-online ; WDO FAQ
+  https://www.bom.gov.au/waterdata/wiski-web-public/faq.htm
+- Open-Meteo issue #1416, "BOM ACCESS-G not being updated": https://github.com/open-meteo/open-meteo/issues/1416
+- DWD RADOLAN: wetterdienst discussion #1143 https://www.github.com/earthobservations/wetterdienst/discussions/1143 ;
+  DWD CDC newsletter 2024 (RW every ten minutes, cited by the DWD library); RADKLIM landing pages
+  https://opendata.dwd.de/climate_environment/CDC/help/landing_pages/doi_landingpage_RADKLIM_RW_V2017.002-en.html
+- EU High-Value Datasets: https://data.europa.eu/en/news-events/news/high-value-datasets-what-has-changed-and-what-will-come-next ;
+  https://datos.gob.es/en/blog/high-value-meteorological-datasets
 
 **Cited but not read (blocked)**
 
@@ -390,6 +421,19 @@ Accessed 2026-11-29 unless noted. "Probed" = listing or metadata read by script 
 - DWD open data: https://opendata.dwd.de/ ; ČHMÚ open data: https://opendata.chmi.cz/ ; BoM:
   http://www.bom.gov.au/nwp/doc/access/NWPData.shtml ; SILO: https://www.longpaddock.qld.gov.au/silo/
 - NASA GES DISC IMERG: https://gpm1.gesdisc.eosdis.nasa.gov/ ; JAXA GSMaP: https://sharaku.eorc.jaxa.jp/GSMaP/
+
+**Hosts a verification pass needs** (to be allowed in the development environment by the owner;
+none needs a key unless stated)
+
+| country | hosts | to verify |
+|---|---|---|
+| all | `data.ecmwf.int`, `www.ecmwf.int`, `confluence.ecmwf.int`, `open-meteo.com` | ECMWF open-data release times and terms; Open-Meteo docs |
+| Germany (and ICON-D2 for Czechia) | `opendata.dwd.de`, `www.dwd.de` | RW/YW/RV latencies (`Last-Modified`), ICON-D2 paths after the native-grid switch, HYRAS/REGNIE/RADKLIM versions, attribution rules |
+| Czechia | `opendata.chmi.cz`, `www.chmi.cz`, `data.gov.cz` | `merge1h` grid, latency and retention; the real-time station folder; ALADIN file sizes; licence statement |
+| Australia | `www.bom.gov.au` (`reg.bom.gov.au`, FTP `ftp.bom.gov.au` needs a non-HTTPS route), `thredds.nci.org.au`, `www.longpaddock.qld.gov.au`, state portals (`realtimedata.waternsw.com.au`, `data.water.vic.gov.au`, `water-monitoring.information.qld.gov.au`) | ACCESS terms, CDO terms, WDO/KiWIS API, AGCD, BARRA2, IFD, SILO API |
+| satellite | `gpm1.gesdisc.eosdis.nasa.gov`, `urs.earthdata.nasa.gov` (Earthdata Login), `jsimpsonhttps.pps.eosdis.nasa.gov`; `sharaku.eorc.jaxa.jp` (GSMaP FTP needs an account) | IMERG latency and licence; GSMaP terms |
+| Europe | `eumetnet.github.io`, the ORD API host (MeteoGate) | OPERA composite access from runners |
+| climatology | `cds.climate.copernicus.eu` (key), `data.chc.ucsb.edu`, `www.gloh2o.org`, `geodata.ucdavis.edu`, `chelsa-climate.org` | ERA5, CHIRPS, MSWEP, WorldClim and CHELSA licences |
 
 **This repository (NZ baseline)**
 
