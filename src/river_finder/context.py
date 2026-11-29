@@ -13,6 +13,10 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
+from . import country
+
+NZTM = "EPSG:2193"   # NZ source CRS: the GNS and NIWA layers are requested in NZTM2000 (``outSR``)
+_URN = f"urn:ogc:def:crs:EPSG::{country.epsg_code(NZTM)}"   # the GeoJSON files' crs member
 GEOLOGY = ("https://gis.gns.cri.nz/server/rest/services/NZL_GNS_250K_Geology_2023/"
            "NZL_GNS_250K_geology_FeatureService_NZ/FeatureServer/55/query")
 GEOLOGY_FIELDS = "mapsymbol,mapname,simplename,keygrpname,rockclass,rockgroup,mainrock,lithology,absmin_ma,absmax_ma"
@@ -52,24 +56,26 @@ def _query_all(url: str, params: dict) -> list[dict]:
 
 def _envelope(bbox_wgs84) -> dict:
     return {"geometry": ",".join(map(str, bbox_wgs84)), "geometryType": "esriGeometryEnvelope", "inSR": 4326,
-            "spatialRel": "esriSpatialRelIntersects", "outSR": 2193, "returnGeometry": "true"}
+            "spatialRel": "esriSpatialRelIntersects", "outSR": country.epsg_code(NZTM), "returnGeometry": "true"}
 
 
 def fetch_geology(bbox_wgs84, out_dir: Path) -> Path:
+    country.require_crs(NZTM, "GNS geology (geology_nztm.geojson)")
     feats = _query_all(GEOLOGY, dict(_envelope(bbox_wgs84), outFields=GEOLOGY_FIELDS))
     for f in feats:
         f["properties"]["hard_rock"] = hard_rock(f["properties"])
     path = out_dir / "geology_nztm.geojson"
     path.write_text(json.dumps({"type": "FeatureCollection", "features": feats,
-                                "crs": {"type": "name", "properties": {"name": "urn:ogc:def:crs:EPSG::2193"}}}))
+                                "crs": {"type": "name", "properties": {"name": _URN}}}))
     return path
 
 
 def fetch_flood(bbox_wgs84, out_dir: Path) -> Path:
+    country.require_crs(NZTM, "NIWA REC1 floods (flood_rec1_nztm.geojson)")
     feats = _query_all(FLOOD, dict(_envelope(bbox_wgs84), outFields=FLOOD_FIELDS))
     path = out_dir / "flood_rec1_nztm.geojson"
     path.write_text(json.dumps({"type": "FeatureCollection", "features": feats,
-                                "crs": {"type": "name", "properties": {"name": "urn:ogc:def:crs:EPSG::2193"}}}))
+                                "crs": {"type": "name", "properties": {"name": _URN}}}))
     return path
 
 

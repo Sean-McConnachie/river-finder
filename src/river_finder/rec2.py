@@ -12,6 +12,10 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
+from . import country
+
+NZTM = "EPSG:2193"   # NZ source CRS: REC2 is requested in NZTM2000 (``outSR``) for analysis and GIS
+NZTM_SR = country.epsg_code(NZTM)
 ORG = "https://services3.arcgis.com/fp1tibNcN9mbExhG/ArcGIS/rest/services"
 LINES = f"{ORG}/REC2_Layers/FeatureServer/0/query"
 NAMES = f"{ORG}/NZ_River_Names_REC2_V1/FeatureServer/0/query"
@@ -27,7 +31,7 @@ def _query(url: str, params: dict) -> dict:
     return out
 
 
-def fetch_reaches(bbox_wgs84, out_sr: int = 2193) -> list[dict]:
+def fetch_reaches(bbox_wgs84, out_sr: int = NZTM_SR) -> list[dict]:
     """All REC2 reaches intersecting the bbox, with names. Returns ArcGIS JSON features."""
     feats, off = [], 0
     while True:
@@ -68,9 +72,10 @@ def to_geojson(feats: list[dict], epsg: int) -> dict:
 
 def fetch_region(bbox_wgs84, out_dir: Path) -> tuple[Path, Path]:
     """Write rec2_nztm.geojson (EPSG:2193, for analysis/GIS) and rec2_wgs84.geojson (viewer)."""
+    country.require_crs(NZTM, "NIWA REC2 (rec2_nztm.geojson)")
     out_dir.mkdir(parents=True, exist_ok=True)
     p1, p2 = out_dir / "rec2_nztm.geojson", out_dir / "rec2_wgs84.geojson"
-    p1.write_text(json.dumps(to_geojson(fetch_reaches(bbox_wgs84, 2193), 2193)))
+    p1.write_text(json.dumps(to_geojson(fetch_reaches(bbox_wgs84, NZTM_SR), NZTM_SR)))
     p2.write_text(json.dumps(to_geojson(fetch_reaches(bbox_wgs84, 4326), 4326)))
     return p1, p2
 

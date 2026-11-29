@@ -35,6 +35,7 @@ from pyproj import Transformer
 from rasterio.windows import Window
 from shapely.geometry import LineString, Point, box
 
+from . import country
 from .areacode import CODE_LOG_MIN, CODE_STEP, CODE_TAG, encode_area
 from .national import merged_gids, nz_dir
 from .products import _write, hillshade
@@ -47,7 +48,8 @@ TILE = 64_000.0
 HALO = 3_000.0
 X0, Y0 = 1_072_000.0, 4_736_000.0  # grid origin (NZTM); tiles cover x0 + i*TILE ...
 NX, NY = 16, 23
-DEM_8M = "new-zealand/new-zealand-contour/dem_8m/2193"
+DEM_8M = "new-zealand/new-zealand-contour/dem_8m/2193"   # NZ source: nz-elevation collection, NZTM2000 (stac.NZTM)
+CRS, EPSG = country.crs(), country.epsg()   # the working CRS (config/country.toml)
 SEG_BASE = 1_000_000  # global segment id = tile_index * SEG_BASE + local seg_id
 
 
@@ -92,7 +94,7 @@ class Tile:
         return d
 
     def region(self) -> Region:
-        t = Transformer.from_crs("EPSG:2193", "EPSG:4326", always_xy=True)
+        t = Transformer.from_crs(CRS, "EPSG:4326", always_xy=True)
         bb = t.transform_bounds(*self.box, densify_pts=21)
         return Region(name=f"nz_{self.id}", description="national tile", role="search", bbox_wgs84=tuple(bb),
                       dem_coarse=DEM_8M, routing_res=RES, nztm_box=self.box, root=self.dir())
@@ -421,7 +423,7 @@ def merge_segments(tiles: list[Tile] | None = None, stitch_m: float = 24.0, reli
     root = nz_dir() / "tiles"
     paths = [root / t.id / "segments_core.gpkg" for t in tiles] if tiles else sorted(root.glob("*/segments_core.gpkg"))
     g = pd.concat([gpd.read_file(p) for p in paths if p.exists()], ignore_index=True)
-    g = gpd.GeoDataFrame(g, geometry="geometry", crs="EPSG:2193")
+    g = gpd.GeoDataFrame(g, geometry="geometry", crs=CRS)
     ex = np.flatnonzero(g["exits_core"].to_numpy())
     if len(ex):
         # A segment that leaves its tile's core continues in the neighbour: link it to the nearest
@@ -493,7 +495,7 @@ def _vrt(paths: list[Path], out: Path, band_type: str, nodata, resampling: str =
     x1 = max(i[1].right for i in infos)
     y0 = min(i[1].bottom for i in infos)
     W, H = round((x1 - x0) / res), round((y1 - y0) / res)
-    srs = rasterio.crs.CRS.from_epsg(2193).to_wkt().replace("&", "&amp;").replace('"', "&quot;")
+    srs = rasterio.crs.CRS.from_epsg(EPSG).to_wkt().replace("&", "&amp;").replace('"', "&quot;")
     bb = [i[1] for i in infos]
     overlap = any(a.left < b.right and b.left < a.right and a.bottom < b.top and b.bottom < a.top
                   for k, a in enumerate(bb) for b in bb[k + 1:])
@@ -614,9 +616,9 @@ def export_gis(log=print) -> Path:
             g = g[g["area_km2"] >= 1.0]
             g.to_file(gpkg, layer="reach_segments", driver="GPKG", mode="a" if gpkg.exists() else "w")
         if (d / "runs.geojson").exists():
-            runs.append(gpd.read_file(d / "runs.geojson").to_crs(2193))
+            runs.append(gpd.read_file(d / "runs.geojson").to_crs(EPSG))
     if runs:
-        pd.concat(runs, ignore_index=True).pipe(gpd.GeoDataFrame, crs="EPSG:2193").to_file(gpkg, layer="runs",
+        pd.concat(runs, ignore_index=True).pipe(gpd.GeoDataFrame, crs=CRS).to_file(gpkg, layer="runs",
                                                                                           driver="GPKG")
     root = nz_dir() / "tiles"
     one = is_1m()
@@ -634,7 +636,7 @@ def export_gis(log=print) -> Path:
     (out / "area_code.qml").write_text(_area_code_qml())
     res = "10 m (from the 2 m routing of the 1 m LiDAR rebuild)" if one else "8 m"
     (out / "README.txt").write_text(
-        "river-finder national GIS export. NZTM2000 (EPSG:2193). Open the .vrt files in QGIS; they\n"
+        f"river-finder national GIS export. {country.crs_name()} ({CRS}). Open the .vrt files in QGIS; they\n"
         "read the per-tile GeoTIFFs in ../tiles/ (keep the folder layout).\n\n"
         f"area_code.vrt        {res} catchment area as a code: 0 sea, 2..255 = log10(km2) from 2e-5 to 30 000 km2\n"
         f"                     (area = 10 ** ({CODE_LOG_MIN:.4f} + (code - 2) * {CODE_STEP:.6f}));\n"

@@ -1,0 +1,28 @@
+# The country profile (rf-hyg.13): the values river-finder used to hard-code for New Zealand. Read by
+# src/river_finder/country.py; every module takes its working CRS, vertical datum, national boxes and sea / tidal
+# heights from here. $RIVER_FINDER_COUNTRY points at another profile file for one process (a path, relative to the
+# repository root or absolute), as $RIVER_FINDER_NZ does for the national data root (config/national.toml).
+#
+# Adapters of New Zealand sources (LINZ, NIWA REC2 and floods, GNS geology, Stats NZ councils, the nz-elevation
+# bucket) keep their sources' own CRS (NZTM2000) and raise under a profile whose working CRS is not NZTM2000, so a
+# non-NZ profile cannot mix the two. A profile for another country needs every key below (no NZ fallback).
+
+[country]
+id = "nz"                    # "nz" keeps the New Zealand-only code paths (country.is_nz)
+name = "New Zealand"
+crs = "EPSG:2193"            # working CRS: every raster, reach line and table coordinate (NZTM2000)
+crs_name = "NZTM2000"        # the CRS's short name in READMEs and the GIS export
+vertical_datum = "NZVD2016"  # heights of the DEMs and of z_top / z_bot, profiles, lake levels
+
+# National boxes in WGS84, [lon0, lat0, lon1, lat1] (degrees). They differ by purpose, so each has a name:
+[country.bbox_wgs84]
+land = [166.0, -47.6, 179.0, -34.0]     # main islands and Stewart Island, no Chathams: the Overture read (external.py)
+points = [165.0, -53.0, 185.0, -29.0]   # any point of the country, the Chathams and subantarctic islands included;
+                                        # lon1 past 180 continues at -180 (research._lonlat: guide coordinates)
+broad = [160.0, -56.0, 190.0, -28.0]    # sanity box for gauge sites, longitudes taken 0..360 (rainfall/hilltop.py)
+
+# Sea and tidal water, in metres of the vertical datum above. Both assume heights near mean sea level and ~2 m tides
+# (NZVD2016); land below sea level (Lake Eyre, German polders) needs other values or another land mask.
+[sea]
+max_z = 10.0          # nz1m.SEA_MAX_Z: surveyed flat water outside the fallback DEM's land and below this is sea
+tidal_max_m = 1.0     # nz1m.TIDAL_MAX_M: a lake (hole or flattened water) whose level is below this is tidal: sea

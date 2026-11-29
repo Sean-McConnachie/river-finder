@@ -30,6 +30,7 @@ import geopandas as gpd
 import numpy as np
 import pandas as pd
 
+from . import country
 from .context import GEOLOGY, GEOLOGY_FIELDS, hard_rock
 from .regions import REPO_ROOT
 
@@ -41,6 +42,7 @@ HIRDS = f"{ORG}/NZ_Flood_Statistics_Henderson_Collins_V2_HIRDSV3_REC1_Layer_WFL3
 COUNCILS = f"{ORG}/Regional_Council_Boundaries__gen_/FeatureServer/2/query"
 LARGE = f"{ORG}/NZ_Large_Catchments/FeatureServer/0/query"
 
+NZTM = "EPSG:2193"   # NZ source CRS: the NIWA / Stats NZ / GNS layers are requested in NZTM2000 (``outSR``)
 REC2_FIELDS = ("nzsegment,HydroID,NextDownID,CUM_AREA,CATAREA,StreamOrde,upElev,downElev,segslpmean,Headwater,"
                "upcoordX,upcoordY,downcoordX,downcoordY,LENGTHDOWN")
 
@@ -210,6 +212,7 @@ def _ids(url: str, where: str = "1=1") -> list[int]:
 def fetch_layer(url: str, fields: str, geometry: bool = True, page: int = 2000, workers: int = 6,
                 where: str = "1=1", log=print) -> list[dict]:
     """All features of a layer as GeoJSON-like dicts (geometry in EPSG:2193, 1 m precision)."""
+    country.require_crs(NZTM, f"the ArcGIS layer {url.split('/services/')[-1].split('/')[0]}")
     ids = _ids(url, where)
     batches = [ids[i:i + page] for i in range(0, len(ids), page)]
     done = [0]
@@ -218,7 +221,7 @@ def fetch_layer(url: str, fields: str, geometry: bool = True, page: int = 2000, 
         p = {"objectIds": ",".join(map(str, b)), "outFields": fields, "f": "geojson",
              "returnGeometry": "true" if geometry else "false"}
         if geometry:
-            p.update(outSR=2193, geometryPrecision=1)
+            p.update(outSR=country.epsg_code(NZTM), geometryPrecision=1)
         out = _post(url, p)["features"]
         done[0] += 1
         if done[0] % 25 == 0 or done[0] == len(batches):
@@ -230,7 +233,7 @@ def fetch_layer(url: str, fields: str, geometry: bool = True, page: int = 2000, 
 
 
 def _frame(feats: list[dict]) -> gpd.GeoDataFrame:
-    return gpd.GeoDataFrame.from_features(feats, crs="EPSG:2193")
+    return gpd.GeoDataFrame.from_features(feats, crs=NZTM)
 
 
 def fetch_rec2(log=print) -> Path:
@@ -311,6 +314,7 @@ def region_filters(base: Path | None = None) -> gpd.GeoDataFrame:
     from shapely.geometry import box as sbox
     from shapely.ops import unary_union
 
+    country.require_crs(NZTM, "the river-guide regions (Stats NZ councils, NZTM coordinates)")
     d = Path(base) if base is not None else nz_dir()
     c = gpd.read_file(d / "councils.gpkg")
     lc = gpd.read_file(d / "large_catchments.gpkg")
@@ -327,7 +331,7 @@ def region_filters(base: Path | None = None) -> gpd.GeoDataFrame:
     parts["Wanganui"] = [wang]
     parts["Manawatu"] = [horizons.difference(wang)]
     rows = [{"region": k, "geometry": unary_union(parts[k]).buffer(0)} for k in FILTER_ORDER if k in parts]
-    return gpd.GeoDataFrame(rows, crs="EPSG:2193")
+    return gpd.GeoDataFrame(rows, crs=NZTM)
 
 
 def assign_regions(points: gpd.GeoSeries, base: Path | None = None) -> np.ndarray:
@@ -351,7 +355,7 @@ def assign_regions(points: gpd.GeoSeries, base: Path | None = None) -> np.ndarra
     rest = np.flatnonzero(out == "")
     if len(rest):
         simple = rf.assign(geometry=rf.geometry.simplify(50.0))
-        left = gpd.GeoDataFrame(geometry=pts.iloc[rest].reset_index(drop=True), crs="EPSG:2193")
+        left = gpd.GeoDataFrame(geometry=pts.iloc[rest].reset_index(drop=True), crs=NZTM)
         j = gpd.sjoin_nearest(left, simple, how="left", max_distance=20_000)
         j = j[~j.index.duplicated(keep="first")]
         out[rest] = j["region"].fillna("").to_numpy()

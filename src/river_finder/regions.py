@@ -9,7 +9,9 @@ from pathlib import Path
 
 from pyproj import Transformer
 
-NZTM = "EPSG:2193"
+from . import country
+
+CRS = country.crs()   # the working CRS (config/country.toml; NZTM2000 for New Zealand)
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -35,10 +37,10 @@ class Region:
     root: Path | None = None  # data directory override
 
     def bbox_nztm(self, res: float = 8.0) -> tuple[float, float, float, float]:
-        """Bbox in NZTM, expanded outward to whole multiples of ``res``."""
+        """Bbox in the working CRS (NZTM), expanded outward to whole multiples of ``res``."""
         if self.nztm_box is not None:
             return self.nztm_box
-        t = Transformer.from_crs("EPSG:4326", NZTM, always_xy=True)
+        t = Transformer.from_crs("EPSG:4326", CRS, always_xy=True)
         x0, y0, x1, y1 = t.transform_bounds(*self.bbox_wgs84, densify_pts=21)
         return (
             math.floor(x0 / res) * res,

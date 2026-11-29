@@ -35,6 +35,9 @@ from pathlib import Path
 import geopandas as gpd
 import numpy as np
 
+from . import country
+
+NZTM = "EPSG:2193"   # NZ source CRS: LDS layers are requested and cached in NZTM2000 (``srsName``)
 WFS = "https://data.linz.govt.nz/services/wfs"
 RIVER_NAME_LINES = 103632
 LAYER_URL = "https://data.linz.govt.nz/layer/103632-nz-river-name-lines-pilot/"
@@ -66,12 +69,13 @@ def _get(params: dict, tries: int = 5) -> dict:
 
 def wfs_features(layer: int, bbox_nztm, page: int = 5000, log=print) -> list[dict]:
     """Every feature of an LDS layer inside an NZTM box (EPSG:2193 coordinates), paged."""
+    country.require_crs(NZTM, f"LINZ LDS layer {layer}")
     x0, y0, x1, y1 = bbox_nztm
     out, start = [], 0
     while True:
         d = _get({"service": "WFS", "version": "2.0.0", "request": "GetFeature", "typeNames": f"layer-{layer}",
-                  "outputFormat": "application/json", "srsName": "EPSG:2193", "sortBy": "id",
-                  "bbox": f"{x0},{y0},{x1},{y1},EPSG:2193", "count": page, "startIndex": start})
+                  "outputFormat": "application/json", "srsName": NZTM, "sortBy": "id",
+                  "bbox": f"{x0},{y0},{x1},{y1},{NZTM}", "count": page, "startIndex": start})
         feats = d.get("features", [])
         out.extend(feats)
         if len(feats) < page:
@@ -83,8 +87,8 @@ def wfs_features(layer: int, bbox_nztm, page: int = 5000, log=print) -> list[dic
 def river_lines(bbox_nztm, log=print) -> gpd.GeoDataFrame:
     feats = wfs_features(RIVER_NAME_LINES, bbox_nztm, log=log)
     if not feats:
-        return gpd.GeoDataFrame({"feat_type": [], "name": [], "river_section_id": []}, geometry=[], crs=2193)
-    g = gpd.GeoDataFrame.from_features(feats, crs="EPSG:2193")
+        return gpd.GeoDataFrame({"feat_type": [], "name": [], "river_section_id": []}, geometry=[], crs=NZTM)
+    g = gpd.GeoDataFrame.from_features(feats, crs=NZTM)
     return g[["river_section_id", "feat_type", "name", "macronated", "geometry"]]
 
 
@@ -187,7 +191,7 @@ def line_area_km2(geoms, grid: dict, step_m: float = 25.0) -> np.ndarray:
     A, (x0, y0, x1, y1) = grid["code"], grid["merc"]
     h, w = A.shape
     xy, idx = shapely.get_coordinates(shapely.segmentize(geoms, step_m), return_index=True)
-    mx, my = Transformer.from_crs("EPSG:2193", "EPSG:3857", always_xy=True).transform(xy[:, 0], xy[:, 1])
+    mx, my = Transformer.from_crs(NZTM, "EPSG:3857", always_xy=True).transform(xy[:, 0], xy[:, 1])
     q = np.clip(np.floor((mx - x0) / (x1 - x0) * w), 0, w - 1).astype(np.int64)
     r = np.clip(np.floor((y1 - my) / (y1 - y0) * h), 0, h - 1).astype(np.int64)
     code = A[r, q].astype(np.int64)
@@ -244,7 +248,7 @@ def compact(g: gpd.GeoDataFrame, line_area=None, min_order: int = 2, keep_km2: f
     import shapely
     from pyproj import Transformer
 
-    to_ll = Transformer.from_crs("EPSG:2193", "EPSG:4326", always_xy=True)
+    to_ll = Transformer.from_crs(NZTM, "EPSG:4326", always_xy=True)
     stats = {"raw": len(g), "drains": int((g["feat_type"] == "drain_cl").sum())}
     g = g[g["feat_type"].isin(KEEP_TYPES).to_numpy() & ~(g.geometry.isna() | g.geometry.is_empty).to_numpy()]
     g = g.explode(index_parts=False)
@@ -302,7 +306,7 @@ def write_linz(data_dir: Path, refresh: bool = False, log=print, cache: Path | N
 
     cache = cache or nz_dir() / "linz"
     cache.mkdir(parents=True, exist_ok=True)
-    to_m = Transformer.from_crs("EPSG:4326", "EPSG:2193", always_xy=True)
+    to_m = Transformer.from_crs("EPSG:4326", NZTM, always_xy=True)
     counts = {}
     for e in json.loads((data_dir / "regions_index.json").read_text()):
         raw = cache / f"{e['id']}.gpkg"

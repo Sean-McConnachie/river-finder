@@ -12,7 +12,10 @@ import rasterio
 from rasterio.enums import Resampling
 from rasterio.merge import merge
 
+from . import country
+
 BASE = "https://nz-elevation.s3-ap-southeast-2.amazonaws.com"
+NZTM = "EPSG:2193"   # NZ source CRS: every collection in s3://nz-elevation is NZTM2000 (the ``.../2193`` paths)
 NODATA = -9999.0
 
 GDAL_ENV = dict(
@@ -71,6 +74,7 @@ def mosaic(collection: str, bbox_wgs84, bbox_nztm, res: float, out_path: Path, c
     Reads only the needed windows of the remote COGs (and their overviews when ``res`` is
     coarser than the native resolution).
     """
+    country.require_crs(NZTM, f"s3://nz-elevation/{collection}")   # merged without reprojection: NZTM grid
     tiles = tiles_for_bbox(collection, bbox_wgs84, cache_dir)
     if not tiles:
         raise ValueError(f"no tiles of {collection} intersect {bbox_wgs84}")
@@ -82,7 +86,7 @@ def mosaic(collection: str, bbox_wgs84, bbox_nztm, res: float, out_path: Path, c
     out_path.parent.mkdir(parents=True, exist_ok=True)
     profile = dict(
         driver="GTiff", height=arr.shape[1], width=arr.shape[2], count=1, dtype="float32",
-        crs="EPSG:2193", transform=transform, nodata=NODATA,
+        crs=NZTM, transform=transform, nodata=NODATA,
         compress="deflate", predictor=3, tiled=True, blockxsize=512, blockysize=512,
     )
     with rasterio.open(out_path, "w", **profile) as dst:
