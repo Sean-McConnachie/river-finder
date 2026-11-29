@@ -14,6 +14,7 @@ import pandas as pd
 from pyproj import Transformer
 
 from . import country
+from .names import fold, plain
 from .regions import REPO_ROOT
 
 CRS = country.crs()   # the working CRS (config/country.toml)
@@ -39,18 +40,118 @@ class Section:
     extra: dict = field(default_factory=dict)
 
 
-def parse_grade(text: str | None) -> float:
-    """'3' -> 3, '4-4+' -> 4.17, 'III+' -> 3.33, 'V' -> 5. NaN if missing or unreadable."""
-    if not text:
-        return math.nan
+# ---------------------------------------------------------------------------- grades
+# Three notations (rf-hyg.13 step 2; docs/new-region/03-known-runs.md §3.4):
+# - International (NZ, AU, AW classes): "3", "4-4+", "III+", "V". A range is the mean of its ends ("3-4" -> 3.5),
+#   + and - are a third of a grade. Read exactly as before rf-hyg.13, words and parentheses included ("3 (4 in high
+#   water)" stays NaN), so New Zealand's labels do not change.
+# - European WW (DKV guides, Rivermap, Czech guides), recognised by "WW" (or a ZW class): "WW III", "WW II+",
+#   "WW III-IV (V)". Ranges and signs as above ("WW III-IV" -> 3.5); a grade in parentheses is a harder spot,
+#   kept apart as ``Grade.hardest`` ("(V)" -> 5), not in the value; "(X)" / "(U)" is a spot to carry (``portage``).
+# - Zahmwasser (touring water: ZW, ZWA, ZWB, ZWC) has no value on the 1-6 scale: NaN with reason "touring water"
+#   and the class in ``Grade.touring``, until the owner decides whether touring water counts (03-known-runs Q7;
+#   ZWA ~0.3, ZWB ~0.6, ZWC ~0.9 would be the mapping). A range from touring water up ("ZWC-WW I") takes its WW end.
+# Unrunnable markers ("X", "U", "unfahrbar", "nesjízdné", "portage" as the whole grade, or "WW X") give no grade
+# but ``Grade.not_runnable``: a negative record for that stretch (``status = "not_runnable"``), not a grade.
+_SIGN = {"+": 1 / 3, "-": -1 / 3, "": 0.0}
+_WW_MARK = re.compile(r"\bWW|\bZW[ABC]?\b")
+_WW_PREFIX = re.compile(r"\bWW\s*")
+_WW_TOKEN = re.compile(r"(?<![A-Z0-9.])(ZW[ABC]?|VI|IV|V|III|II|I|X|U|[1-6](?:\.\d)?)"
+                       r"(\+|-(?![\s\-–—]*(?:ZW|VI|IV|V|III|II|I|X|U|\d)))?(?![A-Z0-9])")   # "-" before a grade: a range
+_WW_GAP = re.compile(r"[\s\-–—/,;]*")
+_PARENS = re.compile(r"\(([^)]*)\)")
+UNRUNNABLE = frozenset({"x", "u", "unfahrbar", "nicht fahrbar", "nesjizdne", "nesjizdny", "nesjizdna", "portage",
+                        "unrunnable", "not runnable"})   # a whole grade string, folded (names.fold)
+
+
+@dataclass(frozen=True)
+class Grade:
+    """A grade string read by :func:`grade_info`.
+
+    ``value``: the grade on river-finder's 1-6 scale (what :func:`parse_grade` returns), NaN when there is none;
+    ``hardest``: the harder spot a WW grade gives in parentheses ("WW III-IV (V)" -> 5), NaN none; ``not_runnable``:
+    the string says the stretch cannot be paddled; ``portage``: a spot to carry on a graded stretch ("WW III (X)");
+    ``touring``: the Zahmwasser class ("ZW", "ZWA", "ZWB" or "ZWC"; "" none); ``scale``: "ww" for the European
+    notation, "" otherwise; ``reason``: why ``value`` is NaN ("missing", "unreadable", "touring water",
+    "not runnable"), "" when it is not."""
+    value: float = math.nan
+    hardest: float = math.nan
+    not_runnable: bool = False
+    portage: bool = False
+    touring: str = ""
+    scale: str = ""
+    reason: str = ""
+
+
+def _international(text: str) -> float:
+    """The grade before rf-hyg.13, unchanged: parts split at - / –, each a Roman or Arabic grade with an optional
+    sign; parts that are not (words, parentheses) are skipped; the mean of the rest."""
     vals = []
-    for part in re.split(r"\s*[-/–]\s*", text.strip().upper()):
+    for part in re.split(r"\s*[-/–]\s*", str(text).strip().upper()):
         m = re.fullmatch(r"(VI|V|IV|III|II|I|\d(?:\.\d)?)\s*([+-]?)", part)
         if not m:
             continue
         base = float(_ROMAN.get(m.group(1), m.group(1)))
-        vals.append(base + {"+": 1 / 3, "-": -1 / 3, "": 0.0}[m.group(2)])
+        vals.append(base + _SIGN[m.group(2)])
     return float(np.mean(vals)) if vals else math.nan
+
+
+def _ww_tokens(s: str) -> list[tuple[str, str]] | None:
+    """The grade tokens of a WW string (prefix removed) with their signs; None if anything else is in it."""
+    out, pos = [], 0
+    for m in _WW_TOKEN.finditer(s):
+        if not _WW_GAP.fullmatch(s, pos, m.start()):
+            return None
+        out.append((m.group(1), m.group(2) or ""))
+        pos = m.end()
+    return out if _WW_GAP.fullmatch(s, pos) else None
+
+
+def _ww_value(tok: str, sign: str) -> float:
+    return float(_ROMAN.get(tok, tok)) + _SIGN[sign]
+
+
+def _ww(u: str) -> Grade:
+    hard, portage = [], False
+    for inner in _PARENS.findall(u):
+        toks = _ww_tokens(_WW_PREFIX.sub(" ", inner)) or []   # words in parentheses are not read
+        portage |= any(t in ("X", "U") for t, _ in toks)
+        hard += [_ww_value(t, s) for t, s in toks if t not in ("X", "U") and not t.startswith("ZW")]
+    hardest = max(hard) if hard else math.nan
+    toks = _ww_tokens(_WW_PREFIX.sub(" ", _PARENS.sub(" ", u)))
+    if toks is None:
+        return Grade(hardest=hardest, portage=portage, scale="ww", reason="unreadable")
+    vals = [_ww_value(t, s) for t, s in toks if t not in ("X", "U") and not t.startswith("ZW")]
+    touring = max((t for t, _ in toks if t.startswith("ZW")), default="")
+    x = any(t in ("X", "U") for t, _ in toks)
+    if vals:
+        return Grade(float(np.mean(vals)), hardest, portage=portage or x, touring=touring, scale="ww")
+    if touring:
+        return Grade(hardest=hardest, portage=portage or x, touring=touring, scale="ww", reason="touring water")
+    if x:
+        return Grade(hardest=hardest, not_runnable=True, portage=portage, scale="ww", reason="not runnable")
+    return Grade(hardest=hardest, portage=portage, scale="ww", reason="unreadable")
+
+
+def grade_info(text: str | None) -> Grade:
+    """Read a grade string in any of the notations above: international ('3' -> 3, '4-4+' -> 4.17, 'III+' -> 3.33),
+    European WW ('WW III' -> 3, 'WW III-IV (V)' -> 3.5 with ``hardest`` 5), Zahmwasser ('ZWC': no value,
+    ``touring`` 'ZWC') or an unrunnable marker ('unfahrbar': ``not_runnable``)."""
+    if not text or not str(text).strip():
+        return Grade(reason="missing")
+    if fold(text) in UNRUNNABLE:
+        return Grade(not_runnable=True, reason="not runnable")
+    u = plain(text).upper()
+    if _WW_MARK.search(u):
+        return _ww(u)
+    v = _international(text)
+    return Grade(v, reason="" if math.isfinite(v) else "unreadable")
+
+
+def parse_grade(text: str | None) -> float:
+    """'3' -> 3, '4-4+' -> 4.17, 'III+' -> 3.33, 'V' -> 5, 'WW III-IV (V)' -> 3.5 (:func:`grade_info`'s value). NaN if
+    missing, unreadable, touring water (ZW) or not runnable; :func:`grade_info` says which."""
+    return grade_info(text).value
 
 
 def load_sections(path: Path | None = None) -> list[Section]:

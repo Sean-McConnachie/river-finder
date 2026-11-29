@@ -28,6 +28,7 @@ from pathlib import Path
 
 from . import country
 from .labels import Section
+from .names import fold
 from .regions import REPO_ROOT
 
 DEFAULT_PATH = REPO_ROOT / "labels" / "guide_research.json"
@@ -66,8 +67,7 @@ _REGION_ALIASES = {
 
 
 def _norm(s: str) -> str:
-    s = s.lower().replace("ā", "a").replace("ē", "e").replace("ī", "i").replace("ō", "o").replace("ū", "u")
-    return re.sub(r"\s+", " ", re.sub(r"[^a-z' -]", " ", s)).strip()
+    return fold(s, keep="'-")   # "Manawatū-Whanganui" -> "manawatu-whanganui" (names.fold)
 
 
 def guide_region(name: str | None) -> str | None:

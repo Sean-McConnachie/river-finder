@@ -24,7 +24,6 @@ import base64
 import datetime as dt
 import json
 import os
-import re
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
@@ -35,6 +34,7 @@ from scipy.spatial import cKDTree
 
 from . import country
 from .labels import Section, load_sections, one_path, parse_grade, pieces_note, river_outlet
+from .names import norm_river, river_side, slug, title_side
 from .national import FILTER_ORDER, data_kind, is_1m, nz_dir
 from .regions import REPO_ROOT, list_regions, load_region
 from .scoring import FEATURES, _standardise, logistic_fit
@@ -65,48 +65,11 @@ _TO_NZTM = Transformer.from_crs("EPSG:4326", country.crs(), always_xy=True)   # 
 
 # ---------------------------------------------------------------------------- reach frames
 def _rslug(name: str) -> str:
-    return re.sub(r"[^a-z0-9]+", "-", name.lower().replace("'", "")).strip("-")
+    return slug(name, drop="'")
 
 
-_KIND = r"river|stream|creek|burn|r|str|ck|awa|the"
-_SIDE = ("north", "south", "east", "west", "left", "right", "middle")   # words that tell a river's forks apart
-# guide spellings that REC2 writes differently (normalised guide name -> normalised REC2 name)
-RIVER_ALIASES = {
-    "manganui a te ao": "manganui o te ao",   # riverguide, packraftingtrips.nz / REC2 "Manganui-o-te-ao River"
-    "routeburn": "route",                     # "Routeburn River" / "Route Burn"
-    "tauwharenikau": "tauherenikau",          # packraftingtrips.nz / REC2 "Tauherenikau River"
-    "hangatuha": "stony",                     # "Hangatuha (Stony River)" / REC2 "Stony River"
-    # not "makawhio" -> "jacobs" (REC2 "Jacobs (Makawhio) River"): REC2's name stops 2.5 km above the SH6 take-out,
-    # so the take-out would snap up to where the name ends (rf-r4a)
-}
-
-
-def _plain(name) -> str:
-    s = str(name or "").lower()
-    for a, b in zip("āēīōū", "aeiou", strict=True):
-        s = s.replace(a, b)
-    return s
-
-
-def norm_river(name) -> str:
-    """'Kaituna River' / 'kaituna' / 'Kaitūna R.' -> 'kaituna' (for matching research names to REC2). Drops the
-    kind of water, parentheses, and the fork words ('Matukituki River East Branch' -> 'matukituki'; the fork is
-    ``river_side``); keeps them when the name is nothing else ('Branch River' -> 'branch'). Guide spellings that
-    REC2 writes differently map to REC2's (``RIVER_ALIASES``: 'Routeburn River' -> 'route', as 'Route Burn')."""
-    s = re.sub(r"[^a-z ]", " ", re.sub(r"\([^)]*\)", " ", _plain(name)))
-    out = re.sub(rf"\b({_KIND}|branch|true|upper|lower|{'|'.join(_SIDE)})\b", " ", s)
-    if not out.strip():   # nothing but such words ('Branch River', 'North Stream', 'Burn Creek')
-        kept = re.sub(rf"\b({_KIND})\b", " ", s)
-        out = kept if kept.strip() else s
-    out = re.sub(r"\s+", " ", out).strip()
-    return RIVER_ALIASES.get(out, out)
-
-
-def river_side(name) -> str:
-    """The fork words of a river name, which ``norm_river`` drops: 'Matukituki River East Branch' and
-    'Matukituki River (East)' -> 'east', 'North Branch Temple Stream' -> 'north', 'Kaituna River' -> ''."""
-    words = re.sub(r"[^a-z ]", " ", _plain(name)).split()
-    return " ".join(sorted({w for w in words if w in _SIDE}))
+# River names meet by ``names.norm_river`` (the profile's kind, fork and qualifier words and aliases, rf-hyg.13) and
+# forks by ``names.river_side``; both are re-exported here (``models.norm_river``) for the joins below and hydro.py.
 
 
 def same_side(want: str, side) -> np.ndarray:
@@ -314,9 +277,6 @@ def snap_river(s: Section, point: str) -> str:
     return s.river if v is None else str(v)
 
 
-_TITLE_SIDE = re.compile(rf"\b({'|'.join(_SIDE)})\s+(?:branch|fork)\b")
-
-
 def section_side(s: Section, point: str | None = None) -> str:
     """The fork a section (or its ``point``) is on (``river_side``): the fork words of its river name
     ('Matukituki River (East)', 'South Temple Stream'), else a fork its title names ('West Branch Waikaia',
@@ -326,8 +286,7 @@ def section_side(s: Section, point: str | None = None) -> str:
     side = river_side(river)
     if side or river != s.river:
         return side
-    m = _TITLE_SIDE.search(_plain((s.extra or {}).get("section")))
-    return m.group(1) if m else ""
+    return title_side((s.extra or {}).get("section"))
 
 
 def _snap(idx: _Index, s: Section, point: str) -> int:

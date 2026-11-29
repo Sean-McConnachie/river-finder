@@ -46,7 +46,6 @@ from __future__ import annotations
 import datetime as dt
 import hashlib
 import json
-import re
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -56,7 +55,7 @@ import numpy as np
 import pandas as pd
 from scipy.spatial import cKDTree
 
-from . import country
+from . import country, names
 from . import reachtype as RT
 from . import xsec as XS
 from . import xsec1m as X1
@@ -875,7 +874,7 @@ def run(log=print, specs: list[Spec] = ZOO, repeats: int = REPEATS) -> dict:
 
 
 def slug(s: str) -> str:
-    return re.sub(r"[^a-z0-9]+", "_", s.lower()).strip("_")
+    return names.slug(s, sep="_")
 
 
 # ---------------------------------------------------------------------------- registry cards (kind "gbm")

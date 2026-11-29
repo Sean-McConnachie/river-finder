@@ -109,7 +109,6 @@ import hashlib
 import json
 import math
 import os
-import re
 import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, field
@@ -118,7 +117,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .. import country
+from .. import country, names
 from .config import CouncilConfig, GaugesConfig, RainConfig
 from .fetch import FetchError, Http, NotFound
 from .grid import GridSpec, floor_hour, hour_index, hour_time
@@ -385,7 +384,7 @@ def chunks(ranges: list[tuple[int, int]], max_hours: int) -> list[tuple[int, int
 # --- gauges, placement ----------------------------------------------------------------------------
 def slug(name: str) -> str:
     """Region or site name -> id (as ``live._slug`` / ``nzscore.slug``: "Hawke's Bay" -> "hawkes-bay")."""
-    return re.sub(r"[^a-z0-9]+", "-", name.lower().replace("'", "")).strip("-")
+    return names.slug(name, drop="'")
 
 
 def site_key(name: str) -> str:

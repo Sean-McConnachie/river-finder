@@ -123,7 +123,6 @@ import gzip
 import hashlib
 import json
 import os
-import re
 import shutil
 import subprocess
 from datetime import UTC, datetime
@@ -131,6 +130,7 @@ from pathlib import Path
 
 import numpy as np
 
+from ..names import slug
 from .config import RainConfig
 from .grid import GridSpec
 from .sources import PRODUCTS
@@ -165,7 +165,7 @@ UNITS = {
 
 def _slug(name: str) -> str:
     """Region name -> site id (as ``nzscore.slug``: "Hawke's Bay" -> "hawkes-bay")."""
-    return re.sub(r"[^a-z0-9]+", "-", name.lower().replace("'", "")).strip("-")
+    return slug(name, drop="'")
 
 
 def _iso(t: datetime) -> str:

@@ -30,7 +30,6 @@ section, but they join its pieces into one line down the river.
 from __future__ import annotations
 
 import json
-import re
 from dataclasses import replace
 from pathlib import Path
 
@@ -38,6 +37,7 @@ import numpy as np
 
 from . import country
 from .labels import Section, load_sections, parse_grade
+from .names import slug as name_slug
 from .regions import REPO_ROOT, list_regions, load_region
 
 RESEARCH = REPO_ROOT / "labels" / "guide_research.json"
@@ -62,7 +62,7 @@ def _research_records() -> dict:
 
 
 def _slug(text: str) -> str:
-    return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")
+    return name_slug(text)
 
 
 def _num(v):

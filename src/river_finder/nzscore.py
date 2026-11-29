@@ -16,7 +16,6 @@
 from __future__ import annotations
 
 import json
-import re
 from dataclasses import dataclass, field
 
 import geopandas as gpd
@@ -24,14 +23,15 @@ import numpy as np
 import pandas as pd
 from pyproj import Transformer
 
-from . import country
+from . import country, names
 from .national import FILTER_ORDER, assign_regions, nz_dir
 from .regions import Region, list_regions, load_region
 from .scoring import FEATURES, RunParams, assemble_runs, default_ha_ramp, feature_matrix, score_regions
 
 
 def slug(name: str) -> str:
-    return re.sub(r"[^a-z0-9]+", "-", name.lower().replace("'", "")).strip("-")
+    """Region name -> id and folder name ("Hawke's Bay" -> "hawkes-bay"; ``names.slug``)."""
+    return names.slug(name, drop="'")
 
 
 def ref_regions() -> list[Region]:

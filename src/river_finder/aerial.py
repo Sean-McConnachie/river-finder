@@ -35,6 +35,8 @@ from zoneinfo import ZoneInfo
 
 import numpy as np
 
+from . import names
+
 NZTM = "EPSG:2193"   # NZ source CRS: LINZ capture areas are WGS84 or NZTM2000, footprints and lines here NZTM2000
 TILESET_CRS_KEYS = ("2193", "3857")   # Basemaps config: per-CRS tile set entries of a layer (not cached)
 BASE = "https://nz-imagery.s3-ap-southeast-2.amazonaws.com"
@@ -163,7 +165,7 @@ def overlaps(a, b) -> bool:
 
 
 def _norm(s: str) -> str:
-    return re.sub(r"[^a-z0-9.]+", "-", s.lower()).strip("-")
+    return names.slug(s, keep=".")
 
 
 def rank(rows: list[dict], layers: list[dict] | None = None, zoom: int = ZOOM, log=print) -> tuple[list[dict], str]:

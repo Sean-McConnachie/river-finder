@@ -26,3 +26,46 @@ broad = [160.0, -56.0, 190.0, -28.0]    # sanity box for gauge sites, longitudes
 [sea]
 max_z = 10.0          # nz1m.SEA_MAX_Z: surveyed flat water outside the fallback DEM's land and below this is sea
 tidal_max_m = 1.0     # nz1m.TIDAL_MAX_M: a lake (hole or flattened water) whose level is below this is tidal: sea
+
+# River names (rf-hyg.13 step 2; src/river_finder/names.py). Reach, guide and hydro names meet by normalised name:
+# folded (Unicode NFKD, diacritics stripped, ß -> ss, æ -> ae, ø -> o, œ -> oe, ł -> l, lowercase, punctuation ->
+# space: "Ōhau" = "Ohau", "Große Mühl" -> "grosse muhl"), then the words below are dropped (models.norm_river). Write
+# the words of every language the country's names use, with their diacritics: they are folded as names are.
+[names]
+kind = ["river", "stream", "creek", "burn", "r", "str", "ck", "awa", "the"]  # kind of water (English; Māori awa)
+side = ["north", "south", "east", "west", "left", "right", "middle"]   # fork words: dropped from the name, kept as
+                                    # models.river_side; a name matches reaches of its own fork or of the main stem
+qualifier = ["branch", "true", "upper", "lower"]   # dropped as well, but not a fork ("Upper Kaituna", "True Left")
+branch = ["branch", "fork"]   # a side word followed by one of these in a section title names the fork
+                              # ("West Branch Waikaia": models.section_side)
+
+# Guide spellings that the reference network (REC2) writes differently: normalised guide name -> normalised name
+[names.aliases]
+"manganui a te ao" = "manganui o te ao"   # riverguide, packraftingtrips.nz / REC2 "Manganui-o-te-ao River"
+routeburn = "route"                       # "Routeburn River" / "Route Burn"
+tauwharenikau = "tauherenikau"            # packraftingtrips.nz / REC2 "Tauherenikau River"
+hangatuha = "stony"                       # "Hangatuha (Stony River)" / REC2 "Stony River"
+# not makawhio -> jacobs (REC2 "Jacobs (Makawhio) River"): REC2's name stops 2.5 km above the SH6 take-out, so the
+# take-out would snap up to where the name ends (rf-r4a)
+
+# Examples for other profiles (not read here; a profile has one [names] table):
+#
+# Germany (Bavaria pilot). Adjectives keep the river's gender ("Weiße Elster", "Weißer Regen", "Großer Arber"), so
+# list every form. "Obere" / "Untere" are forks there (Obere and Untere Argen make the Argen), not sections.
+# "Klamm" is the gorge, not the water ("Partnachklamm" on the Partnach), so it is not a kind word.
+# [names]
+# kind = ["fluss", "bach", "ache", "achen", "graben"]
+# side = ["weiße", "weißer", "weißes", "schwarze", "schwarzer", "schwarzes", "rote", "roter", "rotes", "große",
+#         "großer", "großes", "kleine", "kleiner", "kleines", "obere", "oberer", "untere", "unterer"]
+# qualifier = []
+# branch = []
+#
+# Czechia (Czech names; add the German lists for the border rivers). Divoká and Tichá Orlice, Teplá and Studená
+# Vltava, Bílá and Černá Opava, Velká and Malá Úpa are forks; each adjective in its three genders.
+# [names]
+# kind = ["řeka", "říčka", "potok", "potůček", "strouha"]
+# side = ["divoká", "divoký", "divoké", "tichá", "tichý", "tiché", "teplá", "teplý", "teplé", "studená", "studený",
+#         "studené", "bílá", "bílý", "bílé", "černá", "černý", "černé", "velká", "velký", "velké", "malá", "malý",
+#         "malé"]
+# qualifier = ["horní", "dolní"]   # upper, lower
+# branch = []
