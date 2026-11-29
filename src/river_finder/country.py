@@ -1,4 +1,5 @@
-"""The country profile (rf-hyg.13): working CRS, vertical datum, national WGS84 boxes and sea / tidal heights.
+"""The country profile (rf-hyg.13): working CRS, vertical datum, national WGS84 boxes, sea / tidal heights and the
+words of river names (``[names]``, read by ``names.py``).
 
 river-finder was built for New Zealand. The values it used to hard-code for it are in ``config/country.toml``;
 ``$RIVER_FINDER_COUNTRY`` points at another profile file for one process (relative to the repository root or
@@ -23,6 +24,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]   # as regions.REPO_ROOT (region
 COUNTRY_ENV = "RIVER_FINDER_COUNTRY"              # another profile file for one process
 CONFIG = REPO_ROOT / "config" / "country.toml"    # the New Zealand profile
 SEA_KEYS = ("max_z", "tidal_max_m")
+NAME_KEYS = ("kind", "side", "qualifier", "branch")   # [names] word lists (names.py); [names.aliases] is optional
 
 
 class CountryError(RuntimeError):
@@ -49,19 +51,27 @@ def epsg_code(crs: str | int) -> int:
 
 
 @functools.cache
-def _load(path: str) -> dict:
+def load(path: str) -> dict:
+    """The profile file at ``path`` (a str: the cache key), checked; read once per path."""
     p = Path(path)
     if not p.exists():
         raise CountryError(f"country profile {p} not found (${COUNTRY_ENV} or config/country.toml)")
     with open(p, "rb") as fh:
         d = tomllib.load(fh)
-    c, sea = d.get("country"), d.get("sea")
-    if not isinstance(c, dict) or not isinstance(sea, dict):
-        raise CountryError(f"country profile {p}: needs a [country] and a [sea] table")
+    c, sea, names = d.get("country"), d.get("sea"), d.get("names")
+    if not isinstance(c, dict) or not isinstance(sea, dict) or not isinstance(names, dict):
+        raise CountryError(f"country profile {p}: needs a [country], a [sea] and a [names] table")
     missing = [k for k in ("id", "name", "crs", "crs_name", "vertical_datum", "bbox_wgs84") if k not in c]
     missing += [f"sea.{k}" for k in SEA_KEYS if k not in sea]
+    missing += [f"names.{k}" for k in NAME_KEYS if k not in names]
     if missing:
         raise CountryError(f"country profile {p}: missing {', '.join(missing)}")
+    for k in NAME_KEYS:
+        if not (isinstance(names[k], list) and all(isinstance(w, str) for w in names[k])):
+            raise CountryError(f"country profile {p}: names.{k} must be a list of words, got {names[k]!r}")
+    aliases = names.get("aliases", {})
+    if not (isinstance(aliases, dict) and all(isinstance(v, str) for v in aliases.values())):
+        raise CountryError(f"country profile {p}: [names.aliases] must map names to names, got {aliases!r}")
     epsg_code(c["crs"])
     boxes = c["bbox_wgs84"]
     if not isinstance(boxes, dict) or not boxes:
@@ -73,8 +83,8 @@ def _load(path: str) -> dict:
 
 
 def profile() -> dict:
-    """The whole profile (``[country]``, ``[sea]``) as read from :func:`profile_path`."""
-    return _load(str(profile_path()))
+    """The whole profile (``[country]``, ``[sea]``, ``[names]``) as read from :func:`profile_path`."""
+    return load(str(profile_path()))
 
 
 def _c(key: str):
