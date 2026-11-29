@@ -55,12 +55,12 @@ skipped; a step that runs again resets the steps that need it.
 | `external` | viewer | `external.pkl`, `waterfall_check.json`, `<region>_x.txt`, `_falls.json` | 18 / 1.3 | 10-15 min, 3 GB |
 | `hydro` | table | `hydro.pkl`, `hydro_summary.json` | 0.1 / 1.1 | 1 min, 3 GB |
 | `lidar` | table | `analysis/lidar/`: coverage per reach and catchment, gap grid, summary | 5.3 / 1.5 | 8-12 min, 3 GB |
-| `geology` | table | `geology_rf.parquet`: the rf_lith class, strength, consolidated and karst flags of the unit at each reach midpoint, the nearest valley-wall bedrock within 500 m, the catchment shares on strong, consolidated and karst rock from the tiles' 10 m local catchments ([`geology-rf-lith.md`](geology-rf-lith.md)); `analysis/geology-rf_lith/features.json` | | 5 min, 3 GB (national) |
+| `geology` | table | `geology_rf.parquet`: the rf_lith class, strength, consolidated and karst flags of the unit at each reach midpoint, the nearest valley-wall bedrock within 500 m, the catchment shares on strong, consolidated and karst rock from the tiles' 10 m local catchments ([`geology-rf-lith.md`](geology-rf-lith.md)); `analysis/geology-rf_lith/features.json` | | national: 3.7 min, 3.4 GB |
 | `ml` | external, geology | `ml_table.pkl` with every `x1_*` of `x1.arrow`, the 1 m hydraulics and the rf_lith columns of `geology_rf.parquet` | 0.9 / 1.1 | 5-10 min, 5-7 GB |
 | `cv` | ml | `models/cv-1m/results.json`, `explore.json`, `ml_oof.npz`, `viewer_nz/ml.html` | 29 / 1.1 | 20-40 min, 6-8 GB |
 | `v5` | ml | `models/v5.json` + `v5.lgb.txt` (`gbm_xsec` on `guides-v1`), `models/baseline-flow-1m.json`, `models/audits/v5_top_runs.csv` | 2.8 / 1.0 | 2-4 min, 6 GB |
-| `v6` | cv | `models/v6.json` + `v6.lgb.txt` (`gbm_xsec_geo2` on `guides-v1`, its held-out and CV `metrics`), `models/audits/v6_top_runs.csv` | | 3-4 min, 6 GB (national) |
-| `evaluate` | v5, v6 | `models/evaluations-1m.json` (1 m cards only) | 2.5 / 1.0 | 3-6 min, 6 GB |
+| `v6` | cv | `models/v6.json` + `v6.lgb.txt` (`gbm_xsec_geo2` on `guides-v1`, its held-out and CV `metrics`), `models/audits/v6_top_runs.csv` | | national: 1.4 min, 5.6 GB |
+| `evaluate` | v5, v6 | `models/evaluations-1m.json` (1 m cards only), the ML page again (its registry table) | 2.5 / 1.0 | 3-6 min, 6 GB |
 | `scores` | v5, v6, viewer | `viewer_nz/<region>_m_<card>.txt` for the 1 m cards | 1.6 / 1.0 | 3-6 min, 6 GB |
 | `web` | scores, external, hydro | web data (sections, access, gauges, LINZ, hydro, aerial, satellite) into `viewer_nz/`, then a preview site in `web/` (no Basemaps key, no live rain) | 52 / 1.2 | 20-40 min, 4 GB |
 | `rain` | viewer | `rain/weights_gsmap/ecmwf.npz`, `scaling_zones.npz`, `network.npz`; `rain-inputs/` (what the `rain-inputs` branch holds) | 2.8 / 1.0 | 5-8 min, 2-3 GB |
@@ -247,6 +247,16 @@ Switched 2026-11-28 (`config/national.toml` root `data/nz1m`), with the user's g
 keep an earlier build's data files in `data/web` (the 8 m cards' scores, the reference areas), and the Pages
 deploy copies the whole folder: it now removes them.
 
+## Card v6 (rf-hyg.14 part 2, 2026-11-29)
+
+The cross-country geology ([`geology-rf-lith.md`](geology-rf-lith.md)) adopted as card v6 and the site default (owner
+decision). `--steps geology ml cv v5 v6 evaluate scores web --web-only hydro` on the national root: 29.2 min, peak
+5.6 GB (`cv` 20.5 min). The side table came out byte-identical to the experiment's, every earlier recipe's CV is
+unchanged, and v6's booster is the experiment's first-seed booster. On the 49 guides-v1 test rivers v6 against v5:
+AUC 0.976 / 0.971, style-matched 0.966 / 0.958, size-matched 0.902 / 0.879, style x size 0.902 / 0.880, test reaches
+in the top 10 % / 5 % 92.8 % / 85.0 % against 91.7 % / 80.4 %; CV style-matched 0.947 / 0.940. v5's score files and
+audit are unchanged; v5 stays in the model picker.
+
 ## Retired later (the 5 m outputs are gone; the code paths are still there)
 
 - The per-region 5 m pipeline: `river-finder run | score | xsec <region>`, `validate.py`, `export.py`,
@@ -259,6 +269,7 @@ deploy copies the whole folder: it now removes them.
 
 - v5's recipe: `gbm_xsec` (gbm_terrain + the 1 m keep list), as rf-lxa.4 proposed. The national CV in the `cv`
   step runs before `v5`; if it disagrees, re-run `--steps v5 --v5-recipe <id>` with another id.
+- v6's recipe: `gbm_xsec_geo2` (decided 2026-11-29 on the rf-hyg.14 experiment); v6 is the default from then on.
 - `baseline-flow-1m`: the finish adds the untrained flood-size yardstick for the 1 m build (the 8 m one stays with
   v1-v4). Drop it if the Models page should only show v5.
 - The 5 m reference areas are left out of the 1 m viewer (v5 cannot score them). `--refs` keeps them.

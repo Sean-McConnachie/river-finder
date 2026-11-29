@@ -329,10 +329,12 @@ def step_v6(ctx: Ctx) -> dict:
 
 
 def step_evaluate(ctx: Ctx) -> dict:
+    from . import mlpage
     from . import models as M
 
     t = M.national_table(log=ctx.log)
     out = M.evaluate_all(t, M.map_sections(t, M.all_sections()), log=ctx.log)
+    mlpage.build(ctx.viewer, log=ctx.log)   # the ML page's registry table (cv built it before the cards existed)
     return {"evaluations": len(out["evaluations"]), "file": str(M.evaluations_path()),
             "headline": [{k: e.get(k) for k in ("model", "split", "coords", "auc", "auc_style_matched")}
                          for e in out["evaluations"] if e.get("coords") == "any"]}

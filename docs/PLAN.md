@@ -584,6 +584,20 @@ against 0.754 for `logit13` (the v2 recipe).
 Follow-ups are in beads: a gradient or style floor for discovery ranking, a hydro mask, a section
 mapping fix, and a human check of the leads.
 
+## v5 and v6: the 1 m LiDAR cards (2026-11-28, 2026-11-29)
+
+The 1 m rebuild's cards live next to the 8 m history (v1-v4 archived on the 1 m site;
+[`nz1m-finish.md`](nz1m-finish.md)):
+
+| id | recipe | notes |
+|---|---|---|
+| baseline-flow-1m | none | flood size only, 1 m pool quantiles |
+| v5 | `gbm_xsec` | gbm_terrain + the 1 m section keep list; the default from the 1 m switch (2026-11-28) to 2026-11-29 |
+| **v6** | `gbm_xsec_geo2` | v5 with the NZ-legend geology replaced by the cross-country `rf_lith` classes and valley-wall bedrock ([`geology-rf-lith.md`](geology-rf-lith.md)); **the site default from 2026-11-29**; held-out AUC 0.976, style-matched 0.966, style x size 0.902 (v5: 0.971, 0.958, 0.880) |
+
+Both are trained by `nz1m finish` (steps `v5`, `v6`) on split `guides-v1` with seed `ml.SEED`; v6 records its
+held-out and CV numbers in the card (`metrics`). Audits: `models/audits/v5_top_runs.csv`, `v6_top_runs.csv`.
+
 ## Open questions
 
 See the beads issue labelled `question`. Answers get recorded with `bd remember`.

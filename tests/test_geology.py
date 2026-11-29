@@ -241,8 +241,10 @@ def test_side_table_join_and_permanent_recipes(tmp_path, monkeypatch):
     X = ml.matrix(j.fillna(0), ["hard_up_s4", "bed_strength", "wall_dist_m"])
     assert X.shape == (3, 3) and X[0, 0] == 0.9
     assert list(ml._cats(pd.DataFrame({"area_km2": [3.0], "rockclass": ["schist"]})).columns) == ["rockclass"]
-    cats = ml._cats(pd.DataFrame({"area_km2": [3.0, 3.0], "rockclass": ["schist"] * 2, "rf_lith": ["S_weak", "X_none"]}))
-    assert list(cats.columns) == ["rockclass", "rf_lith"] and list(cats["rf_lith"].cat.categories) == ["S_weak", "X_none"]
+    cats = ml._cats(pd.DataFrame({"area_km2": [3.0, 3.0], "rockclass": ["schist"] * 2,
+                                  "rf_lith": ["S_weak", "X_none"]}))
+    assert list(cats.columns) == ["rockclass", "rf_lith"]
+    assert list(cats["rf_lith"].cat.categories) == ["S_weak", "X_none"]
 
 
 def test_geology_recipe_trains_a_card_with_its_own_seed(monkeypatch):
@@ -293,7 +295,8 @@ def _side(gids, rng):
     lith = rng.choice(["S_strong", "U_alluvial", "M_foliated"], n)
     return pd.DataFrame({"gid": np.asarray(gids, np.int64), "rf_lith": lith, "bed_strength": rng.integers(0, 6, n),
                          "bed_consolidated": (lith != "U_alluvial").astype(np.int8), "bed_karst": 0,
-                         "wall_dist_m": rng.uniform(0, 500, n).astype(np.float32), "wall_strength": rng.integers(0, 6, n),
+                         "wall_dist_m": rng.uniform(0, 500, n).astype(np.float32),
+                         "wall_strength": rng.integers(0, 6, n),
                          "wall_rf_lith": lith, "upstream_s4_frac": rng.random(n).astype(np.float32),
                          "upstream_karst_rf_frac": 0.0, "upstream_cons_frac": 1.0})
 

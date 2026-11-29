@@ -34,7 +34,9 @@ Done so far (rf-qiw, 2026-11-18):
 - the cross-validated model recipes, from `RF.payload.registry.cv` (built by
   `models.viewer_models` -> `cv_summary`).
 
-v3 (LightGBM, kind `gbm`, no coefficients but `importance`) is now the default model.
+v3 (LightGBM, kind `gbm`, no coefficients but `importance`) was the first `gbm` default. The default is the newest
+card trained on every section (`models.viewer_models`): v6 (recipe `gbm_xsec_geo2`, the rf_lith geology) on the 1 m
+site since 2026-11-29, with v5 still in the picker.
 
 Done (rf-aq6.4, 2026-11-27):
 

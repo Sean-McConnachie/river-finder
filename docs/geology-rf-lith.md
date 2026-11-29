@@ -292,3 +292,89 @@ uv run river-finder geology experiment   # CV + LORO + held-out for the six reci
 uv run river-finder nz1m finish --steps geology ml cv v5 v6 evaluate scores web --web-only hydro
 uv run river-finder ml audit --model v6  # models/audits/v6_top_runs.csv (the v6 step writes it too)
 ```
+
+## 8. Card v6 (part 2, 2026-11-29)
+
+Owner decision (2026-11-29): adopt recipe (b) `gbm_xsec_geo2` as **card v6** and make it the site's default
+model; v5 stays in the registry and selectable.
+
+### 8.1 What changed
+
+- `ml.py`: the seven features (`hard_up_s4`, `bed_strength`, `bed_consolidated`, `wall_dist_m`, `wall_strength`,
+  `bed_karst`, `karst_up_rf`) are in `ml.EXTRA` (group `geology_rf`; `geology.FEATURES_RF` names them) and `rf_lith`
+  in `ml.CATEGORICAL`; `gbm_xsec_geo2` is in `ml.ZOO` (`ml.rf_geology(BASE + TERRAIN + XSEC)`, the experiment's exact
+  feature order). `ml.ml_table` joins `<root>/geology_rf.parquet` by `gid` (`join_geology_rf`; a cached table without
+  the columns is synced), `ml.enrich(geology=True)` does the same for other frames of national reaches (a frame
+  without `gid` or a root without the side table raises `KeyError`, as for `x1_*`), and `ml.available` leaves the
+  recipe out of a CV where the columns are missing (the 8 m scan). The old geology (`hard_up`, `bed_hard`,
+  `rockclass`, `rockgroup`, `karst_*`) stays in the table and in every other recipe. `ml.card_metrics` writes a
+  card's held-out test and its recipe's CV into the card (`metrics`); the audit lists the bed `rf_lith`.
+- `lidarspec.FIELDS`: the ten side-table columns (`geology.SIDE_COLS`, stage `ext`, group geology), the file
+  `geology_rf.parquet` and its consumers (`docs/lidar-extraction-spec.md`).
+- `nz1m finish`: step `geology` (needs `table`; `ml` needs it) and step `v6` (needs `cv`; `evaluate` and `scores` need
+  it), both in `REQUIRED_FOR_SWITCH`; `v5` and `v6` share `train_card_step` (same split, labels, LightGBM settings and
+  seed `ml.SEED`; `--v6-id`, `--v6-recipe`). `evaluate` now rebuilds the ML page, which `cv` builds before the cards
+  exist. `models train --kind gbm` also records `metrics`.
+- The ML page labels the new features and describes the classes; `geology experiment` no longer registers the features
+  itself (`geology.registered` is gone).
+- Site default: `models.viewer_models` picks the newest card trained on every section, so v6 (order 7) is the default
+  in the registry payload the web app embeds (`RF.models.default`; Map, Top rivers and Models follow it). No page code
+  named v5. A visitor who picked a model before keeps it (`localStorage` `rf:model`).
+
+### 8.2 Run (`nz1m finish --steps geology ml cv v5 v6 evaluate scores web --web-only hydro`, 29.2 min)
+
+| step | s | peak GB | result |
+|---|---:|---:|---|
+| `geology` | 220 | 3.4 | `geology_rf.parquet`, byte-identical to part 1's; old-flag check Pearson 1.000 |
+| `ml` | 31 | 4.6 | `ml_table.pkl` 253 columns; 1,197,857 of 1,238,220 reaches on a mapped unit |
+| `cv` | 1,228 | 4.1 | zoo + `gbm_xsec_geo2` (5 x 5 folds, LORO): every other recipe's CV, LORO and importance identical to before; `gbm_xsec_geo2` identical to the experiment |
+| `v5` | 0 | 1.2 | exists (frozen) |
+| `v6` | 82 | 5.6 | `models/v6.json`, `v6.lgb.txt` (1.4 MB): SHA-256 `8dc41556...e9ba`, the experiment's first-seed (`ml.SEED`) booster bit for bit; `models/audits/v6_top_runs.csv` |
+| `evaluate` | 120 | 4.8 | `models/evaluations-1m.json` with v6 |
+| `scores` | 67 | 4.8 | `viewer_nz/<region>_m_v6.txt` (16 regions, 2.6 MB); the v5 and baseline files unchanged (SHA-256) |
+| `web` | 2 | 3.8 | preview `data/nz1m/web/`: registry default `v6`, v5 listed |
+
+### 8.3 v6 against v5
+
+CV (`models/cv-1m/results.json`, 5 folds x 5 repeats, mean) and held-out test (split `guides-v1`, 49 rivers, 4,373
+reaches; `models/evaluations-1m.json`, also in `models/v6.json` `metrics`):
+
+| | CV v5 | CV v6 | held-out v5 | held-out v6 | sourced only v5 / v6 (35 rivers) |
+|---|---:|---:|---:|---:|---:|
+| AUC | 0.9594 | **0.9637** | 0.9711 | **0.9758** | 0.9791 / 0.9849 |
+| style-matched | 0.9397 | **0.9471** | 0.9579 | **0.9661** | 0.9660 / 0.9751 |
+| size-matched | 0.8239 | **0.8470** | 0.8785 | **0.9015** | 0.9141 / 0.9378 |
+| style x size | 0.8259 | **0.8486** | 0.8797 | **0.9023** | 0.9086 / 0.9322 |
+| recall top 10 % | 0.896 | **0.912** | 0.917 | **0.928** | 0.945 / 0.962 |
+| recall top 5 % | 0.739 | **0.787** | 0.804 | **0.850** | 0.875 / 0.916 |
+| LORO style-matched (mean of 14) | 0.929 | **0.937** | | | |
+
+The one-river `reference` split (the Mangakarengorengo, 12 reaches) goes the other way: AUC 0.9938 -> 0.9808,
+median percentile 99.7 -> 98.6 (it was among the largest held-out losses in 4.2). Gain importance: `maf` 0.342,
+`hard_up_s4` 0.099, `melton` 0.089, `power` 0.078, `plateau` 0.077, `head` 0.052, `rock_age` 0.031, `rf_lith` 0.023,
+`karst_up_rf` 0.022, `wall_strength` 0.008.
+
+### 8.4 Audit (`models/audits/v6_top_runs.csv` against `v5_top_runs.csv`)
+
+Top 1 % of unlisted reaches chained into runs (`ml.candidate_runs`): 453 runs (v5 426); the hydro mask (diverted,
+reservoir) took 195 top-1 % reaches, 48.2 km (v5 257, 63.4 km), mostly Tongariro, Waitaki and Wheao. Of v5's best 50
+rivers, **28 stay** in v6's best 50 (3 more, Grey, Arahura and Pyke, are 51st-60th). Entering: Dart (Otago), Burke,
+Wairaurahiri, an unnamed West Coast reach (-42.737, 171.522), Karangarua, Waipara (Canterbury), Taipo, Whataroa, Joe
+(West Coast), Joe's (Southland), Koranga, Mokihinui and its South Branch, Moeraki, Waipunga, Takaka, Orari, Mueller,
+Poulter, Waiohine, Otoko, Siberia Stream. Leaving: Ngaruroro, Mangakino, Slate, Wairoa (Tasman), Grey, Ngakawau,
+Arahura, Rangitata, Godley, Lambert, an unnamed Canterbury reach on till, Waitangi-taona, Rangitaiki, Murchison,
+Waiongana, Wairoa (Bay of Plenty), Fox, Waiatoto, Moonlight Creek, Pyke, Boyle, Matakitaki.
+
+| top 50 | v5 | v6 |
+|---|---:|---:|
+| hydro-regulated runs (diverted and reservoir are masked) | 4 (Waikaretaheke, Waikato, Rangitaiki, Wairoa BoP) | 2 (Waikaretaheke, Waikato) |
+| flat (< 2 m/km) | 1 (Waikato, 1.4 m/km, regulated) | 1 (the same) |
+| big low-gradient gravel reaches (< 4 m/km, MAF > 500 m³/s; braided candidates) | 8 | 9 (+Taramakau, Karangarua, Whataroa, Mokihinui; -Grey, Arahura, Waiongana) |
+| on rivers no guide lists | 9 | 12 |
+| out-of-fold percentile below 95 (unstable) | 4 | 1 |
+| median run length | 1.8 km | 2.5 km |
+
+No new hydro or flat artefacts appear; the big low-gradient reaches stay at 8-9 of 50, big gravel rivers on both
+lists (whether they braid is not in the table: a hand check). v6's unlisted leads are mostly remote West Coast and Southland rivers (Mahitahi, Joe, Te Naihi,
+Moeraki, Mueller, Otoko, Joe's), plus the Dart, the Poulter, the Ongarue and Siberia Stream. 35 of the 50 runs have
+cover (`U_alluvial`) under the midpoint, as most guide reaches do (section 2.4).

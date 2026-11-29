@@ -588,8 +588,8 @@ ZOO = [
          description="gbm_terrain + the 1 m LiDAR sections of the rebuild (rf-lxa.4 keep list): widths at the 10 and "
                      "20 m stages, lower wall, valley floor width-to-height, channel shape exponent and bankfull form "
                      "factor, bank angle and bedrock-step share, bed roughness and drop concentration."),
-    Spec("gbm_xsec_geo2", "gbm", "LightGBM, terrain + rf_lith geology + 1 m sections", rf_geology(BASE + TERRAIN + XSEC),
-         ["rf_lith"],
+    Spec("gbm_xsec_geo2", "gbm", "LightGBM, terrain + rf_lith geology + 1 m sections",
+         rf_geology(BASE + TERRAIN + XSEC), ["rf_lith"],
          description="gbm_xsec with every NZ-legend geology input replaced by the cross-country class set (rf_lith, "
                      "docs/geology-rf-lith.md): hard_up -> hard_up_s4 (catchment share on strength >= 4), bed_hard -> "
                      "bed_strength + bed_consolidated, karst_bed/karst_up -> the rf_lith karst flag at the bed and "
