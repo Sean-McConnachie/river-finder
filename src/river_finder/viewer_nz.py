@@ -42,9 +42,9 @@ from rasterio.enums import Resampling
 from rasterio.transform import from_origin
 from rasterio.warp import reproject
 
-from . import viewer
+from . import country, viewer
 from .areacode import CODE_LOG_MIN, CODE_STEP  # shared with nz.encode_area
-from .national import FILTER_ORDER, is_1m, merged_gids, nz_dir, region_filters
+from .national import FILTER_ORDER, NZTM, is_1m, merged_gids, nz_dir, region_filters
 from .nz import Tile
 from .nzscore import region_dir, slug
 from .regions import KnownRun, Region, list_regions, load_region
@@ -125,7 +125,7 @@ def pack_segments(S: dict) -> tuple[bytes, dict]:
 
 # --- rasters ----------------------------------------------------------------------------------
 def _grid(bounds_nztm, max_px: int):
-    to_m = Transformer.from_crs("EPSG:2193", "EPSG:3857", always_xy=True)
+    to_m = Transformer.from_crs(country.crs(), "EPSG:3857", always_xy=True)
     x0, y0, x1, y1 = to_m.transform_bounds(*bounds_nztm, densify_pts=21)
     px = max(x1 - x0, y1 - y0) / max_px
     w, h = int(math.ceil((x1 - x0) / px)), int(math.ceil((y1 - y0) / px))
@@ -177,7 +177,7 @@ def _png(arr: np.ndarray, mode: str, path: Path) -> None:
 def national_region(name: str) -> Region:
     """Pseudo-Region for a river-guide region, carrying the reference runs that lie inside it."""
     poly = region_filters().set_index("region").loc[name, "geometry"]
-    to_nztm = Transformer.from_crs("EPSG:4326", "EPSG:2193", always_xy=True)
+    to_nztm = Transformer.from_crs("EPSG:4326", NZTM, always_xy=True)   # the region polygons' CRS
     from shapely.geometry import Point
 
     runs = []
@@ -347,7 +347,7 @@ def _rec2_lines(bounds, min_order: int = 4) -> list[dict]:
     r = _REC2.cx[x0:x1, y0:y1].copy()
     r["geometry"] = r.geometry.simplify(20.0)
     ll = r.to_crs(4326)
-    to_ll = Transformer.from_crs("EPSG:2193", "EPSG:4326", always_xy=True)
+    to_ll = Transformer.from_crs(NZTM, "EPSG:4326", always_xy=True)   # REC2's downcoordX / downcoordY
     dlon, dlat = to_ll.transform(r["downcoordX"].to_numpy(), r["downcoordY"].to_numpy())
     out = []
     for geom, n, o, a, dx, dy in zip(ll.geometry, r["name"], r["StreamOrde"], r["cum_area_km2"], dlon, dlat,

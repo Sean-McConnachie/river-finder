@@ -82,6 +82,12 @@ geology, starting from three reference regions (Kaimai Range, Karangahake Gorge,
 - Region definitions: `regions/*.toml` (bbox in WGS84, processing in EPSG:2193 NZTM)
 - Known runnability labels (status, grade, extent): `labels/known_runs.toml` (`labels.py`)
 - National data root: `config/national.toml` (`nz_dir()`; `data/nz1m` since the 1 m switch on 2026-11-28, `data/nz` is the 8 m scan; `$RIVER_FINDER_NZ` overrides)
+- Country profile: `config/country.toml` (`country.py`; New Zealand by default; `$RIVER_FINDER_COUNTRY` points at
+  another profile file for one process, set before the process starts). It holds the working CRS (`country.crs()`,
+  EPSG:2193), its name, the vertical datum (NZVD2016), the named national WGS84 boxes (`land`, `points`, `broad`) and
+  the sea / tidal heights (`[sea]`: 10 m, 1 m). Generic code takes the CRS from it; adapters of NZ sources (LINZ,
+  nz-elevation, NIWA REC2 and floods, GNS, Stats NZ councils) keep `NZTM = "EPSG:2193"` as their source CRS and call
+  `country.require_crs` / `require_nz`, so a non-NZ profile fails there with `CountryError`
 
 ## Build & Test
 

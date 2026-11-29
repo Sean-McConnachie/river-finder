@@ -42,7 +42,7 @@ from scipy.spatial import cKDTree
 from shapely.geometry import LineString
 
 from . import country
-from .context import NZTM as GEOLOGY_CRS   # geology_nztm.geojson (GNS, NZTM2000)
+from .context import NZTM as GEOLOGY_CRS  # geology_nztm.geojson (GNS, NZTM2000)
 from .regions import Region
 from .routing import accumulate, edge_mask
 

@@ -115,7 +115,8 @@ def vertical_datum() -> str:
 
 
 def bbox_wgs84(which: str = "land") -> tuple[float, float, float, float]:
-    """A named national box ``(lon0, lat0, lon1, lat1)``: ``land``, ``points`` or ``broad`` (``config/country.toml``)."""
+    """A named national box ``(lon0, lat0, lon1, lat1)``: ``land``, ``points`` or ``broad`` (``config/country.toml``
+    says what each is for)."""
     boxes = _c("bbox_wgs84")
     if which not in boxes:
         raise CountryError(f"country profile {profile_path()}: no bbox_wgs84.{which} (has {', '.join(boxes)})")

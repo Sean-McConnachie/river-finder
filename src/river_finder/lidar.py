@@ -486,7 +486,7 @@ def _grid_index(x, y, x0, y1, cell, shape):
 
 
 def gap_layer(grid_path: Path, min_km2: float = 5.0):
-    """Gap areas as polygons (EPSG:2193): ``gap_id``, land and no-LiDAR km2, from ``gap_grid.npz``."""
+    """Gap areas as polygons (working CRS): ``gap_id``, land and no-LiDAR km2, from ``gap_grid.npz``."""
     import geopandas as gpd
     import shapely
     from rasterio.features import shapes

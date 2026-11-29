@@ -118,6 +118,7 @@ from pathlib import Path
 
 import numpy as np
 
+from .. import country
 from .config import CouncilConfig, GaugesConfig, RainConfig
 from .fetch import FetchError, Http, NotFound
 from .grid import GridSpec, floor_hour, hour_index, hour_time
@@ -400,7 +401,7 @@ class Gauge:
     measurement: str = ""        # the name asked for in GetData
     lon: float = math.nan        # WGS84 (the server's NZGD2000)
     lat: float = math.nan
-    x: float = math.nan          # NZTM2000 (EPSG:2193)
+    x: float = math.nan          # working CRS (country.crs(): NZTM2000)
     y: float = math.nan
     cell: int = -1               # flat index on [grids.ecmwf] (row * nx + col), -1 outside or unplaced
     cell_row: int = -1
@@ -444,7 +445,7 @@ class Gauge:
 def to_nztm(lon: np.ndarray, lat: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     from pyproj import Transformer
 
-    t = Transformer.from_crs("EPSG:4326", "EPSG:2193", always_xy=True)
+    t = Transformer.from_crs("EPSG:4326", country.crs(), always_xy=True)
     x, y = t.transform(np.asarray(lon, np.float64), np.asarray(lat, np.float64))
     return np.asarray(x, np.float64), np.asarray(y, np.float64)
 
@@ -493,7 +494,7 @@ def place(gauges: list[Gauge], grid: GridSpec, cfg: RainConfig, log=print) -> di
 
         from ..national import assign_regions
 
-        pts = gpd.GeoSeries(gpd.points_from_xy(x[ok], y[ok]), crs="EPSG:2193")
+        pts = gpd.GeoSeries(gpd.points_from_xy(x[ok], y[ok]), crs=country.crs())
         for i, r in zip(np.flatnonzero(ok), assign_regions(pts, base=nz), strict=True):
             if r:
                 regions[i], methods[i] = str(r), "polygon"

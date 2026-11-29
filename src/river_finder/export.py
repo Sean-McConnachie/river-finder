@@ -15,7 +15,7 @@ import rasterio.shutil
 from shapely.geometry import Point, shape
 
 from . import country
-from .rec2 import NZTM as REC2_CRS   # rec2_nztm.geojson
+from .rec2 import NZTM as REC2_CRS  # rec2_nztm.geojson
 from .regions import Region
 
 CRS = country.crs()   # the working CRS (config/country.toml)

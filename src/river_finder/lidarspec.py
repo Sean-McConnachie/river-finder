@@ -15,6 +15,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from . import country
 from .xsec1m import STAGES as X1_STAGES
 from .xsec1m import stage_tag
 
@@ -116,7 +117,7 @@ FIELDS: list[Field] = [
        "(lidarpipe.smooth_distance): no D8 staircase", "D8 cell-step length on 8 m",
        "scoring weights, runs, labels, hydro", True),
     _f("z_top", "m", "float32", "1m", "profile", "1 m profile (running minimum along the link) at the reach's "
-       "first station, NZVD2016", "filled 8 m DEM at the path's top", "runs, viewer", True),
+       f"first station, {country.vertical_datum()}", "filled 8 m DEM at the path's top", "runs, viewer", True),
     _f("z_bot", "m", "float32", "1m", "profile", "the same at the reach's end (the next reach's first station)",
        "filled 8 m DEM at the path's end", "runs, viewer", True),
     _f("gradient_m_per_km", "m/km", "float32", "1m", "profile", "(z_top - z_bot) / length_m",

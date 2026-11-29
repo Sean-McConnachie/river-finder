@@ -30,7 +30,7 @@ from rasterio.enums import Resampling
 from rasterio.warp import calculate_default_transform, reproject
 
 from .areacode import CODE_LOG_MIN, CODE_STEP, encode_area
-from .rec2 import NZTM as REC2_CRS   # rec2_nztm.geojson and its downcoordX / downcoordY
+from .rec2 import NZTM as REC2_CRS  # rec2_nztm.geojson and its downcoordX / downcoordY
 from .regions import Region
 
 # Pixel codes in the area PNG: see areacode.py (every land cell has an area, down to one cell)

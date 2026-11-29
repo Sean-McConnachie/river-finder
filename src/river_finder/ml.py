@@ -56,6 +56,7 @@ import numpy as np
 import pandas as pd
 from scipy.spatial import cKDTree
 
+from . import country
 from . import reachtype as RT
 from . import xsec as XS
 from . import xsec1m as X1
@@ -291,7 +292,7 @@ GEO_COLS = ("rockclass", "rockgroup", "rock_age_ma", "karst_bed", "karst_up_frac
 
 
 def add_geology(t: pd.DataFrame) -> pd.DataFrame:
-    """GNS geology at each reach midpoint (``x``, ``y``, EPSG:2193) and karst: ``karst_bed`` (bed on
+    """GNS geology at each reach midpoint (``x``, ``y``, working CRS) and karst: ``karst_bed`` (bed on
     limestone, marble, dolomite ...) and ``karst_up_frac`` (karst share of the area draining to the
     reach, accumulated down ``down``). In place; returns ``t``."""
     import geopandas as gpd

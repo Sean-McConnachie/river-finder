@@ -103,6 +103,8 @@ audit precision on ≥ 50 candidates.
 
 Known NZ assumptions (from the reports; check the line numbers before editing):
 
+Now in the country profile (`config/country.toml`, `country.py`, rf-hyg.13): working CRS, vertical-datum label, national WGS84 boxes (`research._lonlat`, Overture read, gauge box) and sea / tidal heights; NZ source adapters raise `CountryError` under another CRS.
+
 | Area | NZ assumption | Axis |
 |---|---|---|
 | CRS and datum | EPSG:2193 hard-coded ~103 times in ~25 modules; NZVD2016 thresholds; the 8 m DEM used as the land mask | 01 |

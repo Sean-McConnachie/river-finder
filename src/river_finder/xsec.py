@@ -407,14 +407,14 @@ def fetch_tile_dem(tile, dest: Path) -> Path:
 
     from .nz import DEM_8M, RES
     from .regions import REPO_ROOT
-    from .stac import mosaic
+    from .stac import NZTM, mosaic
 
     if dest.exists():
         return dest
     x0, y0, x1, y1 = tile.core
     m = DEM_MARGIN_M
     bb = (x0 - m, y0 - m, x1 + m, y1 + m)
-    ll = Transformer.from_crs("EPSG:2193", "EPSG:4326", always_xy=True).transform_bounds(*bb, densify_pts=21)
+    ll = Transformer.from_crs(NZTM, "EPSG:4326", always_xy=True).transform_bounds(*bb, densify_pts=21)
     dest.parent.mkdir(parents=True, exist_ok=True)
     tmp = dest.with_suffix(".part.tif")
     mosaic(DEM_8M, ll, bb, RES, tmp, REPO_ROOT / "data" / "_stac")
