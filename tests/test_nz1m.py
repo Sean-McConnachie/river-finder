@@ -367,6 +367,9 @@ def test_outlet_check_drops_a_small_exit_that_takes_a_dammed_valley():
     assert t["far_inflow_km2"] > 99 and t["core_km2"] > 0.05 and t["inflows"][0]["rec2_exit_m"] > 3900
     r, c = _ends(z8, rec2, exclude=unfit)
     assert r == 499 and abs((c + 0.5) * 8 - 1000) <= 100               # the river's own exit, south
+    # the same capture with the small exit's outlet on LiDAR: the 8 m DEM is not the tile's ground there
+    unfit, log = N.outlet_check(z8, rec2, BOX4, no1m_share=lambda s: 0.25, **kw)
+    assert unfit == [] and log[0]["takes"][0]["no1m_share"] == 0.25
     assert np.all(z8 == _valley8(dammed))                              # z8 is read only
     # the same capture with the core south of the sill's crest: it takes nothing of the core, nothing to drop
     unfit, log = N.outlet_check(z8, rec2, BOX4, core=(1000.0, 1000.0, 3000.0, 1500.0), far_m=1000.0, core_km2=0.05)
@@ -382,12 +385,25 @@ def test_outlet_check_drops_a_small_exit_that_takes_a_dammed_valley():
     assert N.outlet_check(low, side, BOX4, **kw)[0] == []
 
 
+def test_no1m_share_of_an_exits_outlet_cells():
+    """The outlet check's fallback test: the share of an exit's 2 m outlet cells with no 1 m data on the 8 m DEM's
+    land, from the border lines kept after the stream."""
+    z = np.zeros((2000, 2000), np.float32)                 # BOX4 at 2 m
+    z[0, 525:575] = np.nan                                 # no 1 m data on 100 m of the north edge around x 1100
+    z8 = np.zeros((500, 500), np.float32)
+    rec2 = _rec2(VALLEY_REC2)
+    share = N.no1m_share_fn(N.border_no1m(z), z8, rec2, BOX4, z.shape)
+    assert share(4) == pytest.approx(50 / 97) and share(3) == 0.0 and share(1) == 0.0   # 1 enters: no outlet
+    z8[0, :] = np.nan                                      # the sea in the 8 m DEM: no fallback there
+    assert N.no1m_share_fn(N.border_no1m(z), z8, rec2, BOX4, z.shape)(4) == 0.0
+
+
 def test_rec2_leave_points_follow_the_path_out_of_the_box():
     from shapely.geometry import LineString
 
     rec2 = _rec2(VALLEY_REC2 + [(6, -1, (1500, 3000), (1600, 2800), 5.0, 5.0)])
     rec2.loc[4, ["downcoordX", "downcoordY"]] = 0.0          # REC2 gives (0, 0) for some reaches' down end at the coast
-    rec2.loc[4, "geometry"] = LineString([(1600, 2800), (1500, 3000)])   # drawn down to up: the end away from the up end
+    rec2.loc[4, "geometry"] = LineString([(1600, 2800), (1500, 3000)])   # drawn down to up: its end away from the up
     lp = N.rec2_leave_points(rec2, BOX4, [1, 4, 6, 99])
     assert lp[1] == pytest.approx((1000.0, 0.0)) and lp[4] == pytest.approx((1100.0, 4000.0))
     assert lp[6] == pytest.approx((1600.0, 2800.0)) and lp[99] is None   # it ends inside; not in REC2

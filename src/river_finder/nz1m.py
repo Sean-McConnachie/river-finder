@@ -14,7 +14,9 @@ One 32 km tile (``q<ix>y<iy>``, a quarter of a 64 km tile of ``nz.py``) with a 3
    edge blend (``seam_fill``: ``lidarpipe.seam_correct(..., edge_m=25)`` worked in 2 m chunks).
 4. A float32 copy of this DEM is kept (the router fills in place): gorge depth and the 2 m part of the sections
    read it.
-5. **Route** at 2 m (``lidarpipe.route_lean``; REC2 border outlets), **accumulate** (uint32 cell counts) with REC2
+5. **Route** at 2 m (``lidarpipe.route_lean``; REC2 border outlets, less those ``outlet_check`` finds unfit on the
+   8 m DEM: a small stream on the fallback that takes a big REC2 inflow and part of the core out of the box, far
+   from the river's own exit, rf-lxa.15), **accumulate** (uint32 cell counts) with REC2
    inflows at the box edge (held sparsely, only along their paths), **channels** of 0.5 km2 and **reaches** cut every
    ~250 m of 20 m-smoothed length.
 6. **2 m pass**: each cell's first reach (local catchment), per reach the local sums (area, mean / highest elevation,
@@ -85,7 +87,8 @@ INFLOW_SNAP_M = 48.0        # REC2 inflows snap to the cell of largest area with
 CAPTURE_MIN_KM2 = 10.0      # outlet check (rf-lxa.15): REC2 inflow area an exit's outlet takes ...
 CAPTURE_RATIO = 2.0         # ... at least this x the exit's own REC2 area ...
 CAPTURE_FAR_M = 3000.0      # ... ending farther than this (the halo) from where the inflows' REC2 path leaves the box
-CAPTURE_CORE_KM2 = 1.0      # ... while it also takes this much of the core
+CAPTURE_CORE_KM2 = 1.0      # ... while it also takes this much of the core ...
+CAPTURE_FALLBACK = 0.5      # ... and this share of its outlet cells is on the 8 m fallback
 CAPTURE_ROUNDS = 4
 
 
@@ -1154,8 +1157,60 @@ def _accumulate_mask(d, m):
     return acc.reshape(nr, nc)
 
 
-def outlet_check(z8: np.ndarray, rec2, box, core=None, cell: float = CELL * F8, min_km2: float = CAPTURE_MIN_KM2,
-                 ratio: float = CAPTURE_RATIO, far_m: float = CAPTURE_FAR_M, core_km2: float = CAPTURE_CORE_KM2,
+def border_no1m(z: np.ndarray) -> tuple[np.ndarray, ...]:
+    """The four border lines of the box's 2 m grid right after the stream (top, bottom, left, right): True where the
+    cell has no 1 m data (fewer than 2 of its 4 cells valid)."""
+    return tuple(np.isnan(v).copy() for v in (z[0], z[-1], z[:, 0], z[:, -1]))
+
+
+def no1m_share_fn(lines: tuple[np.ndarray, ...], z8: np.ndarray, rec2, box, shape, f8: int = F8):
+    """``nzsegment -> share`` of a REC2 exit's 2 m outlet cells (``nz.border_exits`` at ``OUTLET_SEED_M``) that have
+    no 1 m data (``lines``: ``border_no1m``) and are land in the 8 m DEM ``z8``: ``outlet_check``'s fallback test."""
+    from rasterio.transform import from_origin
+
+    from .nz import border_exits
+
+    H, W = shape
+    ex = {s: cells for s, _, cells in border_exits(rec2, box, from_origin(box[0], box[3], CELL, CELL), shape,
+                                                    half_cells=max(1, round(OUTLET_SEED_M / CELL)))}
+    top, bottom, left, right = lines
+
+    def share(seg: int) -> float:
+        cells = ex.get(int(seg))
+        if cells is None or not len(cells):
+            return 0.0
+        r, c = np.divmod(cells, W)
+        no = np.where(r == 0, top[c], np.where(r == H - 1, bottom[c], np.where(c == 0, left[r], right[r])))
+        return float((no & np.isfinite(z8[r // f8, c // f8])).mean())
+
+    return share
+
+
+def mosaic_border_no1m(box, shape, sides=None) -> tuple[np.ndarray, ...]:
+    """``border_no1m`` of a tile box read straight from the 1 m mosaic (two 1 m rows or columns a side), without the
+    stream: what ``nz1m outlets`` reads for a tile whose outlet check needs the fallback test."""
+    H, W = shape
+    src = MosaicSource(box)
+    x0, y0, x1, y1 = (int(round(v)) for v in box)
+    out = []
+    for k, wb in enumerate([(x0, y1 - 2, x1, y1), (x0, y0, x1, y0 + 2), (x0, y0, x0 + 2, y1), (x1 - 2, y0, x1, y1)]):
+        n = W if k < 2 else H
+        if sides is not None and k not in sides:
+            out.append(np.zeros(n, bool))
+            continue
+        a = np.full((wb[3] - wb[1], wb[2] - wb[0]), np.nan, np.float32)
+        for job in P.sheet_windows(src.sheets, wb, win=2048):
+            v, br, bc = src.read(job)
+            a[br:br + v.shape[0], bc:bc + v.shape[1]] = np.where(np.isfinite(v), v, a[br:br + v.shape[0],
+                                                                                    bc:bc + v.shape[1]])
+        valid = np.isfinite(a).reshape(a.shape[0] // 2, 2, a.shape[1] // 2, 2).sum(axis=(1, 3))
+        out.append((valid < 2).ravel())
+    return tuple(out)
+
+
+def outlet_check(z8: np.ndarray, rec2, box, core=None, no1m_share=None, cell: float = CELL * F8,
+                 min_km2: float = CAPTURE_MIN_KM2, ratio: float = CAPTURE_RATIO, far_m: float = CAPTURE_FAR_M,
+                 core_km2: float = CAPTURE_CORE_KM2, fallback: float = CAPTURE_FALLBACK,
                  rounds: int = CAPTURE_ROUNDS) -> tuple[list[int], list[dict]]:
     """The REC2 border exits that must not be outlets (rf-lxa.15), decided on the box's 8 m contour DEM ``z8`` (NaN:
     sea; read only) and REC2 alone. The box is routed at ``cell`` with the REC2 border outlets (``nz.border_exits``)
@@ -1166,7 +1221,11 @@ def outlet_check(z8: np.ndarray, rec2, box, core=None, cell: float = CELL * F8, 
       to the sea) more than ``far_m`` from there: a small stream that leaves the box takes a big river out of it, far
       from the river's own way out (two streams that leave side by side are no capture), and
     - at least ``core_km2`` of the core: the capture reaches into the tile's own cells (an inflow that a stream
-      takes straight back out where it enters, in the halo, changes nothing the tile keeps).
+      takes straight back out where it enters, in the halo, changes nothing the tile keeps), and
+    - when ``no1m_share`` is given (``nzsegment -> share``): at least ``fallback`` of the exit's 2 m outlet cells
+      have no 1 m LiDAR and are land in the 8 m DEM (the 8 m fallback). The check works on the contour DEM, which is
+      the tile's ground only there; where the outlet is on LiDAR the tile's own 2 m routing decides (the 8 m DEM
+      takes 707 km2 of ``q08y03``'s core out through a 0.37 km2 stream on the Clutha delta, the LiDAR does not).
 
     On the contour DEM a valley floor can be terraced, and the lowest way out of a closed depression on a big river
     can be the outlet of a small stream at the box edge: the Pomahaka in ``q07y04``, where a 0.39 km2 stream took the
@@ -1245,7 +1304,10 @@ def outlet_check(z8: np.ndarray, rec2, box, core=None, cell: float = CELL * F8, 
                                        "rec2_exit_m": round(dd) if math.isfinite(dd) else None}
                                       for s, a, dd in took[k] if dd > far_m and a >= 1.0]})
             if far[k] >= min_km2 and far[k] >= ratio * ex[k][1] and kc >= core_km2:
-                new.append(k)
+                fs = 1.0 if no1m_share is None else float(no1m_share(ex[k][0]))
+                takes[-1]["no1m_share"] = round(fs, 3)
+                if fs >= fallback:
+                    new.append(k)
         del cc
         if takes:
             log.append({"round": rnd, "takes": takes, "unfit": [ex[k][0] for k in new]})
@@ -1468,6 +1530,7 @@ def process(tile: Tile32, src, dem8, rec2, geology, od: Path, threads: int = 32,
                       executor=pool)
         info["stream"] = st | {"sheets": [s.get("id", s["href"]) for s in src.sheets]}
         info["lidar_cells_2m"] = int(np.isfinite(z).sum())
+        edge_no1m = border_no1m(z)                    # the outlet check's fallback test (rf-lxa.15)
         trim()
     log(f"[{tile.id}] streamed {st['cells'] / 1e9:.2f} G 1 m cells in {st['seconds']} s ({st['mcells_s']} M/s)")
     with meter.step("dem8_wait"):
@@ -1485,7 +1548,8 @@ def process(tile: Tile32, src, dem8, rec2, geology, od: Path, threads: int = 32,
         info["nodata_cells"] = int((~np.isfinite(z)).sum())
     # REC2 border exits that are no outlet: decided on the 8 m DEM alone (rf-lxa.15, ``outlet_check``)
     with meter.step("outlets"):
-        unfit, olog = outlet_check(z8, rec2, box, core) if rec2 is not None else ([], [])
+        unfit, olog = outlet_check(z8, rec2, box, core, no1m_share_fn(edge_no1m, z8, rec2, box, (H, W))) \
+            if rec2 is not None else ([], [])
         info["outlet_check"] = {"unfit": unfit, "log": olog}
     if unfit:
         log(f"[{tile.id}] outlet check: no outlet at REC2 exits {unfit}")
@@ -2040,8 +2104,17 @@ def _outlets_one(tid: str) -> dict:
     t = Tile32.parse(tid)
     t0 = time.time()
     z8 = fetch_dem8(t.box)
-    unfit, olog = outlet_check(z8, rec2_near(t.box), t.box)
-    return {"tile": tid, "unfit": unfit, "log": olog, "seconds": round(time.time() - t0, 1)}
+    rec2 = rec2_near(t.box)
+    shape = (int(round((t.box[3] - t.box[1]) / CELL)), int(round((t.box[2] - t.box[0]) / CELL)))
+    fn: list = []
+
+    def share(seg: int) -> float:                 # the 1 m border lines are read only for a tile that needs them
+        if not fn:
+            fn.append(no1m_share_fn(mosaic_border_no1m(t.box, shape), z8, rec2, t.box, shape))
+        return fn[0](seg)
+
+    unfit, olog = outlet_check(z8, rec2, t.box, t.core, share)
+    return {"tile": tid, "unfit": unfit, "log": olog, "read_1m": bool(fn), "seconds": round(time.time() - t0, 1)}
 
 
 def outlets(tids: list[str] | None = None, root: Path | None = None, workers: int = 3, log=print) -> dict:
@@ -2074,7 +2147,7 @@ def outlets(tids: list[str] | None = None, root: Path | None = None, workers: in
            "log": {t: r["log"] for t, r in res.items() if r["log"]}, "ran_with": {t: ran[t] for t in rerun},
            "seconds": round(time.time() - t0, 1), "params": {"min_km2": CAPTURE_MIN_KM2, "ratio": CAPTURE_RATIO,
                                                               "far_m": CAPTURE_FAR_M, "core_km2": CAPTURE_CORE_KM2,
-                                                              "rounds": CAPTURE_ROUNDS}}
+                                                              "fallback": CAPTURE_FALLBACK, "rounds": CAPTURE_ROUNDS}}
     (root / "analysis").mkdir(parents=True, exist_ok=True)
     (root / "analysis" / "outlets.json").write_text(json.dumps(out, indent=1))
     log(f"outlets: {len(tids)} tiles, {len(out['unfit'])} with unfit exits, re-run {rerun} "

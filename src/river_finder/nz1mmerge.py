@@ -11,7 +11,9 @@ every reach's area from the network, not from the tile:
    crosses into within ``ENTRY_M``, where the two tiles cut the link into reaches differently); 2 through a lake
    node (every lake reach whose path leaves the lake anywhere but the national outlet, and every unstitched reach
    ending in the lake, links to the lake's outlet reach); 3 REC2 relink (``relink.relink_outlets``, the fallback of
-   the 8 m merge, for exits into a merged tile); 4 none.
+   the 8 m merge, for exits into a merged tile); 4 none. Exits still unlinked then try, as ``stitch`` 1, the
+   receiving tile's own routing (``stitch_catchments``), REC2's path down into it (``stitch_rec2_path``) and, on
+   ground below the tidal height, its nearest low reach that reaches the sea (``stitch_tidal_flats``, rf-lxa.16).
 3. **Cycle guard**: a topological sort over ``down_gid``; a cycle is reported and cut at its weakest link (the
    highest ``stitch`` code, then the smallest area). Then the **zero-length reaches** go (``drop_zero_length``,
    rf-lxa.12): what drains into one drains into the reach below it, which takes its local sums.

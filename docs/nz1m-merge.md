@@ -71,7 +71,13 @@ uv run river-finder nz1m merge [qid ...] [--out DIR]   # all done tiles by defau
      cells past the edge drain into reaches it does not own, e.g. back across the edge on a flat): the REC2 reach at
      the exit's end (the relink's match, on the larger of the in-tile and the network area so far), then points every
      20 m down REC2 for up to 10 km; at the first point with an acceptable reach of the receiving tile within 100 m,
-     the link (same order). `merge.json` `fallback_stitch` has the counts and the 60 biggest links of both.
+     the link (same order). `merge.json` `fallback_stitch` has the counts and the 60 biggest links of all three.
+   - **Tidal flats** (`stitch_tidal_flats`, rf-lxa.16; `stitch` 1). For exits still unlinked whose end lies below the
+     tidal height (`country.toml` `[sea] tidal_max_m`, 1 m): on a coastal flat each tile box resolves the flat
+     towards its own outlets, so each tile can send the water into the other, which sends it straight back. Such an
+     exit links to the nearest core reach of the tile it crosses into (any vertex within 3 km of the exit's end) whose
+     bottom is below the tidal height too and whose path reaches the sea (so no cycle); biggest exits first, so a
+     smaller one can use the path a bigger one was given.
 3. **Cycle guard**: a topological sort; a cycle is reported in `merge.json` and cut at its weakest link (highest
    `stitch` code, then smallest area).
    - **Zero-length reaches** (rf-lxa.12) then leave the network. The tile job gives a channel link of 3-6 path cells

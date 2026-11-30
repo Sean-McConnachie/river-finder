@@ -256,11 +256,11 @@ def test_tidal_flat_stitch_links_to_the_receiving_tiles_way_to_the_sea():
     reach, stay unlinked."""
     T = _fallback_frame([
         {"gid": 10, "tile": "q00y00", "exits_core": True, "end_x": 1005.0, "end_y": 500.0, "area_tile_km2": 12.0,
-         "z_bot": -0.5, "start_x": 900.0, "start_y": 500.0, "mid_x": 950.0, "mid_y": 500.0},
+         "z_bot": -0.5, "start_x": 900.0, "start_y": 500.0, "mid_x": 950.0, "mid_y": 500.0, "down_seg": -1},
         {"gid": 2001, "tile": "q01y00", "exits_core": True, "end_x": 995.0, "end_y": 530.0, "area_tile_km2": 2.0,
-         "z_bot": -0.6, "start_x": 1100.0, "start_y": 530.0, "mid_x": 1050.0, "mid_y": 530.0},
+         "z_bot": -0.6, "start_x": 1100.0, "start_y": 530.0, "mid_x": 1050.0, "mid_y": 530.0, "down_seg": -1},
         {"gid": 2002, "tile": "q01y00", "exits_core": False, "end_x": 1600.0, "end_y": 200.0, "area_tile_km2": 160.0,
-         "z_bot": -0.3, "start_x": 1200.0, "start_y": 300.0, "mid_x": 1300.0, "mid_y": 250.0},
+         "z_bot": -0.3, "start_x": 1200.0, "start_y": 300.0, "mid_x": 1300.0, "mid_y": 250.0, "down_seg": -1},
         {"gid": 2003, "tile": "q01y00", "exits_core": False, "end_x": 1200.0, "end_y": 300.0, "area_tile_km2": 3.0,
          "z_bot": 4.0, "start_x": 1020.0, "start_y": 480.0, "mid_x": 1100.0, "mid_y": 400.0, "down_seg": 0}])
     edge = {"xy": np.zeros((0, 2)), "k": np.zeros(0, np.int64), "last": np.zeros(0, bool)}
