@@ -189,8 +189,10 @@ def test_fetch_cgi_adds_replith_uri_to_the_layer_in_place(tmp_path):
 
     g = gpd.GeoDataFrame({"mapsymbol": ["Q1a", "eK", "Kg"], "mapname": ["a", "b", "c"],
                           "simplename": ["Holocene river deposits", "Basement sedimentary rocks", "granite"],
-                          "keygrpname": ["", "", ""], "rockclass": ["clastic sediment", "clastic sediment", "plutonic"],
-                          "rockgroup": ["gravel", "sandstone", "granite"], "mainrock": ["gravel", "sandstone", "granite"],
+                          "keygrpname": ["", "", ""],
+                          "rockclass": ["clastic sediment", "clastic sediment", "plutonic"],
+                          "rockgroup": ["gravel", "sandstone", "granite"],
+                          "mainrock": ["gravel", "sandstone", "granite"],
                           "lithology": ["gravel, sand", "sandstone, mudstone", "granite"],
                           "absmin_ma": [0.0, 97.5, 100.0], "absmax_ma": [0.01, 140.0, 110.0], "hard_rock": [0, 0, 1]},
                          geometry=[box(0, 0, 1, 1), box(1, 0, 2, 1), box(2, 0, 3, 1)], crs="EPSG:2193")
@@ -199,7 +201,7 @@ def test_fetch_cgi_adds_replith_uri_to_the_layer_in_place(tmp_path):
     assert (G.nz_units(p, geometry=False)["cgi_lith"] == "").all()             # not fetched yet: ""
     rows = [{"objectid": k + 1, "mapsymbol": m, "simplename": n, "lithology": li, "replith_uri": G.CGI_PREFIX + t}
             for k, (m, n, li, t) in enumerate(zip(g["mapsymbol"], g["simplename"], g["lithology"],
-                                                   ["clastic_sediment", "rock", "granite"]))][::-1]   # any order
+                                                   ["clastic_sediment", "rock", "granite"], strict=True))][::-1]
     terms = G.fetch_cgi(p, rows=rows, log=lambda m: None)
     assert terms == {"clastic_sediment": 1, "rock": 1, "granite": 1}
     u = G.nz_units(p)

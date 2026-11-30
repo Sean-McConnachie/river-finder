@@ -590,6 +590,8 @@ def available(t: pd.DataFrame, spec) -> bool:
         return False
     if uses_spread(spec.features) and not all(c in t.columns for c in SR.SIDE_COLS):
         return False
+    if any(f in STEPS1M_OLD for f in spec.features) and not {"steps_n", "step_max_m"} <= set(t.columns):
+        return False      # the step rule's fields: the 1 m rebuild only
     need = sections_of(spec.features)
     return not need or ("x1_n" if need == "1m" else "xs_n") in t.columns
 

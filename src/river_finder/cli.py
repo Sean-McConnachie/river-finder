@@ -449,8 +449,8 @@ def main(argv: list[str] | None = None) -> None:
                                      "nz1mlakes.py, nz1mmerge.py; docs/nz1m-tile-job.md, docs/nz1m-merge.md)")
     pq.add_argument("step", choices=["plan", "tile", "check", "lakes", "merge", "finish", "switch", "status"],
                     help="finish: everything downstream of the merge into the root, resumable (joins, nz score, "
-                         "models table, viewer, external, hydro, lidar, rf_lith geology, ml table + CV + cards v5 and "
-                         "v6, scores, web data, "
+                         "models table, viewer, external, hydro, lidar, rf_lith geology, spread drops, ml table + CV + "
+                         "cards v5 and v6, scores, web data, "
                          "rain inputs, GIS, reference comparison, section audit; docs/nz1m-finish.md); status: the "
                          "finish steps done; switch: point config/national.toml at the root (--back: at data/nz)")
     pq.add_argument("tiles", nargs="*", help="32 km tile ids such as q11y15 (a quarter of x05y07); lakes: survey "
@@ -530,10 +530,10 @@ def main(argv: list[str] | None = None) -> None:
                                          "docs/step-rule.md)")
     ps.add_argument("step", choices=["build", "sweep", "experiment"],
                     help="build: both rules on every tile's stored profiles -> <root>/spread.arrow, falls1m.parquet, "
-                         "analysis/steprule/summary.json (~6 min, = nz1m finish --steps spread); sweep: the hit rates "
-                         "and false-positive proxies of a grid of rule settings -> analysis/steprule/sweep.json "
-                         "(~8 min); experiment: v6's CV, LORO and held-out test for v6, v6 without the zero-gain "
-                         "geology and the v7 candidate -> models/cv-1m/steprule.json (no card, ~35 min)")
+                         "analysis/steprule/summary.json (~2-3 min, = nz1m finish --steps spread); sweep: the hit "
+                         "rates and false-positive proxies of a grid of rule settings -> analysis/steprule/sweep.json "
+                         "(~4 min); experiment: v6's CV, LORO and held-out test for v6, v6 without the zero-gain "
+                         "geology and the v7 candidate -> models/cv-1m/steprule.json (no card, ~17 min)")
     ps.add_argument("--workers", type=int, default=3, help="build, sweep: processes (one tile each, < 1 GB)")
     ps.add_argument("--grid", default=None, help="sweep: JSON list of lidarpipe.spread_drops settings")
     ps.add_argument("--models", nargs="*", help="experiment: only these recipes (default: steprule.SPEC_IDS)")

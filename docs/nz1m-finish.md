@@ -258,6 +258,18 @@ AUC 0.976 / 0.971, style-matched 0.966 / 0.958, size-matched 0.902 / 0.879, styl
 in the top 10 % / 5 % 92.8 % / 85.0 % against 91.7 % / 80.4 %; CV style-matched 0.947 / 0.940. v5's score files and
 audit are unchanged; v5 stays in the model picker.
 
+## Spread drops and `cgi_lith` (rf-lxa.9, 2026-11-30)
+
+The second step rule ([`step-rule.md`](step-rule.md)) and the GNS `replith_uri` (`geology cgi`,
+[`geology-rf-lith.md`](geology-rf-lith.md) section 10). `--steps geology spread ml cv v5 v6 evaluate scores web
+--web-only geology` on the national root: 29.7 min, peak 5.5 GB (`ml`; `cv` 16.8 min, 4.3 GB). `geology` (4.5 min):
+the side table gains `cgi_lith`, its other 22 columns came out identical. `spread` (3.2 min, the main process 1.6 GB
+plus 3 workers): `spread.arrow`, `falls1m.parquet`. `ml` (24 s): `ml_table.pkl` with the four spread-drop columns
+(+15 MB). `cv`: every recipe's CV and LORO identical to before (`results.json` differs only in `created`); the ML
+explore page gains the step features. v5 and v6 are frozen. `evaluate`: identical (but `created`). `scores` and `web`:
+the 32 score files of v5 and v6 and the 16 `<region>_geo.json` byte-identical; the viewport tiles were cut again
+(their inputs' times changed). The v7 candidate was not adopted, so no card step was added.
+
 ## Retired later (the 5 m outputs are gone; the code paths are still there)
 
 - The per-region 5 m pipeline: `river-finder run | score | xsec <region>`, `validate.py`, `export.py`,

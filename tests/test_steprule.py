@@ -108,6 +108,11 @@ def test_join_and_ml_features(tmp_path):
     spec = ml.Spec("v7ish", "gbm", "", ["maf", *ml.STEPS1M], ["rf_lith"])
     assert ml.uses_spread(spec.features) and not ml.uses_spread(ml.spec_by_id("gbm_xsec_geo2").features)
     assert not ml.available(t.drop(columns="spread_n"), spec)
+    assert not ml.available(t, ml.Spec("old", "gbm", "", ["steps1m"]))                  # no steps_n: the 8 m scan
+    assert ml.available(t.assign(steps_n=1, step_max_m=2.0), ml.Spec("old", "gbm", "", ["steps1m"]))
+    from river_finder import mlpage
+
+    assert set(ml.STEPS1M + ml.STEPS1M_OLD) <= set(mlpage.SHOW)
     with national.using_root(tmp_path):
         assert ml.join_spread(t.drop(columns="gid")) is None
         f = ml.enrich(t.drop(columns="spread_n").assign(**{c: 0 for c in ml.GEO_COLS}, confinement_ratio=1.0,

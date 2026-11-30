@@ -221,10 +221,10 @@ cells/s). Country: ~200 tiles x ~75 s = **~4 h** on top of the ~15 h of streamin
 | `drops_n` |  | int16 | 1m (store) | bed steps of 2 m or more | new | ML candidate, web |
 | `falls1m_n` |  | int16 | 1m (store) | bed steps of 5 m or more (waterfall candidates) | new | ML candidate, web, OSM check |
 | `risers_n` |  | int16 | 1m (store) | steps between hydro-flattened treads (survey breaklines) | new | QA |
-| `spread_n` |  | int16 | store | bed spread drops the step rule misses: 3 m or more over 20-50 m and at least 3 x what the 200 m background gradient (the drop left out) predicts, the step rule's bed steps inside holding less than half (lidarpipe.spread_drops, spread_new; Tutea Falls) | new | EXTRA spread_n (v7 candidate) |
-| `spread_max_m` | m | float32 | store | tallest of those spread drops (0 none) | new | EXTRA spread_max (v7 candidate) |
-| `falls3_n` |  | int16 | store | drops of 3 m or more of either rule: bed steps of 3 m or more plus the spread drops above (waterfall candidates; lidarpipe.reach_spread) | OSM falls_n (mapped falls only) | EXTRA falls3 (v7 candidate) |
-| `falls3_max_m` | m | float32 | store | tallest of those drops (0 none) | OSM falls_max_h_m | EXTRA falls3_max (v7 candidate) |
+| `spread_n` |  | int16 | store | bed spread drops the step rule misses: 3 m or more over 20-50 m and at least 3 x what the 200 m background gradient (the drop left out) predicts, the step rule's bed steps inside holding less than half (lidarpipe.spread_drops, spread_new; Tutea Falls) | new | EXTRA spread_n (ML page; no card) |
+| `spread_max_m` | m | float32 | store | tallest of those spread drops (0 none) | new | EXTRA spread_max (ML page; no card) |
+| `falls3_n` |  | int16 | store | drops of 3 m or more of either rule: bed steps of 3 m or more plus the spread drops above (waterfall candidates; lidarpipe.reach_spread) | OSM falls_n (mapped falls only) | EXTRA falls3 (ML page; no card) |
+| `falls3_max_m` | m | float32 | store | tallest of those drops (0 none) | OSM falls_max_h_m | EXTRA falls3_max (ML page; no card) |
 
 #### Valley and gorge (2 m grid)
 

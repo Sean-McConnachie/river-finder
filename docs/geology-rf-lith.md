@@ -250,9 +250,10 @@ What adoption took (part 2, done 2026-11-29; section 8):
    `ml.enrich` join `geology_rf.parquet`.
 3. Card v6 trained (`nz1m finish` step `v6`, the same as `models train --kind gbm --recipe gbm_xsec_geo2 --name v6`)
    and evaluated, scored for the web and made the default.
-4. Not done (open): drop `bed_consolidated` and `bed_karst` (zero gain; v6 keeps them so it reproduces the
-   experiment's booster), and use strength >= 4 instead of `hard_rock` for `bed_hard` in the viewer and the 8 m
-   pipeline (`context.hard_rock`), so the map and the model say the same.
+4. Open then, done 2026-11-30 ([section 10](#10-small-items-2026-11-30)): drop `bed_consolidated` and `bed_karst`
+   (zero gain) in the next recipe, v6 unchanged; hard only from strength 4 on the map's Rock block; `cgi_lith` filled.
+   Not done: the packed `hard` column of the viewer reaches and the 8 m pipeline still read `context.hard_rock` (no
+   page shows it).
 
 Watch: Taranaki and Otago lose a little in LORO. The non-welded ignimbrite rule (strength 2) is the least certain
 one and matters in the central North Island, where the ignimbrite is (GNS `descr`, not fetched, may settle it).
@@ -264,8 +265,8 @@ one and matters in the central North Island, where the ignimbrite is (GNS `descr
   ("pyroclastic rock" against "pyroclastic material"); `descr` (not fetched) may say more.
 - The wall is measured from the reach midpoint to a polygon boundary of a 1:250k map with 250 m positional accuracy;
   a 500 m cap keeps it local. A length-weighted share along the reach (open question NZ2) is not done.
-- `cgi_lith` (CGI SimpleLithology URI) is not filled: it needs `replith_uri` in `context.GEOLOGY_FIELDS` and a new
-  GNS fetch (open question NZ4).
+- `cgi_lith` (CGI SimpleLithology URI) is filled since 2026-11-30 from GNS `replith_uri` ([section
+  10](#10-small-items-2026-11-30)); `repage_uri` (open question NZ4) is not read.
 - The catchment shares need the 1 m rebuild's 10 m local-catchment rasters; the 8 m scan and the reference areas
   would need the same rasters (or a midpoint fallback).
 
@@ -405,4 +406,43 @@ The class names and strength words are in one table (`CLASS`, `STRENGTH` in `48-
 (intact strength 50 MPa or more), as `hard_up_s4`. The block ends with the map's limits (units placed to about 250 m:
 small outcrops, a thin gravel cover over bedrock and the actual channel bed can differ) and the GNS credit
 (`core/credits.js`).
+
+## 10. Small items (2026-11-30)
+
+The three small items left open in rf-hyg.14, done with rf-lxa.9 ([`step-rule.md`](step-rule.md)).
+
+### 10.1 `cgi_lith` from GNS `replith_uri`
+
+The local layer (`data/nz/geology.gpkg`, hard linked as `data/nz1m/geology.gpkg`) had no `replith_uri`. The GNS
+feature service (the layer's own host) serves it: `river-finder geology cgi` (`geology.fetch_cgi`, ~1 min) fetches the
+field of all 55,211 units without geometry, matches them to the layer's rows by object id (the order
+`national.fetch_geology` wrote them in), checks `mapsymbol`, `simplename` and `lithology` (all 55,211 equal) and
+writes the field into the GeoPackage in place (+9 MB). `context.GEOLOGY_FIELDS` now names it, so a new fetch carries
+it. `geology.nz_units` reads it as `cgi_lith` (the full URI; `geology.cgi_term` gives the term), the lookup audit
+lists it, and the side table `geology_rf.parquet` carries the bed unit's `cgi_lith` (not a model input; `SIDE_COLS`
+unchanged; the side table's other 22 columns came out identical in the rebuild). 77 CGI terms; the most common:
+`clastic_sediment` 17,331 units, `sediment` 6,848, `clastic_sedimentary_rock` 6,024, `sedimentary_rock` 5,047,
+`breccia` 2,642, `schist` 2,175, `diamicton` 1,882, `rock` 1,621. Per reach midpoint (1,238,220 reaches):
+`clastic_sediment` 366,042, `sediment` 174,224, `clastic_sedimentary_rock` 160,661, `sedimentary_rock` 119,953, `rock`
+70,360, `schist` 62,766; 40,353 off the map (""). GNS gives broad terms for most units (`rock`, `sediment`, `sedimentary_rock`), so `rf_lith` stays the class
+set; `cgi_lith` is the bridge to other countries' CGI-coded maps.
+
+### 10.2 The Rock block says "hard" only from strength 4
+
+`pages/map/48-geology.js`: the bed and wall words come from the strength band, and "hard" / "very hard" only where the
+band is the file's `strong` (4: 50 MPa or more), as `hard_up_s4` and the model (`isHard`, `strengthWord`). Band 3,
+called "medium-hard" before, is now "medium-strength", so no bed under 50 MPa reads as hard. Where a stretch's bed
+mixes rock and cover, or hard and softer rock, the River bed note gives the hard share ("Hard bedrock (50 MPa or more)
+along 25% of the stretch"; "None of the bedrock is hard (all under 50 MPa)"). `<region>_geo.json` already carries the
+band and `strong`, so `webdata.write_geology` is unchanged. Tests: `test_rock_block_calls_a_bed_hard_only_from_strength_4`
+and the updated `test_rock_block_reads_the_geology_file` (`tests/test_webapp.py`).
+
+### 10.3 `bed_consolidated` and `bed_karst` dropped from the next recipe
+
+v6 is unchanged. The v7 candidate (`gbm_xsec_geo3`) is v6's recipe without the two inputs plus the spread-drop
+features; the drop alone is the diagnostic `gbm_xsec_geo2t` ([`step-rule.md`](step-rule.md) section 5, the same CV,
+LORO and held-out test as v6). The drop is neutral: CV +0.0002 AUC and style-matched AUC (4 of 5 repeats better),
+held-out (v6's seed) AUC 0.9754 / 0.9758 and style-matched 0.9657 / 0.9661 but size-matched 0.9028 / 0.9015, recall
+top 10 % 0.928 / 0.928, LORO style-matched mean 0.9355 / 0.9366. The candidate with the spread drops did not beat v6
+either, so **v6 stays the default**; a next card can drop the two inputs without loss.
 

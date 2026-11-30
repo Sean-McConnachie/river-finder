@@ -167,12 +167,12 @@ FIELDS: list[Field] = [
        "holding less than half (lidarpipe.spread_drops, spread_new; Tutea Falls)", used_by="EXTRA spread_n (v7 "
        "candidate)", store=True),
     _f("spread_max_m", "m", "float32", "store", "steps", "tallest of those spread drops (0 none)",
-       used_by="EXTRA spread_max (v7 candidate)", store=True),
+       used_by="EXTRA spread_max (ML page; no card)", store=True),
     _f("falls3_n", "", "int16", "store", "steps", "drops of 3 m or more of either rule: bed steps of 3 m or more plus "
        "the spread drops above (waterfall candidates; lidarpipe.reach_spread)", "OSM falls_n (mapped falls only)",
-       "EXTRA falls3 (v7 candidate)", True),
+       "EXTRA falls3 (ML page; no card)", True),
     _f("falls3_max_m", "m", "float32", "store", "steps", "tallest of those drops (0 none)", "OSM falls_max_h_m",
-       "EXTRA falls3_max (v7 candidate)", True),
+       "EXTRA falls3_max (ML page; no card)", True),
 
     # --- valley and gorge (2 m)
     _f("gorge_depth_m", "m", "float32", "2m", "valley", "mean over the reach cells of the highest 2 m cell within "

@@ -376,7 +376,7 @@ def test_spread_new_and_reach_spread_fields():
     assert [round(s["h"]) for s in steps if s["kind"] == P.STEP_BED] == [4]
     new = P.spread_new(sp, steps)
     assert len(sp) == 2 and new == [True, False]                         # the sharp fall is the step rule's
-    f = P.reach_spread([dict(d, new=n) for d, n in zip(sp, new)], steps)
+    f = P.reach_spread([dict(d, new=n) for d, n in zip(sp, new, strict=True)], steps)
     assert f["spread_n"] == 1 and f["spread_max_m"] == pytest.approx(5.2, abs=0.35)
     assert f["falls3_n"] == 2 and f["falls3_max_m"] == pytest.approx(5.2, abs=0.35)
     small = P.reach_steps(steps, 10.0)

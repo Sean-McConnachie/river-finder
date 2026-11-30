@@ -10,7 +10,7 @@ Per tile (``tile_pass``): the profiles are decoded and chained per link (a tile'
 order, where each drains into the next), both rules run on each chain, each drop goes to the reach holding its
 middle, and its position comes from the stored reach line (``station_xy``: the 1 m stations are every metre of
 20 m-smoothed distance; median 2 m from the tile job's own positions). ``build`` runs every tile (``WORKERS``
-processes, ~6 min, < 1 GB each) and writes, in the national root:
+processes, 2-3 min, < 1 GB each) and writes, in the national root:
 
 - ``spread.arrow`` (``SPREAD_STORE``): one row per spread drop, every kind, with ``new`` (the step rule holds less
   than half of it) and ``step_h`` (the bed steps inside it);
@@ -344,6 +344,7 @@ def run_tiles(root: Path, rules: list[dict], tiles: list[str] | None = None, kee
         if pool:
             pool.close()
             pool.join()
+    out.sort(key=lambda r: r["tid"])   # tile order, so the written tables do not depend on which process ended first
     return out, pts
 
 
