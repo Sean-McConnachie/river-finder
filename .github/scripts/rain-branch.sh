@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The `rain` branch of the live-rain job (.github/workflows/rain.yml, docs/live-rain.md).
 #
-#   rain-branch.sh push DIR   commit DIR (index.json + <region>.bin.gz) as one orphan commit and force-push it:
+#   rain-branch.sh push DIR   commit DIR (index.json, <region>.bin.gz, rainmap_*.png) as one orphan commit and force-push it:
 #                             the branch only ever holds the latest files
 #   rain-branch.sh age        whole hours since the published index.json was generated (-1: no branch yet)
 #

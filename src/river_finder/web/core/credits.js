@@ -60,7 +60,7 @@
       use: "Rock type of each river bed, its valley walls and its catchment (the Rock block in river details), and model features (rock strength, karst).", licence: "CC BY 4.0" },
     { id: "ecmwf", data: "ECMWF IFS open data, hourly", href: "https://www.ecmwf.int/en/forecasts/datasets/open-data",
       credit: "Rain: © European Centre for Medium-Range Weather Forecasts (ECMWF), CC BY 4.0; weather data by Open-Meteo.com (CC BY 4.0). Modified: regridded and summed over each river's catchment.",
-      use: "Live rain over each catchment, past and next 1 to 24 h (model, not gauged; standalone site).", licence: "CC BY 4.0" },
+      use: "Live rain over each catchment and the rain map, past and next 1 to 24 h (model, not gauged; standalone site).", licence: "CC BY 4.0" },
     { id: "osm", data: "OpenStreetMap, via Overture Maps", href: "https://www.openstreetmap.org/copyright",
       credit: "© OpenStreetMap contributors, Overture Maps Foundation. OpenStreetMap data are available under the Open Database License (ODbL).",
       use: "Waterfalls, rapids, roads and tracks, distances to roads, and dam and weir positions.", licence: "ODbL 1.0" },

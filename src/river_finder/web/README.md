@@ -307,6 +307,8 @@ reference area (not published) all end in an error state with a message for peop
 | `RF.rain.time(t, {day})`, `RF.rain.age(t)` | `"07:00 NZDT"` (weekday added when not today in NZ), `"12 min ago"` |
 | `RF.rain.fmt.{mm, m3}` | `"12.3"`; `"850"`, `"3.4k"`, `"4.1M"` |
 | `RF.rain.decode(bytes)` → `Promise<{head, cols}>` | the decoder (gzip or plain); `cols[k]`: typed array per reach, or the constant |
+| `RF.rain.index()` → `Promise<index.json>` | the index, cached and refetched once 15 min old; rejects with `{code, message}` like `region` (the rain map reads its `overlay`) |
+| `RF.rain.staleHours`, `RF.rain.base` | 12 (files older are not drawn); the base URL of the files |
 
 `RainData`: `{id, n, head (the file's header: generated, now, observed, forecast, products, attribution, fields),
 cols, index (index.json: runs, windows, products, flags, attribution, licences), sha, generated (Date)}`. Element
@@ -315,6 +317,26 @@ of the catchment is cut off at a tile edge (the total reads low). The past windo
 standing in for observed rain: model data, not gauged; say so wherever rain is shown, with the window times.
 `RF.on("rain", ({region, tick}) => …)`: a region's state changed (loaded, failed, refreshed); `tick: true` comes
 once a minute only so that shown ages can move on.
+
+Rain map (rf-3kq, `pages/map/58-rainmap.js`; job side in `docs/live-rain.md`): the rain field itself, a child layer
+`rain-map` of the map's Rain group, on by default within it, sharing the group's Past / Next and hours
+(`M.prefs.rain`) with the river layer and with its own opacity (`M.prefs.rainMap.opacity`). National, so it also
+shows on the 5 m reference areas, which have no river rain. Files next to `index.json`:
+
+- `index.json` `overlay` (format `river-finder rain overlay v1`; `index.json` itself is `river-finder live rain
+  v1.1`, still `schema` 1): `bounds` [west, south, east, north] and `corners` (TL, TR, BR, BL, lon/lat) of the
+  0.1° grid's cell edges, `width` × `height` cells, `breaks_mm` (0.2, 0.5, 2, 5, 10, 25, 50, 100), `palette`, and
+  `images.obs|fc["1"…"24"]`: `{file, start, end, runs, leads, missing_hours, max_mm, wet_cells, bytes, sha256}`
+  (UTC hours named by their end; past windows end at `observed.window_end`, next ones start at `forecast.start`);
+  null when the job has no grids.
+- `rainmap_<obs|fc>_<x>h.png`: 8-bit palette PNG, one pixel per cell, rows north to south and uniform in latitude
+  (not Web Mercator: place each row by its latitude); pixel value = class (0 = under 0.2 mm or no value,
+  transparent; k = `breaks_mm[k-1]` ≤ mm < `breaks_mm[k]`). Raw ECMWF IFS model values: say "model rain, not radar"
+  and that the past window is the model's short-range forecast wherever it is shown.
+
+`M.rainMap`: `sync()` (redraw after a window change), `note(full)`, and the pure helpers the tests use
+(`decodePng`, `mercRows`, `paintRgba`, `fromIndex` (the 12 h rule; codes `missing`, `format`, `stale`, `network`),
+`entry`, `label`, `between`).
 
 ### Runs: `RF.runs`
 

@@ -524,8 +524,8 @@ def main(argv: list[str] | None = None) -> None:
                          "upstream mm and m3 per reach and "
                          "window from the current buffers into <data>/rain/totals.npz (+ .json); inputs: the hourly "
                          "job's fixed inputs into --out (weights, network, scaling zones, viewer map, manifest); "
-                         "publish: per-region rain files + index.json for the site into --out; status: config, "
-                         "weight files, buffers and totals")
+                         "publish: per-region rain files, rain-map images + index.json for the site into --out; "
+                         "status: config, weight files, buffers and totals")
     pr.add_argument("--windows", type=int, nargs="+", default=None,
                     help="totals: windows in hours, any of 1..24 (default: windows in config/rainfall.toml)")
     pr.add_argument("--raw", action="store_true", help="totals: sum the raw values instead of the gauge-scaled ones")

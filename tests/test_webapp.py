@@ -668,3 +668,142 @@ def test_access_layer_draws_restricted_roads_with_a_note(tmp_path):
     assert got["filters"]["acc-label"][2] == ["in", ["get", "k"], ["literal", [0, 3, 1, 2]]]
     assert got["eyebrow"] == got["card"] == "Private or permit-only road"
     assert "Ask permission" in got["note"]
+
+
+def _png_filtered(q, depth=8):
+    """A palette PNG of ``q`` with the five row filters in turn (0 none, 1 sub, 2 up, 3 average, 4 Paeth) and the
+    pixels packed at ``depth`` bits: the cases a PNG writer may choose, for the decoder in 58-rainmap.js."""
+    import struct
+    import zlib
+
+    import numpy as np
+
+    h, w = q.shape
+    per = 8 // depth
+    stride = -(-w * depth // 8)
+    packed = np.zeros((h, stride), np.uint8)
+    for c in range(w):
+        packed[:, c // per] |= (q[:, c].astype(np.uint8) << ((per - 1 - c % per) * depth)).astype(np.uint8)
+    out, prev = bytearray(), np.zeros(stride, np.int64)
+    for r in range(h):
+        x, f = packed[r].astype(np.int64), r % 5
+        a = np.concatenate([[0], x[:-1]])
+        c = np.concatenate([[0], prev[:-1]])
+        if f == 1:
+            y = x - a
+        elif f == 2:
+            y = x - prev
+        elif f == 3:
+            y = x - (a + prev) // 2
+        elif f == 4:
+            p = a + prev - c
+            pa, pb, pc = abs(p - a), abs(p - prev), abs(p - c)
+            y = x - np.where((pa <= pb) & (pa <= pc), a, np.where(pb <= pc, prev, c))
+        else:
+            y = x
+        out += bytes([f]) + bytes((y % 256).astype(np.uint8))
+        prev = x
+
+    def chunk(t, d):
+        return struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d) & 0xFFFFFFFF)
+
+    pal = bytes(range(48))
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, depth, 3, 0, 0, 0))
+            + chunk(b"PLTE", pal) + chunk(b"IDAT", zlib.compress(bytes(out))) + chunk(b"IEND", b""))
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
+def test_rain_map_reads_the_overlay_files(tmp_path):
+    """pages/map/58-rainmap.js reads what rainfall/overlay.py writes: the palette PNG (and any filter or bit depth a
+    writer may use), each canvas row placed by its latitude in Web Mercator, the classes painted with the theme's
+    ramp (class 0 clear, a trace faint), index.json's overlay block with the 12 h staleness rule of the river layer,
+    and its place in the layer tree (a child of Rain, after the river layer, on by default)."""
+    import math
+
+    import numpy as np
+
+    from river_finder.rainfall import overlay as ov
+
+    rng = np.random.default_rng(5)
+    q8 = rng.integers(0, 9, (141, 133)).astype(np.uint8)
+    q8[:40, :50] = 0
+    (tmp_path / "a.png").write_bytes(ov.png_palette(q8))
+    q4 = rng.integers(0, 16, (7, 13)).astype(np.uint8)
+    (tmp_path / "b.png").write_bytes(_png_filtered(q4, 4))
+    (tmp_path / "c.png").write_bytes(_png_filtered(q8[:9, :11], 8))
+    q2 = rng.integers(0, 4, (5, 9)).astype(np.uint8)
+    (tmp_path / "d.png").write_bytes(_png_filtered(q2, 2))
+    rain = webapp.web_root().joinpath("core/rain.js").read_text()
+    js = webapp.web_root().joinpath("pages/map/58-rainmap.js").read_text()
+    (tmp_path / "run.mjs").write_text(
+        "import fs from 'node:fs';\n"
+        "globalThis.window = { RF: { config: { target: 'site', rainBase: 'x/' }, state: {}, emit() {},\n"
+        "  util: { el: () => ({}) } } };\n"
+        "globalThis.document = { visibilityState: 'visible', addEventListener() {} };\n"
+        f"(0, eval)({json.dumps(rain)});\n"
+        "const nodes = {};\n"
+        "const M = window.RF.mapkit = { prefs: { rain: { mode: 'past', x: 24 } },\n"
+        "  defineLayer: (d) => { nodes[d.id] = d; }, isVisible: () => false, savePrefs() {}, onTheme() {},\n"
+        "  hexRgb: (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)),\n"
+        "  rain: { ramp: () => [1, 2, 3, 4, 5, 6, 7, 8].map((k) => `#00000${k}`) } };\n"
+        f"(0, eval)({json.dumps(js)});\n"
+        "const R = M.rainMap, out = { png: {} };\n"
+        "for (const f of ['a.png', 'b.png', 'c.png', 'd.png']) {\n"
+        "  const img = await R.decodePng(fs.readFileSync(new URL(f, import.meta.url)));\n"
+        "  out.png[f] = { w: img.width, h: img.height, index: Array.from(img.index) };\n"
+        "}\n"
+        "try { await R.decodePng(new Uint8Array(40)); } catch (e) { out.bad = e.code; }\n"
+        "out.rows = Array.from(R.mercRows(-33.75, -47.85, 141, 141 * 8));\n"
+        "const px = new Uint8ClampedArray(3 * 2 * 4).fill(9);\n"
+        "const ramp = [[10, 11, 12], [20, 21, 22], ...Array(5).fill([0, 0, 0]), [80, 81, 82]];\n"
+        "out.paint = Array.from(R.paintRgba(Uint8Array.from([0, 1, 8, 2, 9, 3]), 3, [1, 0], ramp, px));\n"
+        "const T = Date.now(), ago = (h) => new Date(T - h * 3600e3).toISOString();\n"
+        "const ov = { format: R.FORMAT, bounds: [165.75, -47.85, 179.05, -33.75], width: 133, height: 141,\n"
+        "  breaks_mm: [0.2, 0.5], images: { obs: { '24': { file: 'rainmap_obs_24h.png' } },\n"
+        "    fc: { '6': { file: 'rainmap_fc_6h.png', start: '2026-11-30 08:00Z', runs: ['2026-11-30 00:00Z'] } } } };\n"
+        "const ix = (gen, o = ov) => ({ schema: 1, generated: gen, overlay: o });\n"
+        "const pick = (s) => ({ status: s.status, code: s.code || null, message: s.message || null });\n"
+        "out.state = {\n"
+        "  ok: pick(R.fromIndex(ix(ago(11.9)), T)),\n"
+        "  stale: pick(R.fromIndex(ix(ago(13)), T)),\n"
+        "  staleOld: pick(R.fromIndex(ix(ago(13), undefined), T)),\n"
+        "  missing: pick(R.fromIndex(ix(ago(0.1), null), T)),\n"
+        "  format: pick(R.fromIndex(ix(ago(0.1), { ...ov, format: 'v9' }), T)),\n"
+        "  none: pick(R.fromIndex(null, T)) };\n"
+        "out.entry = [R.entry(ov, 'past', 24)?.file, R.entry(ov, 'next', 6)?.file, R.entry(ov, 'next', 24)];\n"
+        "out.label = R.label(ov.images.fc['6'], 'next', 6);\n"
+        "out.between = [R.between(new Date('2026-11-29T08:00Z'), new Date('2026-11-30T08:00Z')),\n"
+        "  R.between(new Date('2026-11-30T05:00Z'), new Date('2026-11-30T08:00Z'))];\n"
+        "const n = nodes['rain-map'];\n"
+        "out.node = { parent: n.parent, after: n.after, on: n.defaultOn, mini: n.mini, label: n.label };\n"
+        "console.log(JSON.stringify(out));\n")
+    r = subprocess.run(["node", str(tmp_path / "run.mjs")], capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    got = json.loads(r.stdout)
+    for f, q in (("a.png", q8), ("b.png", q4), ("c.png", q8[:9, :11]), ("d.png", q2)):
+        g = got["png"][f]
+        assert (g["h"], g["w"]) == q.shape and g["index"] == q.ravel().tolist(), f
+    assert got["bad"] == "format"
+    # each canvas row shows the 0.1 degree row under its centre, rows evenly spaced in Web Mercator
+    y = lambda lat: math.log(math.tan(math.pi / 4 + math.radians(lat) / 2))   # noqa: E731
+    yn, ys, H = y(-33.75), y(-47.85), 141 * 8
+    want = [min(140, int((-33.75 - math.degrees(2 * math.atan(math.exp(yn + (ys - yn) * (r + 0.5) / H)) - math.pi / 2))
+                         // 0.1)) for r in range(H)]
+    assert got["rows"] == want and got["rows"][0] == 0 and got["rows"][-1] == 140
+    counts = np.bincount(got["rows"])
+    assert counts[0] < counts[-1] and abs(counts.sum() - H) == 0      # southern rows are taller on the map
+    linear = [int(r / H * 141) for r in range(H)]
+    assert max(abs(a - b) for a, b in zip(got["rows"], linear, strict=True)) >= 3  # a plain stretch: cells off
+    assert got["paint"] == [20, 21, 22, 255, 0, 0, 0, 0, 0, 0, 0, 255,      # canvas row 0 = image row 1: classes 2,
+                            0, 0, 0, 0, 10, 11, 12, 153, 80, 81, 82, 255]     # 9 (none: clear), 3; row 1: 0, 1 faint, 8
+    s = got["state"]
+    assert s["ok"] == {"status": "ok", "code": None, "message": None}
+    assert s["stale"] == {"status": "error", "code": "stale",
+                          "message": "Rain map unavailable: the last update was 13 h ago."}
+    assert s["staleOld"]["code"] == "stale"                                  # stale first, whatever the format
+    assert s["missing"]["code"] == "missing" and "not in the published rain files" in s["missing"]["message"]
+    assert s["format"]["code"] == "format" and s["none"]["code"] == "network"
+    assert got["entry"] == ["rainmap_obs_24h.png", "rainmap_fc_6h.png", None]
+    assert got["label"].startswith("Next 6 h from ") and got["label"].endswith("NZDT")
+    assert got["between"] == ["Sun 21:00 to Mon 21:00 NZDT", "Mon 18:00 to 21:00 NZDT"]
+    assert got["node"] == {"parent": "rain", "after": "rain-net", "on": True, "mini": True, "label": "Rain map"}

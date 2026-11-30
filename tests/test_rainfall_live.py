@@ -21,6 +21,7 @@ from river_finder.rainfall import (
     UpstreamTotals,
     compute_totals,
     hour_index,
+    hour_time,
 )
 from river_finder.rainfall import pipeline as pl
 from river_finder.rainfall.config import parse_config
@@ -229,6 +230,8 @@ def test_inputs_manifest_then_job_publishes(tmp_path, monkeypatch):
     cli.main(["rain", "publish", "--data", str(job), "--out", str(pub)])
     idx = json.loads((pub / "index.json").read_text())
     assert idx["schema"] == 1 and idx["windows"] == [1, 3, 6, 12, 24]
+    assert idx["format"] == "river-finder live rain v1.1" and idx["overlay"] is None    # no grid stores: no rain map
+    assert sorted(p.name for p in pub.iterdir() if not p.name.endswith(".bin.gz")) == ["index.json"]
     assert [r["id"] for r in idx["regions"]] == ["bay-of-plenty", "hawkes-bay"] and "kaimai" in idx["omitted"]
     assert idx["observed"]["hours_behind_now"] == 0 and idx["forecast"]["run_age_hours"] >= 5
     assert idx["observed"]["window_end"] == idx["now"] == idx["forecast"]["start"]   # past and next meet at now
@@ -353,3 +356,144 @@ def test_observed_window_never_ends_after_now():
     plan, missing, end = obs_plan(Early(TOY), run, (1, 6), 5, now_hour=now_h)
     assert end == now_h and max(plan) == now_h and len(plan) == 24 and not missing
     assert plan[now_h] == (run, 5) and plan[now_h - 23] == (run - timedelta(hours=24), 6)
+
+
+# --- the rain map (rf-3kq): grid stores, window sums, PNG overlays -----------------------------------
+def test_classify_rounds_then_bins_and_the_png_reads_back():
+    import io
+
+    from PIL import Image
+
+    from river_finder.rainfall import overlay as ov
+
+    mm = np.array([np.nan, 0.0, 0.19, 0.194, 0.196, 0.2, 0.494, 0.5, 9.99, 10.0, 99.994, 100.0, 5000.0])
+    assert ov.classify(mm).tolist() == [0, 0, 0, 0, 1, 1, 1, 2, 4, 5, 7, 8, 8]       # 0.01 mm steps, then bins
+    q = np.arange(9, dtype=np.uint8).repeat(3).reshape(3, 9)
+    blob = ov.png_palette(q)
+    idx, pal, trns = ov.read_png_palette(blob)
+    assert np.array_equal(idx, q) and trns == b"\x00" and len(pal) == 9
+    assert ["#{:02x}{:02x}{:02x}".format(*c) for c in pal[1:]] == list(ov.PALETTE)
+    im = Image.open(io.BytesIO(blob))                                                # a standard PNG
+    assert im.mode == "P" and im.size == (9, 3) and im.info["transparency"] == 0
+    assert np.array_equal(np.asarray(im), q)
+    rgba = np.asarray(im.convert("RGBA"))
+    assert (rgba[..., 3] == np.where(q == 0, 0, 255)).all()                          # only class 0 is transparent
+    with pytest.raises(ValueError, match="no palette colour"):
+        ov.png_palette(np.full((2, 2), 9, np.uint8))
+
+
+def test_grid_store_follows_its_buffer():
+    from river_finder.rainfall import overlay as ov
+    from river_finder.rainfall.sources import SyntheticSource
+
+    w = _national_weights()
+    buf = HourlyBuffer.for_weights(w, "observed")
+    store = ov.GridStore(ECMWF, "observed")
+    run = T0 - timedelta(hours=1)
+    src = SyntheticSource(ECMWF, lambda h: np.full(ECMWF.shape, float(h - H0), np.float32), "ECMWF_OBS", run=run)
+    res = pl.ingest(src, buf, w, T0, T0 + timedelta(hours=24), grids=store)
+    assert {r.status for r in res} == {"new"} and store.hours_held() == buf.hours_held()
+    s = (H0 + 5) % 24
+    assert store.field(H0 + 5, 10, hour_index(run), 6)[0, 0] == 5.0                    # lead 6 of the run
+    assert store.field(H0 + 5, 10, hour_index(run), 5) is None                       # another lead: not this field
+    older = SyntheticSource(ECMWF, 99.0, "ECMWF_OBS", run=run - timedelta(hours=6))   # an older run: skipped
+    pl.ingest(older, buf, w, T0 + timedelta(hours=4), T0 + timedelta(hours=5), grids=store)
+    assert store.mm[s, 0, 0] == 5.0
+    buf.advance(H0 + 30)                                                             # the buffer drops 6 hours
+    assert store.align(buf) == 6 and store.hours_held() == buf.hours_held()
+    with pytest.raises(ValueError, match="do not pair"):
+        store.align(HourlyBuffer.for_weights(w, "forecast"))
+
+
+def _national_weights():
+    px = 1e4
+    npix = (AREA_M2 / px).astype(np.int64)
+    counts = sp.csr_matrix((npix.astype(np.int32), (np.arange(N), np.arange(N) % 2)), shape=(N, ECMWF.size))
+    tab = _upstream(AREA_M2) / 1e6
+    return CatchmentWeights(ECMWF, counts, GID, npix, px, DOWN_ROWS, REGION_OF, REGIONS, tab.astype(np.float32),
+                            (AREA_M2 / 1e6).astype(np.float32), {"built": "2026-11-20T01:17:48Z"})
+
+
+def test_publish_writes_the_rain_map(tmp_path):
+    """rain ecmwf keeps the grids its buffers took; rain publish sums each window's hours on the grid (the same hours,
+    runs and leads as the totals) into one palette PNG per window, georeferenced in index.json."""
+    from river_finder.rainfall import overlay as ov
+    from river_finder.rainfall.sources import SyntheticSource
+
+    data, viewer, w = _national(tmp_path)
+    cfg = parse_config(dict(CFG, paths={"nz_data": str(data)}))
+    now = datetime.now(UTC).replace(minute=0, second=0, microsecond=0)
+    now_h = hour_index(now)
+
+    def obs_rain(h):          # mm per hour: NW cell 1.0, the cell east of it 0.01, a storm cell 5.0 in the last 3 h
+        a = np.zeros(ECMWF.shape, np.float32)
+        a[0, 0], a[0, 1] = 1.0, 0.01
+        if h > now_h - 3:
+            a[70, 60] = 5.0
+        a[140, 132] = np.nan                                                         # SE cell: never a value
+        return a
+
+    def fc_rain(h):
+        a = np.full(ECMWF.shape, 0.05, np.float32)                                    # drizzle: 1.2 mm in 24 h
+        a[10:20, 30:40] = 2.0
+        return a
+
+    run = now - timedelta(hours=7)
+    obs = HourlyBuffer.for_weights(w, "observed")
+    og = ov.GridStore(ECMWF, "observed")
+    pl.ingest(SyntheticSource(ECMWF, obs_rain, "ECMWF_OBS", missing={now_h - 10}, run=now - timedelta(hours=30)),
+              obs, w, now - timedelta(hours=24), now, grids=og)
+    obs.save(cfg.buffer_path("observed", "ecmwf"))
+    og.save(cfg.grids_path("observed", "ecmwf"))
+    fc = HourlyBuffer.for_weights(w, "forecast")
+    fc.advance(now_h)
+    fg = ov.GridStore(ECMWF, "forecast")
+    pl.ingest(SyntheticSource(ECMWF, fc_rain, "ECMWF_FC", run=run), fc, w, now, now + timedelta(hours=24), grids=fg)
+    fc.save(cfg.buffer_path("forecast", "ecmwf"))
+    fg.save(cfg.grids_path("forecast", "ecmwf"))
+    cli.main(["rain", "totals", "--data", str(data)])
+    pub = tmp_path / "pub"
+    cli.main(["rain", "publish", "--data", str(data), "--out", str(pub)])
+    idx = json.loads((pub / "index.json").read_text())
+    o = idx["overlay"]
+    assert o["format"] == "river-finder rain overlay v1" and o["crs"] == "EPSG:4326" and o["family"] == "ecmwf"
+    assert o["bounds"] == [165.75, -47.85, 179.05, -33.75] and (o["width"], o["height"]) == (133, 141)
+    assert o["corners"] == [[165.75, -33.75], [179.05, -33.75], [179.05, -47.85], [165.75, -47.85]]
+    assert o["breaks_mm"] == list(ov.BREAKS_MM) and o["palette"] == list(ov.PALETTE) and o["values"] == "raw"
+    assert sorted(o["images"]) == ["fc", "obs"] and all(sorted(d, key=int) == ["1", "3", "6", "12", "24"]
+                                                        for d in o["images"].values())
+
+    def img(p, x):
+        e = o["images"][p][str(x)]
+        blob = (pub / e["file"]).read_bytes()
+        assert e["file"] == f"rainmap_{p}_{x}h.png" and len(blob) == e["bytes"] < 4000
+        assert hashlib.sha256(blob).hexdigest() == e["sha256"]
+        return ov.read_png_palette(blob)[0], e
+
+    q, e = img("obs", 24)
+    assert q.shape == (141, 133)
+    assert q[0, 0] == 5 and q[0, 1] == 1                       # 23 h x 1.0 mm (one hour missing): 10-25; 0.23 mm
+    assert q[70, 60] == 5 and q[140, 132] == 0                 # 3 h x 5 mm = 15 mm; no value: transparent
+    assert np.count_nonzero(q) == e["wet_cells"] == 3 and e["max_mm"] == 23.0
+    assert e["missing_hours"] == [f"{hour_time(now_h - 10):%Y-%m-%d %H:00Z}"] and e["hours_with_data"] == 23
+    w24 = idx["observed"]["windows"]["24"]
+    assert (e["start"], e["end"]) == (w24["start"], w24["end"]) and e["end"] == idx["observed"]["window_end"]
+    assert e["products"] == {"ECMWF_OBS": 23} and e["runs"] == idx["observed"]["runs"]
+    q1, e1 = img("obs", 1)
+    assert q1[70, 60] == 4 and q1[0, 0] == 2 and q1[0, 1] == 0 and e1["hours"] == 1   # 5 mm; 1 mm; 0.01 mm: none
+    q, e = img("fc", 24)
+    assert (q[10:20, 30:40] == 6).all() and q[0, 0] == 2 and q[140, 132] == 2         # 48 mm in the box; 1.2 mm
+    assert e["start"] == idx["forecast"]["start"] and e["runs"] == [idx["forecast"]["run"]]
+    assert e["leads"] == [8, 31] and not e["missing_hours"]
+    q, e = img("fc", 3)
+    assert (q[10:20, 30:40] == 4).all() and q[0, 0] == 0 and e["wet_cells"] == 100    # 6 mm; 0.15 mm: none
+    # a grid store that no longer matches the totals (rain ecmwf ran again with another run): those hours are missing
+    fg2 = ov.GridStore(ECMWF, "forecast")
+    fc2 = HourlyBuffer.for_weights(w, "forecast")
+    fc2.advance(now_h)
+    pl.ingest(SyntheticSource(ECMWF, fc_rain, "ECMWF_FC", run=run + timedelta(hours=6)), fc2, w, now,
+              now + timedelta(hours=24), grids=fg2)
+    fg2.save(cfg.grids_path("forecast", "ecmwf"))
+    cli.main(["rain", "publish", "--data", str(data), "--out", str(pub)])
+    e = json.loads((pub / "index.json").read_text())["overlay"]["images"]["fc"]["24"]
+    assert len(e["missing_hours"]) == 24 and e["wet_cells"] == 0 and e["max_mm"] is None

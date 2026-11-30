@@ -227,6 +227,11 @@ class RainConfig:
     def buffer_path(self, kind: str, family: str) -> Path:
         return self.rain_dir / f"{'obs' if kind == 'observed' else 'fc'}_{family}.npz"
 
+    def grids_path(self, kind: str, family: str) -> Path:
+        """The hourly grids behind a buffer (``overlay.GridStore``, rf-3kq): what ``rain publish`` draws the rain
+        map from."""
+        return self.rain_dir / f"grid_{'obs' if kind == 'observed' else 'fc'}_{family}.npz"
+
     @property
     def totals_path(self) -> Path:
         """Upstream totals of the observed and forecast sources (rf-t26.6), ``totals.npz`` + ``.json``."""

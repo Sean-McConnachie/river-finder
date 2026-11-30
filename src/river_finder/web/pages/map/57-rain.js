@@ -4,6 +4,7 @@
    Drawn from the modelled-channel features (M.netData, source src-net: one per reach, in viewer order, the order
    of the rain files) with the rain added as integer tenths of a mm (o<x> past, f<x> next, -1 no value), so
    switching the window only repaints. Off by default; the artifact host cannot fetch it (a note says so).
+   The group's Past / Next and hours also steer the rain map (58-rainmap.js, a child of the group).
    Used by 40-select.js (M.rain.lines) and 60-detail.js (M.rain.section). Owner: map agent. */
 (() => {
   "use strict";
@@ -70,14 +71,18 @@
     M.defineLayer({ id: "rain-net", parent: "rain", label: "Upstream rain on the rivers", note: "Mean depth over each river's catchment", defaultOn: true,
       swatch: "none", rowKey: () => scale(false), legendBlock: legend, mini: true, apply: sync });
   } else if (RF.config.target === "artifact") {
-    M.layerNotes.push("Live rain (past and next 24 h, per river) is on the standalone site only: this host blocks outside data.");
+    M.layerNotes.push("Live rain (the rain map and rain per river, past and next 24 h) is on the standalone site only: this host blocks outside data.");
   }
 
   function groupNote() {
-    if (!M.isOn("rain")) return "Off · ECMWF model, past or next 1 to 24 h";
+    if (!M.isOn("rain")) return "Off · rain map and rain on the rivers, ECMWF model, past or next 1 to 24 h";
+    if (!M.isOn("rain-net")) return M.rainMap && M.isOn("rain-map") ? M.rainMap.note(true) : "Both rain layers are off"; // the rain map alone
     const st = stateHere();
     if (st.status === "ok") return `${label(st.data)} · updated ${Rn.age(st.data.generated)}`;
-    if (st.status === "error") return st.code === "reference" ? `${st.message}${refHint(M.R)}` : st.message;
+    if (st.status === "error") {
+      if (st.code !== "reference") return st.message;
+      return `${M.isOn("rain-map") ? "No rain on the rivers of the 5 m reference areas (the rain map has it)." : st.message}${refHint(M.R)}`;
+    }
     return "Loading live rain…";
   }
 
@@ -94,7 +99,7 @@
     document.querySelectorAll(".map-rain-ctl .map-seg").forEach((g) => g.querySelectorAll("button").forEach((b) => {
       b.setAttribute("aria-checked", String(b.dataset.v === String(g.dataset.group === "mode" ? P().mode : P().x)));
     }));
-    paint(); M.updateNote("rain"); M.renderLegend(); M.refreshCard();
+    paint(); M.rainMap?.sync(); M.updateNote("rain"); M.updateNote("rain-map"); M.renderLegend(); M.refreshCard();
   }
 
   /** The colour steps with their lower bounds (labels: false for the small key in the tree row). */

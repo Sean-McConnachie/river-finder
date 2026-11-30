@@ -316,6 +316,15 @@ def test_observed_window_ends_now_next_to_the_forecast(tmp_path):
     buf = HourlyBuffer.load(cfg.buffer_path("observed", "ecmwf"))
     want = sum(rd.value(_run_of(h["run"]), h["lead"]) for h in o["hours"])
     assert buf.anchor == now_h and np.allclose(buf.window(24).mm, want)
+    # beside each buffer, the grids it took (the rain map, rf-3kq): same hours, runs and leads, the same sums
+    from river_finder.rainfall.overlay import GridStore
+
+    for kind, b in (("observed", buf), ("forecast", HourlyBuffer.load(cfg.buffer_path("forecast", "ecmwf")))):
+        g = GridStore.load(cfg.grids_path(kind, "ecmwf"))
+        assert g.hours_held() == b.hours_held() and g.align(b) == 0
+        assert np.array_equal(g.run_hour[g.hour >= 0], b.run_hour[b.hour >= 0])
+        tot = (b.window(24) if kind == "observed" else b.ahead(24)).mm
+        assert np.allclose(np.nansum(g.mm, axis=0).ravel()[:2], tot)            # the weights' two cells
 
 
 def test_observed_window_with_a_half_converted_newest_run(tmp_path):

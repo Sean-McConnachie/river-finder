@@ -17,11 +17,12 @@ from .weights import CatchmentWeights
 
 
 def ingest(source: RainfallSource, buffer: HourlyBuffer, weights: CatchmentWeights, start: datetime, end: datetime,
-           factors: dict[str, ScaleFactors] | None = None) -> list[PutResult]:
+           factors: dict[str, ScaleFactors] | None = None, grids=None) -> list[PutResult]:
     """Put every field of ``source`` with valid hour in ``(start, end]`` into ``buffer``.
 
     One sparse mat-vec per hour (``weights.mm``); ``factors[family]`` scales the raw values (unity
-    if absent). A forecast buffer must already be anchored (``buffer.advance(now)``).
+    if absent). A forecast buffer must already be anchored (``buffer.advance(now)``). ``grids`` (an
+    :class:`.overlay.GridStore`) also keeps each field the buffer took, for the rain map (rf-3kq).
     """
     if not source.grid.same_cells(weights.grid):
         raise ValueError(f"source grid {source.grid.name} != weights grid {weights.grid.name}")
@@ -29,9 +30,13 @@ def ingest(source: RainfallSource, buffer: HourlyBuffer, weights: CatchmentWeigh
     out = []
     for f in source.fields(start, end):
         fam = f.info.family
-        out.append(buffer.put(f.hour, weights.mm(f), f.product, f.source, run_hour=f.run_hour,
-                              lead=f.lead_hours if f.lead_hours is not None else -1,
-                              factors=(factors or {}).get(fam)))
+        res = buffer.put(f.hour, weights.mm(f), f.product, f.source, run_hour=f.run_hour,
+                         lead=f.lead_hours if f.lead_hours is not None else -1, factors=(factors or {}).get(fam))
+        if grids is not None:
+            grids.put(f, res)
+        out.append(res)
+    if grids is not None:
+        grids.align(buffer)
     return out
 
 
@@ -173,7 +178,9 @@ def run_ecmwf(cfg: RainConfig, run: str = "latest", obs: bool = True, fc: bool =
     runs before it that has it within ``obs_leads`` (see :func:`.ecmwf.obs_plan`); the forecast holds
     hours ``now+1 .. now+24`` of one run (``latest``: the newest that has them all). Buffers go to
     ``<rain>/obs_ecmwf.npz`` and ``<rain>/fc_ecmwf.npz``, each with a ``.json`` report of the last
-    ingest (source, run, lead and product of every hour, missing hours, windows, download).
+    ingest (source, run, lead and product of every hour, missing hours, windows, download), and the
+    hourly grids each buffer took to ``grid_obs_ecmwf.npz`` / ``grid_fc_ecmwf.npz`` (the rain map of
+    ``rain publish``, :mod:`.overlay`).
 
     Gauge scale factors (rf-t26.5, :func:`.scaling.factors_for`): with ``[scaling] apply`` on, each
     product listed in ``[scaling.ecmwf] products`` is scaled with the current ``factors_ecmwf.json``
@@ -182,6 +189,7 @@ def run_ecmwf(cfg: RainConfig, run: str = "latest", obs: bool = True, fc: bool =
     """
     from .ecmwf import EcmwfSource, Reader, fc_plan, find_run, make_reader, obs_plan, parse_run, run_label
     from .fetch import Http
+    from .overlay import open_store
     from .scaling import describe_factors, factors_for
     from .zones import load_zones
 
@@ -208,7 +216,11 @@ def run_ecmwf(cfg: RainConfig, run: str = "latest", obs: bool = True, fc: bool =
     def ingest_plan(kind: str, tag: str, buf: HourlyBuffer, plan, missing, start_h: int, end_h: int, extra: dict):
         b0, s0, t0 = http.stats.bytes, http.stats.requests, time.monotonic()
         f = factors_for(cfg, tag, buf.regions)
-        res = ingest(EcmwfSource(rd, tag, plan), buf, w, hour_time(start_h), hour_time(end_h), {f.family: f})
+        gpath = cfg.grids_path(kind, "ecmwf")   # the grids behind the buffer: the rain map (rf-3kq, overlay.py)
+        grids = open_store(gpath, rd.grid, kind, log=log)
+        res = ingest(EcmwfSource(rd, tag, plan), buf, w, hour_time(start_h), hour_time(end_h), {f.family: f},
+                     grids=grids)
+        grids.save(gpath)
         rescaled = buf.apply_factors(f)  # hours kept from earlier runs take the current factors too
         scale = {"apply": cfg.scaling.apply, "factors_file": cfg.factors_path("ecmwf").name
                  if cfg.factors_path("ecmwf").exists() else None, "regions": describe_factors(f),

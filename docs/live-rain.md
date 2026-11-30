@@ -1,7 +1,8 @@
 # Live rain: the hourly job
 
 `.github/workflows/rain.yml` (bead rf-t26.9) publishes upstream rain for every reach the site draws,
-every hour, with no server. The map layer that reads it is rf-t26.10.
+every hour, with no server. The map layer that reads it is rf-t26.10. The same job publishes the rain map
+(rf-3kq): the ECMWF rain field itself per window, as small images ("Rain map" below).
 
 ## How it works
 
@@ -14,10 +15,12 @@ Actions tab. `rain.yml` has no schedule of its own (removed 2026-11-29: GitHub r
    up to the latest whole hour ("now"), and the next 24 h from the hour after it, from Open-Meteo's
    hourly copy of ECMWF IFS (~36 MB, ~1 min). Each observed hour comes from the newest IFS run that
    has it: leads 1-6 of the runs before the latest, then the latest run's own leads up to now (5-11 h
-   after its base time; `[ecmwf] obs_leads = [1, 18]` in `config/rainfall.toml`);
+   after its base time; `[ecmwf] obs_leads = [1, 18]` in `config/rainfall.toml`). Beside each buffer it
+   keeps the hourly grids the buffer took (`grid_obs_ecmwf.npz`, `grid_fc_ecmwf.npz`, ~0.4 and ~0.8 MB on
+   a wet day; never published), for the rain map;
 4. `river-finder rain totals --data rain-data`: upstream mm per reach and window (~8 s);
 5. `river-finder rain publish --data rain-data --out $RUNNER_TEMP/rain-out`: `index.json` plus one
-   `<region>.bin.gz` per national region (~4 s);
+   `<region>.bin.gz` per national region and the ten rain-map images `rainmap_<obs|fc>_<x>h.png` (~4 s);
 6. `.github/scripts/rain-branch.sh push`: one orphan commit (author github-actions[bot], message =
    the run times and the forecast run's age), force-pushed to the **`rain`** branch. The branch only
    ever holds the latest files.
@@ -148,10 +151,11 @@ GitHub schedule would meet the same dropped runs as the hourly one did; start it
   (site region ids -> network regions with their reach counts). Laid out like a data directory, so
   `--data` points at it. Inputs without the zone file (built before rf-t26.16) still work: the job
   then keeps its buffers per region and says so; it has no factors yet, so nothing changes.
-- Outputs, branch `rain`: `index.json` and `<region>.bin.gz`, read by the site from
-  `https://raw.githubusercontent.com/Sean-McConnachie/river-finder/rain/index.json` (CORS `*`,
-  cached 5 min). About 14 MB plain, 2.1 MB gzipped in all; Canterbury, the largest, 2.5 MB plain,
-  0.47 MB gzipped (dry day; wet days compress less).
+- Outputs, branch `rain`: `index.json`, `<region>.bin.gz` and `rainmap_<obs|fc>_<x>h.png`, read by the
+  site from `https://raw.githubusercontent.com/Sean-McConnachie/river-finder/rain/index.json` (CORS `*`,
+  cached 5 min). About 14 MB plain, 2.1 MB gzipped in all on a dry day (Canterbury, the largest, 2.5 MB
+  plain, 0.47 MB gzipped); 15.3 MB plain, 3.2 MB gzipped on the wet 2026-11-30 (Canterbury 2.9 / 0.62 MB).
+  The rain map adds ten PNGs of 1.4-3.0 kB, 21.5 kB in all (2026-11-30), and 6.6 kB to `index.json` (now 18 kB).
 - The format (the contract for rf-t26.10) is in the docstring of `src/river_finder/rainfall/live.py`;
   `decode_region` there is the reference decoder. Per reach in viewer order: upstream mm for the past
   and next 1/3/6/12/24 h (0.1 mm), upstream area (m³ = mm × area_km2 × 1000), network flags,
@@ -160,6 +164,31 @@ GitHub schedule would meet the same dropped runs as the hourly one did; start it
 - The three 5 m reference areas (kaimai, karangahake, tutamoe) are not published: their reaches have
   no clean link to the national ones (only 82-87 % lie within 150 m of a national reach). Their
   national regions (Waikato, Bay of Plenty, Northland) carry the rain.
+
+## Rain map (rf-3kq)
+
+The site's "Rain map" layer (`pages/map/58-rainmap.js`, in the Rain group beside the river layer) draws the
+rain field like a radar map, past or next 1, 3, 6, 12 or 24 h. It is ECMWF IFS model rain on its 0.1° grid
+(cells about 8 by 11 km), not radar: the past hours are the first hours of recent IFS runs (the model's
+short-range forecast standing in for observed rain), the next hours one run's forecast, all raw (no gauge
+scaling). The legend says so, with the valid window, the run and its age.
+
+- `rain ecmwf` keeps each buffer's hourly grids (`overlay.GridStore`): a field is kept only where the buffer
+  took it, and slots the buffer dropped or replaced are cleared, so the grids always hold the buffer's hours
+  from the same runs and leads.
+- `rain publish` sums, for each window of `totals.npz`, exactly the hours that window summed (same hour,
+  product, run and lead; anything else counts as missing and is listed), rounds to 0.01 mm and bins the cells
+  into the classes 0.2, 0.5, 2, 5, 10, 25, 50 and 100+ mm (under 0.2 mm: transparent; the sea is not masked).
+  One 8-bit palette PNG per kind and window, one pixel per cell, rows north to south (uniform in latitude),
+  index 0 transparent, the river layer's light ramp as palette.
+- `index.json` (format `river-finder live rain v1.1`, still `schema` 1, so the river layer reads it as before)
+  gains `overlay`: grid, `bounds` and `corners` (EPSG:4326 cell edges), `breaks_mm`, `palette`, and per image
+  `start`, `end`, `runs`, `leads`, `missing_hours`, `max_mm`, `wet_cells`, `bytes`, `sha256`. The format is in
+  the docstring of `src/river_finder/rainfall/overlay.py`; `null` when the job has no grid store.
+- The site decodes each PNG itself (inflate through `DecompressionStream`), places each canvas row by its
+  latitude in Web Mercator (a plain stretch between the corners would put the middle of the country 3-4 cells
+  off), paints the classes with its theme's ramp into a MapLibre canvas source under the region outlines (cells
+  drawn sharp), and hides the layer with a message once `index.json` is over 12 h old, as the river layer does.
 
 ## Refresh `rain-inputs` after a national rebuild
 
@@ -200,7 +229,8 @@ old inputs do not pile up in the repository.
 
 ## Local run
 
-The same steps against a scratch directory (writes nothing under `data/`):
+The same steps against a scratch directory (writes nothing under `data/`; measured 2026-11-30: ecmwf 57 s for
+35.6 MB in 101 requests, totals ~10 s, publish 2.5 s):
 
 ```bash
 uv run river-finder rain inputs --out /tmp/rain-job

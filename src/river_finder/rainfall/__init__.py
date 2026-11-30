@@ -51,6 +51,9 @@ Modules
   network, viewer map, manifest; the ``rain-inputs`` branch) and the files it publishes (``rain
   publish``: ``index.json`` + one ``<region>.bin.gz`` per site region; the ``rain`` branch). The
   file format, the contract for the map layer, is in its docstring; ``docs/live-rain.md`` has the job.
+- :mod:`.overlay` (rf-3kq): the rain map: ``GridStore`` keeps the hourly grids behind each ECMWF buffer
+  (``rain ecmwf``), and ``rain publish`` sums every window's hours on the grid into one 8-bit palette PNG
+  per window (``rainmap_<obs|fc>_<x>h.png``) plus ``index.json`` ``overlay``; format in its docstring.
 
 Data flow
 ---------

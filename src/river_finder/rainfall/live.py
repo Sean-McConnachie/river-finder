@@ -36,9 +36,9 @@ weights whose grid differs from the config's.
 
 Published files: ``river-finder rain publish --out DIR`` (the contract for the map, rf-t26.10)
 ------------------------------------------------------------------------------------------------
-``index.json`` (schema 1)::
+``index.json`` (schema 1; format v1.1 adds ``overlay``, which v1 readers ignore)::
 
-    {"schema": 1, "format": "river-finder live rain v1",
+    {"schema": 1, "format": "river-finder live rain v1.1",
      "generated": "2026-11-20T05:24:10Z",            # when the files were written (UTC)
      "now": "2026-11-20 05:00Z",                     # the whole hour the job ran in; forecasts start here
      "windows": [1, 3, 6, 12, 24],                   # hours
@@ -55,6 +55,8 @@ Published files: ``river-finder rain publish --out DIR`` (the contract for the m
                   "bytes": 462243, "raw_bytes": 2516554, "sha256": "..."}],   # bytes: the .gz file
      "omitted": {"kaimai": "..."}, "totals": {"created", "rows", "rows_digest", "scaled", "values"},
      "scaling": {"publish": false, "apply": true, "scaled": false, "withheld": true, "note": "..."},
+     "overlay": {"format": "river-finder rain overlay v1", "bounds", "corners", "breaks_mm", "palette",
+                 "images": {"obs": {"24": {"file": "rainmap_obs_24h.png", "start", "end", "runs", ...}}, "fc": ...}},
      "summary": "...", "inputs": {...}, "job": {...}}
 
 ``observed.window_end`` is normally ``now`` (the forecast starts at the next hour); it lags ``now`` by
@@ -68,6 +70,10 @@ rf-t26.14) and were: ``withheld`` = the local totals are scaled but the files ca
 the same buffers; when scaled values are published it lists the factors per family and region
 (``factors``: factor, version, when set; the window), and the gauge councils join ``licences`` and
 the attribution.
+
+``overlay`` (v1.1, rf-3kq) and the ``rainmap_<obs|fc>_<x>h.png`` files are the rain map: the ECMWF field itself per
+window, one 8-bit palette PNG pixel per 0.1° cell, classes of ``breaks_mm``, raw model values; the format is in
+:mod:`.overlay`. ``overlay`` is null when the job has no grid store (``rain ecmwf`` before rf-3kq).
 
 ``<region id>.bin.gz``: one gzip member (``mtime`` 0) holding a little-endian binary file:
 
@@ -133,11 +139,12 @@ import numpy as np
 from ..names import slug
 from .config import RainConfig
 from .grid import GridSpec
+from .overlay import overlay_block
 from .sources import PRODUCTS
 from .upstream import FLAG_DOC, FLAG_NAMES, KINDS, PREFIX, Network, UpstreamTotals, network_from_files
 
 SCHEMA = 1
-FORMAT = "river-finder live rain v1"
+FORMAT = "river-finder live rain v1.1"   # v1.1: + overlay (the rain map, rf-3kq)
 INPUTS_FORMAT = "river-finder rain inputs v1"
 VIEWER_FORMAT = "river-finder rain viewer map v1"
 MAGIC = b"RFR1"
@@ -611,6 +618,7 @@ def publish(cfg: RainConfig, out_dir: Path, now: datetime | None = None, log=pri
         "totals": {"created": t.meta.get("created"), "rows": t.n, "rows_digest": t.meta.get("rows_digest"),
                    "scaled": bool(t.meta.get("scaled")), "values": t.meta.get("values")},
         "scaling": scaling,
+        "overlay": overlay_block(cfg, t, out_dir, log=log),
         "inputs": {k: manifest.get(k) for k in ("created", "code", "national_build", "rows_digest")}
         if manifest else None,
         "job": _job(),

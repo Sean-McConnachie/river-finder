@@ -108,6 +108,7 @@
 .map-rain-open { justify-self: start; }
 .map-minilegend { display: grid; gap: var(--sp-2); }
 .map-minilegend .map-rain-scale { max-width: none; }
+.map-minilegend .map-rain-lab { font-size: 9px; letter-spacing: -0.03em; }
 /* card: past and next at the outlet, each with the colour of its step */
 .map-rain-card { display: flex; gap: var(--sp-2); align-items: baseline; color: var(--fg); }
 .map-rain-k { flex: none; font-size: var(--fs-xs); font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
@@ -116,6 +117,10 @@
 .map-rain-dot { flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--c); box-shadow: 0 0 0 1px var(--line-strong); }
 .map-rain-dot--dry { background: transparent; }
 .map-rain-when { display: block; font-size: var(--fs-xs); }
+/* Rain map (58-rainmap.js): a little field of cells as its key, the opacity slider under its row */
+.map-rainmap-key { display: inline-grid; grid-template-columns: repeat(3, 7px); grid-auto-rows: 7px; gap: 1px; padding: 1px; border-radius: 2px; box-shadow: 0 0 0 1px var(--line); }
+.map-rainmap-key span { background: var(--c); }
+.map-rainmap-ctl { max-width: 280px; }
 
 /* Every reach by its score (52-score.js): the "From" cut, the colour ramp with its stops */
 .map-score-ctl { display: flex; flex-wrap: wrap; gap: 6px var(--sp-2); align-items: center; }
