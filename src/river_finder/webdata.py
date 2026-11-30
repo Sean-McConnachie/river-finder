@@ -9,6 +9,7 @@ viewer``, ``external attach``). Written into the viewer data directory (default 
 | ``<vid>_hydro.json`` | hydro-diverted, regulated and reservoir reaches (``hydro.py``, ``config/hydro.toml``) |
 | ``<vid>_aerial.json`` | LINZ aerial photo survey over each viewer reach (``aerial.py``; ``write_aerial``) |
 | ``<vid>_geo.json`` | rock type of each viewer reach: bed, valley walls, upstream (``geology.py``; ``write_geology``) |
+| ``<vid>_nogo.json`` | known not-runnable stretches (portages, spots nobody runs; ``nogo.py``; ``write_nogo``) |
 
 Sections come from ``labels/known_runs.toml`` (local knowledge) and ``labels/guide_research.json``
 (NZ RiverGuide, packraftingtrips.nz and others), placed with ``models.map_section``. Each record:
@@ -180,6 +181,78 @@ def write_sections(data_dir: Path, log=print) -> dict:
             (data_dir / f"{vid}_sections.json").write_text(json.dumps(recs, ensure_ascii=False, separators=(",", ":")))
             counts[vid] = len(recs)
             log(f"sections: {vid} {len(recs)}")
+    return counts
+
+
+# ---------------------------------------------------------------------------- known not-runnable stretches
+NOGO_SOURCES = {"riverguide": "NZ RiverGuide (Whitewater NZ)", "osm": "OpenStreetMap", "other": "Run labels"}
+
+
+def nogo_record(s: Section, members: list[int]) -> dict:
+    """One known not-runnable stretch (``labels.load_not_runnable``, ``nogo.py``) for ``<vid>_nogo.json``: ``id, river,
+    name, kind, src`` (riverguide | osm | other), ``srcName, summary`` (our own words), ``snippet`` (a few words of the
+    source), ``links`` ([{t, u}]), ``spot`` ([lat, lon]: the point, or the upstream end of a portage path), ``ends``
+    (both ends of a path, null for one spot), ``coords`` (sourced | inferred), ``method`` (how it was located),
+    ``section`` (the guide section it lies on), ``retrieved``, ``reviewed`` and ``m`` (viewer reach indices)."""
+    ex = s.extra or {}
+    src = str(s.source or "")
+    grp = "riverguide" if src.startswith("riverguide") else "osm" if src == "osm" else "other"
+    ll = lambda p: [round(p[1], 6), round(p[0], 6)] if p else None  # noqa: E731 (lon, lat) -> [lat, lon]
+    url = ex.get("url") or ""
+    sec = f" - {ex['section_title']}" if ex.get("section_title") else ""
+    title = {"riverguide": f"NZ RiverGuide: {s.river}{sec}", "osm": "OpenStreetMap feature"}.get(grp, "Source")
+    return {"id": ex.get("id") or f"nogo:{_slug(s.river)}", "river": s.river, "name": ex.get("name") or "",
+            "kind": ex.get("kind") or "", "src": grp, "srcName": NOGO_SOURCES[grp], "summary": ex.get("summary") or "",
+            "snippet": ex.get("snippet") or "", "links": [{"t": title, "u": url}] if url else [],
+            "spot": ll(s.put_in), "ends": [ll(s.put_in), ll(s.take_out)] if s.put_in != s.take_out else None,
+            "coords": s.coords, "method": ex.get("method") or "", "section": ex.get("section_title") or "",
+            "retrieved": ex.get("retrieved") or "", "reviewed": ex.get("reviewed") or "",
+            "m": [int(v) for v in members]}
+
+
+def write_nogo(data_dir: Path, log=print) -> dict:
+    """``<vid>_nogo.json`` for every region in ``regions_index.json``: the known not-runnable stretches (portages and
+    spots nobody runs; ``labels/not_runnable.toml``) placed on its viewer reaches with ``nogo.place_section`` (the
+    known runs' placement code). ``{"v": 1, "version": <labels version>, "r": [nogo_record, ...]}``; the map draws them
+    red and the river details name them (``pages/map/51-nogo.js``)."""
+    from . import nogo as NG
+    from .models import _Index, national_table, reference_frame
+    from .nzscore import slug
+
+    index = json.loads((data_dir / "regions_index.json").read_text())
+    secs = NG.all_not_runnable()
+    head = {"v": 1, "version": NG.labels_version()}
+    refs = set(list_regions())
+    by_vid: dict[str, list[dict]] = {}
+    national = [e["id"] for e in index if e["id"] not in refs]
+    if national and secs:
+        t = national_table()
+        reg, vi = t["region"].to_numpy(), t["vi"].to_numpy()
+        for s, rows in NG.stretches(t, secs):
+            for name in sorted({str(reg[r]) for r in rows}):
+                members = [int(vi[r]) for r in rows if reg[r] == name and vi[r] >= 0]
+                if members:
+                    by_vid.setdefault(slug(name), []).append(nogo_record(s, members))
+    for e in index:
+        if e["id"] in refs and secs:
+            box = tuple(load_region(e["id"]).bbox_wgs84)
+            inside = [s for s in secs if _in_box(s, box)]
+            if inside:
+                f = reference_frame(e["id"], guide_regions=False)
+                idx, vi = _Index(f), f["vi"].to_numpy()
+                for s in inside:
+                    rows, _, _, problem = NG.place_section(f, idx, s)
+                    members = [int(vi[r]) for r in rows if vi[r] >= 0]
+                    if not problem and members:
+                        by_vid.setdefault(e["id"], []).append(nogo_record(s, members))
+    counts = {}
+    for e in index:
+        recs = by_vid.get(e["id"], [])
+        (data_dir / f"{e['id']}_nogo.json").write_text(json.dumps(head | {"r": recs}, ensure_ascii=False,
+                                                                   separators=(",", ":")))
+        counts[e["id"]] = len(recs)
+    log("nogo: " + (", ".join(f"{k} {v}" for k, v in counts.items() if v) or "no stretches") + " known not-runnable "
+        "stretches")
     return counts
 
 

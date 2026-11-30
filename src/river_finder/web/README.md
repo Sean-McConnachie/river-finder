@@ -131,6 +131,28 @@ the region's reach count is from another build and is ignored.
 | `hardUp`, `karstUp` | catchment share on strength >= `strong` (`hard_up_s4`) and on karst units (`karst_up_rf`), % |
 | `up1`, `up1f` ... `up3`, `up3f` | the three rf_lith classes with the largest catchment shares, largest first, and their shares, % |
 
+Known no-go stretches (`<region>_nogo.json`, `webdata.write_nogo`, `uv run river-finder web data --only nogo`; rf-zmy.6):
+portages and spots nobody runs, from `labels/not_runnable.toml` (`nogo.py`, [`docs/not-runnable-labels.md`](../../../docs/not-runnable-labels.md)),
+placed on the viewer reaches with the known runs' placement code. The map draws them red ("Known no-go stretches",
+legend "Known portage or unrunnable stretch", `pages/map/51-nogo.js`), with a ring at the spot below zoom 12.5, a card
+and a detail view (feature kind `nogo`), and the river details list the ones on the river with their source
+(`M.nogo.on`, `M.nogo.section`). They are not guide sections: `Region.sections`, the runs' "in the guides" status and
+the other pages do not see them. Every region gets a file (an empty `r` when it has none).
+
+```json
+{"v": 1, "version": "2026-11-30",
+ "r": [{"id": "riverguide:610f5d5e0c6b920d29d9389e:c6a53fb6", "river": "Teviot River", "name": "Wolfs Portage",
+        "kind": "portage", "src": "riverguide", "srcName": "NZ RiverGuide (Whitewater NZ)", "summary": "...",
+        "snippet": "compulsory portage", "links": [{"t": "NZ RiverGuide: Teviot River - Teviot", "u": "https://..."}],
+        "spot": [-45.549486, 169.581561], "ends": null, "coords": "sourced", "method": "NZ RiverGuide marker",
+        "section": "Teviot", "retrieved": "2026-11-30", "reviewed": "...", "m": [1234]}]}
+```
+
+`src`: riverguide | osm | other; `summary` is in our own words and `snippet` a few words of the source, never more;
+`spot` [lat, lon] (a path's upstream end), `ends` both ends of a path or null; `coords`: sourced (the source gives the
+place) | inferred (from a named feature or a distance in the guide text: the map says "Approximate place"); `m`: viewer
+reach indices. A record with a reach outside the region's reach count (another build) is skipped.
+
 ## Writing a page
 
 ```js

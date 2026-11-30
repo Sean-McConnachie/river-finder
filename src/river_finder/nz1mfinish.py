@@ -356,12 +356,14 @@ def step_web(ctx: Ctx) -> dict:
         write_gauges,
         write_geology,
         write_hydro,
+        write_nogo,
         write_satellite,
         write_sections,
     )
 
     steps = {"sections": write_sections, "access": write_access, "gauges": write_gauges, "linz": write_linz,
-             "hydro": write_hydro, "geology": write_geology, "aerial": write_aerial, "satellite": write_satellite}
+             "hydro": write_hydro, "geology": write_geology, "aerial": write_aerial, "satellite": write_satellite,
+             "nogo": write_nogo}
     out = {}
     for k, fn in steps.items():
         if ctx.web_steps and k not in ctx.web_steps:

@@ -16,6 +16,9 @@ on every split go to ``models/evaluations.json``, which the viewer's Models page
 Labels are positive-unlabelled: a reach not on a known run is "unlabelled", not "not runnable".
 Training uses unlabelled reaches as negatives (as v1 did). Evaluation ranks test rivers against
 the unlabelled background, which still holds unknown runs, so AUC and recall are lower bounds.
+The few known not-runnable stretches (portages, spots nobody runs: ``labels/not_runnable.toml``, ``nogo.py``) are
+not training labels; ``evaluate`` measures against them (its ``not_runnable`` block) and ``evaluate_all`` adds the
+same measure on every recipe's cross-validated scores (``not_runnable.cv`` in the evaluations file).
 """
 
 from __future__ import annotations
@@ -800,11 +803,15 @@ def _auc(pos: np.ndarray, neg_sorted: np.ndarray) -> float:
     return float(np.mean((lo + hi) / 2.0) / len(neg_sorted))
 
 
-def evaluate(card: dict, table: pd.DataFrame, mapped: list[Mapped], split: dict, coords: str = "any") -> dict:
+def evaluate(card: dict, table: pd.DataFrame, mapped: list[Mapped], split: dict, coords: str = "any",
+             nogo: list[tuple] | None = None) -> dict:
     """Rank the split's test rivers against the unlabelled background.
 
     ``coords``: "any" counts every test section; "sourced" only those whose coordinates were not
     inferred. Rivers the card was trained on are left out (named in ``excluded``).
+    ``nogo``: the known not-runnable stretches placed on ``table`` (``nogo.stretches``); with it the result gets a
+    ``not_runnable`` block (``nogo.metrics``): the test reaches against the not-runnable reaches the card did not train
+    on, and where those sit nationally ("sourced": only the stretches whose place the source gives).
     """
     mapped, _ = apply_split(mapped, split)
     trained_rows = roles(card, table) == 1
@@ -878,6 +885,16 @@ def evaluate(card: dict, table: pd.DataFrame, mapped: list[Mapped], split: dict,
         "recall_top5": round(float((p >= 95).mean()), 3),
         "lift_top10": round(float((p >= 90).mean() / 0.10), 2),
     })
+    if nogo:
+        from . import nogo as NG
+
+        up = table["up"].to_numpy() if "up" in table else _upstream_main(table["down"].to_numpy(),
+                                                                         table["area_km2"].to_numpy())
+        use, down = NG.sourced(nogo) if coords == "sourced" else nogo, table["down"].to_numpy()
+        blk = NG.metrics(lg, pct, P, use, big, trained=trained_rows, up=up, down=down)
+        if blk["reaches_trained_on"]:   # the card was taught these reaches as runnable: memory, not precision
+            blk["including_trained_on"] = NG.metrics(lg, pct, P, use, big, up=up, down=down)
+        out["not_runnable"] = blk
     if neg_rows:  # labelled not-runnable test reaches give a real precision
         N = np.unique(np.concatenate(neg_rows))
         tp, fp = int((pct[P] >= 90).sum()), int((pct[N] >= 90).sum())
@@ -915,8 +932,12 @@ def evaluate(card: dict, table: pd.DataFrame, mapped: list[Mapped], split: dict,
 
 def evaluate_all(table: pd.DataFrame, mapped: list[Mapped], log=print) -> dict:
     """Every card on every split, with and without inferred-coordinate test sections."""
+    from . import nogo as NG
+
     splits = [json.loads(p.read_text()) for p in sorted(SPLITS_DIR.glob("*.json"))]
     table = scoring_table(table)
+    nr = NG.stretches(table)   # labels/not_runnable.toml (+ any not_runnable run label), placed once
+    log(f"eval: {len(nr)} known not-runnable stretches placed")
     res = []
     ref_mapped = None
     for card in list_cards(data_kind()):   # cards of another build keep their own results
@@ -927,12 +948,14 @@ def evaluate_all(table: pd.DataFrame, mapped: list[Mapped], log=print) -> dict:
             else:
                 mp = mapped
             for coords in ("any", "sourced"):
-                e = evaluate(card, table, mp, sp, coords)
+                e = evaluate(card, table, mp, sp, coords, nogo=nr or None)
                 res.append(e)
                 log(f"eval {card['id']} on {sp['name']} ({coords}): auc {e.get('auc')} "
                     f"median {e.get('median_pct')} rivers {e.get('test_rivers')}")
     out = {"created": dt.datetime.now().isoformat(timespec="minutes"), "evaluations": res,
            "splits": [{k: v for k, v in sp.items() if k != "sections"} for sp in splits]}
+    if nr:   # the label set, and the same metrics on the cross-validated (out-of-fold) scores of every recipe
+        out["not_runnable"] = NG.summary_block(nr, table) | {"cv": NG.cv_metrics(table, mapped, nr)}
     evaluations_path().write_text(json.dumps(out, indent=1, ensure_ascii=False) + "\n")
     return out
 

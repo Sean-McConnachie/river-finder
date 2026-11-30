@@ -1,5 +1,5 @@
 {
- "created": "2026-11-29T21:05",
+ "created": "2026-11-30T07:32",
  "evaluations": [
   {
    "model": "baseline-flow-1m",
@@ -17,6 +17,53 @@
    "recall_top10": 0.842,
    "recall_top5": 0.628,
    "lift_top10": 8.42,
+   "not_runnable": {
+    "stretches": 3,
+    "reaches": 4,
+    "reaches_trained_on": 0,
+    "positives": 4373,
+    "auc_vs_not_runnable": 0.8992,
+    "median_pct": 88.1,
+    "share_top10": 0.0,
+    "share_top5": 0.0,
+    "recall_top10": 0.842,
+    "precision_top10_labelled": 1.0,
+    "precision_top10_balanced": 1.0,
+    "below_neighbours": 0.0,
+    "median_contrast_pct": 0.0,
+    "per_stretch": [
+     {
+      "id": "riverguide:5d16ba7b7b83b60017c668ec:t0",
+      "river": "Tarawera River",
+      "name": "Tarawera Falls and the sump above them",
+      "source": "riverguide text",
+      "coords": "inferred",
+      "reaches": 1,
+      "pct": 88.7,
+      "neighbours_pct": 88.7
+     },
+     {
+      "id": "riverguide:5d16ba7b7b83b60017c668ac:t0",
+      "river": "Nevis River",
+      "name": "Slot Gorge",
+      "source": "riverguide text",
+      "coords": "inferred",
+      "reaches": 2,
+      "pct": 88.1,
+      "neighbours_pct": 88.1
+     },
+     {
+      "id": "riverguide:610f5d5e0c6b920d29d9389e:c6a53fb6",
+      "river": "Teviot River",
+      "name": "Wolfs Portage",
+      "source": "riverguide marker",
+      "coords": "sourced",
+      "reaches": 1,
+      "pct": 81.4,
+      "neighbours_pct": 81.4
+     }
+    ]
+   },
    "rivers": [
     {
      "key": "Buller River | West Coast",
@@ -893,6 +940,33 @@
    "recall_top10": 0.855,
    "recall_top5": 0.622,
    "lift_top10": 8.55,
+   "not_runnable": {
+    "stretches": 1,
+    "reaches": 1,
+    "reaches_trained_on": 0,
+    "positives": 2740,
+    "auc_vs_not_runnable": 0.9613,
+    "median_pct": 81.4,
+    "share_top10": 0.0,
+    "share_top5": 0.0,
+    "recall_top10": 0.855,
+    "precision_top10_labelled": 1.0,
+    "precision_top10_balanced": 1.0,
+    "below_neighbours": 0.0,
+    "median_contrast_pct": 0.0,
+    "per_stretch": [
+     {
+      "id": "riverguide:610f5d5e0c6b920d29d9389e:c6a53fb6",
+      "river": "Teviot River",
+      "name": "Wolfs Portage",
+      "source": "riverguide marker",
+      "coords": "sourced",
+      "reaches": 1,
+      "pct": 81.4,
+      "neighbours_pct": 81.4
+     }
+    ]
+   },
    "rivers": [
     {
      "key": "Buller River | West Coast",
@@ -1551,6 +1625,53 @@
    "recall_top10": 0.0,
    "recall_top5": 0.0,
    "lift_top10": 0.0,
+   "not_runnable": {
+    "stretches": 3,
+    "reaches": 4,
+    "reaches_trained_on": 0,
+    "positives": 12,
+    "auc_vs_not_runnable": 0.2292,
+    "median_pct": 86.5,
+    "share_top10": 0.0,
+    "share_top5": 0.0,
+    "recall_top10": 0.0,
+    "precision_top10_labelled": 0.0,
+    "precision_top10_balanced": null,
+    "below_neighbours": 0.0,
+    "median_contrast_pct": 0.0,
+    "per_stretch": [
+     {
+      "id": "riverguide:5d16ba7b7b83b60017c668ec:t0",
+      "river": "Tarawera River",
+      "name": "Tarawera Falls and the sump above them",
+      "source": "riverguide text",
+      "coords": "inferred",
+      "reaches": 1,
+      "pct": 87.1,
+      "neighbours_pct": 87.1
+     },
+     {
+      "id": "riverguide:5d16ba7b7b83b60017c668ac:t0",
+      "river": "Nevis River",
+      "name": "Slot Gorge",
+      "source": "riverguide text",
+      "coords": "inferred",
+      "reaches": 2,
+      "pct": 86.5,
+      "neighbours_pct": 86.5
+     },
+     {
+      "id": "riverguide:610f5d5e0c6b920d29d9389e:c6a53fb6",
+      "river": "Teviot River",
+      "name": "Wolfs Portage",
+      "source": "riverguide marker",
+      "coords": "sourced",
+      "reaches": 1,
+      "pct": 79.7,
+      "neighbours_pct": 79.7
+     }
+    ]
+   },
    "rivers": [
     {
      "key": "Mangakarengorengo River | kaimai",
@@ -1595,6 +1716,33 @@
    "recall_top10": 0.0,
    "recall_top5": 0.0,
    "lift_top10": 0.0,
+   "not_runnable": {
+    "stretches": 1,
+    "reaches": 1,
+    "reaches_trained_on": 0,
+    "positives": 12,
+    "auc_vs_not_runnable": 0.9167,
+    "median_pct": 79.7,
+    "share_top10": 0.0,
+    "share_top5": 0.0,
+    "recall_top10": 0.0,
+    "precision_top10_labelled": 0.0,
+    "precision_top10_balanced": null,
+    "below_neighbours": 0.0,
+    "median_contrast_pct": 0.0,
+    "per_stretch": [
+     {
+      "id": "riverguide:610f5d5e0c6b920d29d9389e:c6a53fb6",
+      "river": "Teviot River",
+      "name": "Wolfs Portage",
+      "source": "riverguide marker",
+      "coords": "sourced",
+      "reaches": 1,
+      "pct": 79.7,
+      "neighbours_pct": 79.7
+     }
+    ]
+   },
    "rivers": [
     {
      "key": "Mangakarengorengo River | kaimai",
@@ -1639,6 +1787,59 @@
    "recall_top10": 0.917,
    "recall_top5": 0.804,
    "lift_top10": 9.17,
+   "not_runnable": {
+    "stretches": 0,
+    "reaches": 0,
+    "reaches_trained_on": 4,
+    "positives": 4373,
+    "including_trained_on": {
+     "stretches": 3,
+     "reaches": 4,
+     "reaches_trained_on": 0,
+     "positives": 4373,
+     "auc_vs_not_runnable": 0.0497,
+     "median_pct": 100.0,
+     "share_top10": 1.0,
+     "share_top5": 1.0,
+     "recall_top10": 0.917,
+     "precision_top10_labelled": 0.999,
+     "precision_top10_balanced": 0.478,
+     "below_neighbours": 0.0,
+     "median_contrast_pct": 0.0,
+     "per_stretch": [
+      {
+       "id": "riverguide:5d16ba7b7b83b60017c668ec:t0",
+       "river": "Tarawera River",
+       "name": "Tarawera Falls and the sump above them",
+       "source": "riverguide text",
+       "coords": "inferred",
+       "reaches": 1,
+       "pct": 100.0,
+       "neighbours_pct": 100.0
+      },
+      {
+       "id": "riverguide:5d16ba7b7b83b60017c668ac:t0",
+       "river": "Nevis River",
+       "name": "Slot Gorge",
+       "source": "riverguide text",
+       "coords": "inferred",
+       "reaches": 2,
+       "pct": 100.0,
+       "neighbours_pct": 100.0
+      },
+      {
+       "id": "riverguide:610f5d5e0c6b920d29d9389e:c6a53fb6",
+       "river": "Teviot River",
+       "name": "Wolfs Portage",
+       "source": "riverguide marker",
+       "coords": "sourced",
+       "reaches": 1,
+       "pct": 100.0,
+       "neighbours_pct": 100.0
+      }
+     ]
+    }
+   },
    "rivers": [
     {
      "key": "Hokitika River | West Coast",
@@ -2515,6 +2716,39 @@
    "recall_top10": 0.945,
    "recall_top5": 0.875,
    "lift_top10": 9.45,
+   "not_runnable": {
+    "stretches": 0,
+    "reaches": 0,
+    "reaches_trained_on": 1,
+    "positives": 2740,
+    "including_trained_on": {
+     "stretches": 1,
+     "reaches": 1,
+     "reaches_trained_on": 0,
+     "positives": 2740,
+     "auc_vs_not_runnable": 0.0609,
+     "median_pct": 100.0,
+     "share_top10": 1.0,
+     "share_top5": 1.0,
+     "recall_top10": 0.945,
+     "precision_top10_labelled": 0.9996,
+     "precision_top10_balanced": 0.486,
+     "below_neighbours": 0.0,
+     "median_contrast_pct": 0.0,
+     "per_stretch": [
+      {
+       "id": "riverguide:610f5d5e0c6b920d29d9389e:c6a53fb6",
+       "river": "Teviot River",
+       "name": "Wolfs Portage",
+       "source": "riverguide marker",
+       "coords": "sourced",
+       "reaches": 1,
+       "pct": 100.0,
+       "neighbours_pct": 100.0
+      }
+     ]
+    }
+   },
    "rivers": [
     {
      "key": "Hokitika River | West Coast",
@@ -3173,6 +3407,59 @@
    "recall_top10": 1.0,
    "recall_top5": 1.0,
    "lift_top10": 10.0,
+   "not_runnable": {
+    "stretches": 0,
+    "reaches": 0,
+    "reaches_trained_on": 4,
+    "positives": 12,
+    "including_trained_on": {
+     "stretches": 3,
+     "reaches": 4,
+     "reaches_trained_on": 0,
+     "positives": 12,
+     "auc_vs_not_runnable": 0.1042,
+     "median_pct": 100.0,
+     "share_top10": 1.0,
+     "share_top5": 1.0,
+     "recall_top10": 1.0,
+     "precision_top10_labelled": 0.75,
+     "precision_top10_balanced": 0.5,
+     "below_neighbours": 0.333,
+     "median_contrast_pct": 0.0,
+     "per_stretch": [
+      {
+       "id": "riverguide:5d16ba7b7b83b60017c668ec:t0",
+       "river": "Tarawera River",
+       "name": "Tarawera Falls and the sump above them",
+       "source": "riverguide text",
+       "coords": "inferred",
+       "reaches": 1,
+       "pct": 99.9,
+       "neighbours_pct": 100.0
+      },
+      {
+       "id": "riverguide:5d16ba7b7b83b60017c668ac:t0",
+       "river": "Nevis River",
+       "name": "Slot Gorge",
+       "source": "riverguide text",
+       "coords": "inferred",
+       "reaches": 2,
+       "pct": 100.0,
+       "neighbours_pct": 99.9
+      },
+      {
+       "id": "riverguide:610f5d5e0c6b920d29d9389e:c6a53fb6",
+       "river": "Teviot River",
+       "name": "Wolfs Portage",
+       "source": "riverguide marker",
+       "coords": "sourced",
+       "reaches": 1,
+       "pct": 100.0,
+       "neighbours_pct": 100.0
+      }
+     ]
+    }
+   },
    "rivers": [
     {
      "key": "Mangakarengorengo River | kaimai",
@@ -3217,6 +3504,39 @@
    "recall_top10": 1.0,
    "recall_top5": 1.0,
    "lift_top10": 10.0,
+   "not_runnable": {
+    "stretches": 0,
+    "reaches": 0,
+    "reaches_trained_on": 1,
+    "positives": 12,
+    "including_trained_on": {
+     "stretches": 1,
+     "reaches": 1,
+     "reaches_trained_on": 0,
+     "positives": 12,
+     "auc_vs_not_runnable": 0.0833,
+     "median_pct": 100.0,
+     "share_top10": 1.0,
+     "share_top5": 1.0,
+     "recall_top10": 1.0,
+     "precision_top10_labelled": 0.9231,
+     "precision_top10_balanced": 0.5,
+     "below_neighbours": 0.0,
+     "median_contrast_pct": 0.0,
+     "per_stretch": [
+      {
+       "id": "riverguide:610f5d5e0c6b920d29d9389e:c6a53fb6",
+       "river": "Teviot River",
+       "name": "Wolfs Portage",
+       "source": "riverguide marker",
+       "coords": "sourced",
+       "reaches": 1,
+       "pct": 100.0,
+       "neighbours_pct": 100.0
+      }
+     ]
+    }
+   },
    "rivers": [
     {
      "key": "Mangakarengorengo River | kaimai",
@@ -3261,6 +3581,59 @@
    "recall_top10": 0.928,
    "recall_top5": 0.85,
    "lift_top10": 9.28,
+   "not_runnable": {
+    "stretches": 0,
+    "reaches": 0,
+    "reaches_trained_on": 4,
+    "positives": 4373,
+    "including_trained_on": {
+     "stretches": 3,
+     "reaches": 4,
+     "reaches_trained_on": 0,
+     "positives": 4373,
+     "auc_vs_not_runnable": 0.0786,
+     "median_pct": 100.0,
+     "share_top10": 1.0,
+     "share_top5": 1.0,
+     "recall_top10": 0.928,
+     "precision_top10_labelled": 0.999,
+     "precision_top10_balanced": 0.481,
+     "below_neighbours": 0.0,
+     "median_contrast_pct": 0.0,
+     "per_stretch": [
+      {
+       "id": "riverguide:5d16ba7b7b83b60017c668ec:t0",
+       "river": "Tarawera River",
+       "name": "Tarawera Falls and the sump above them",
+       "source": "riverguide text",
+       "coords": "inferred",
+       "reaches": 1,
+       "pct": 100.0,
+       "neighbours_pct": 100.0
+      },
+      {
+       "id": "riverguide:5d16ba7b7b83b60017c668ac:t0",
+       "river": "Nevis River",
+       "name": "Slot Gorge",
+       "source": "riverguide text",
+       "coords": "inferred",
+       "reaches": 2,
+       "pct": 100.0,
+       "neighbours_pct": 100.0
+      },
+      {
+       "id": "riverguide:610f5d5e0c6b920d29d9389e:c6a53fb6",
+       "river": "Teviot River",
+       "name": "Wolfs Portage",
+       "source": "riverguide marker",
+       "coords": "sourced",
+       "reaches": 1,
+       "pct": 100.0,
+       "neighbours_pct": 100.0
+      }
+     ]
+    }
+   },
    "rivers": [
     {
      "key": "Manuherikia River | Otago",
@@ -4137,6 +4510,39 @@
    "recall_top10": 0.962,
    "recall_top5": 0.916,
    "lift_top10": 9.62,
+   "not_runnable": {
+    "stretches": 0,
+    "reaches": 0,
+    "reaches_trained_on": 1,
+    "positives": 2740,
+    "including_trained_on": {
+     "stretches": 1,
+     "reaches": 1,
+     "reaches_trained_on": 0,
+     "positives": 2740,
+     "auc_vs_not_runnable": 0.0431,
+     "median_pct": 100.0,
+     "share_top10": 1.0,
+     "share_top5": 1.0,
+     "recall_top10": 0.962,
+     "precision_top10_labelled": 0.9996,
+     "precision_top10_balanced": 0.49,
+     "below_neighbours": 0.0,
+     "median_contrast_pct": 0.0,
+     "per_stretch": [
+      {
+       "id": "riverguide:610f5d5e0c6b920d29d9389e:c6a53fb6",
+       "river": "Teviot River",
+       "name": "Wolfs Portage",
+       "source": "riverguide marker",
+       "coords": "sourced",
+       "reaches": 1,
+       "pct": 100.0,
+       "neighbours_pct": 100.0
+      }
+     ]
+    }
+   },
    "rivers": [
     {
      "key": "Hurunui River | Canterbury",
@@ -4795,6 +5201,59 @@
    "recall_top10": 1.0,
    "recall_top5": 0.917,
    "lift_top10": 10.0,
+   "not_runnable": {
+    "stretches": 0,
+    "reaches": 0,
+    "reaches_trained_on": 4,
+    "positives": 12,
+    "including_trained_on": {
+     "stretches": 3,
+     "reaches": 4,
+     "reaches_trained_on": 0,
+     "positives": 12,
+     "auc_vs_not_runnable": 0.0,
+     "median_pct": 99.9,
+     "share_top10": 1.0,
+     "share_top5": 1.0,
+     "recall_top10": 1.0,
+     "precision_top10_labelled": 0.75,
+     "precision_top10_balanced": 0.5,
+     "below_neighbours": 0.0,
+     "median_contrast_pct": 0.0,
+     "per_stretch": [
+      {
+       "id": "riverguide:5d16ba7b7b83b60017c668ec:t0",
+       "river": "Tarawera River",
+       "name": "Tarawera Falls and the sump above them",
+       "source": "riverguide text",
+       "coords": "inferred",
+       "reaches": 1,
+       "pct": 99.9,
+       "neighbours_pct": 99.9
+      },
+      {
+       "id": "riverguide:5d16ba7b7b83b60017c668ac:t0",
+       "river": "Nevis River",
+       "name": "Slot Gorge",
+       "source": "riverguide text",
+       "coords": "inferred",
+       "reaches": 2,
+       "pct": 99.9,
+       "neighbours_pct": 99.9
+      },
+      {
+       "id": "riverguide:610f5d5e0c6b920d29d9389e:c6a53fb6",
+       "river": "Teviot River",
+       "name": "Wolfs Portage",
+       "source": "riverguide marker",
+       "coords": "sourced",
+       "reaches": 1,
+       "pct": 100.0,
+       "neighbours_pct": 99.9
+      }
+     ]
+    }
+   },
    "rivers": [
     {
      "key": "Mangakarengorengo River | kaimai",
@@ -4839,6 +5298,39 @@
    "recall_top10": 1.0,
    "recall_top5": 0.917,
    "lift_top10": 10.0,
+   "not_runnable": {
+    "stretches": 0,
+    "reaches": 0,
+    "reaches_trained_on": 1,
+    "positives": 12,
+    "including_trained_on": {
+     "stretches": 1,
+     "reaches": 1,
+     "reaches_trained_on": 0,
+     "positives": 12,
+     "auc_vs_not_runnable": 0.0,
+     "median_pct": 100.0,
+     "share_top10": 1.0,
+     "share_top5": 1.0,
+     "recall_top10": 1.0,
+     "precision_top10_labelled": 0.9231,
+     "precision_top10_balanced": 0.5,
+     "below_neighbours": 0.0,
+     "median_contrast_pct": 0.1,
+     "per_stretch": [
+      {
+       "id": "riverguide:610f5d5e0c6b920d29d9389e:c6a53fb6",
+       "river": "Teviot River",
+       "name": "Wolfs Portage",
+       "source": "riverguide marker",
+       "coords": "sourced",
+       "reaches": 1,
+       "pct": 100.0,
+       "neighbours_pct": 99.9
+      }
+     ]
+    }
+   },
    "rivers": [
     {
      "key": "Mangakarengorengo River | kaimai",
@@ -5091,5 +5583,550 @@
     "Mangakarengorengo River | kaimai"
    ]
   }
- ]
+ ],
+ "not_runnable": {
+  "labels": "labels/not_runnable.toml",
+  "version": "2026-11-30",
+  "stretches": 3,
+  "reaches": 4,
+  "by_source": {
+   "riverguide text": 2,
+   "riverguide marker": 1
+  },
+  "by_coords": {
+   "inferred": 2,
+   "sourced": 1
+  },
+  "note": "Not-runnable stretches measure the models only (not in training). Few stretches: read the numbers as anecdotes, not as a precision estimate.",
+  "cv": {
+   "flow": {
+    "stretches": 3,
+    "reaches": 4,
+    "reaches_trained_on": 0,
+    "positives": 14695,
+    "auc_vs_not_runnable": 0.8545,
+    "median_pct": 88.08,
+    "share_top10": 0.0,
+    "share_top5": 0.0,
+    "recall_top10": 0.7734,
+    "precision_top10_labelled": 1.0,
+    "precision_top10_balanced": 1.0,
+    "below_neighbours": 0.0,
+    "median_contrast_pct": 0.0,
+    "repeats": 5,
+    "per_stretch": [
+     {
+      "id": "riverguide:5d16ba7b7b83b60017c668ec:t0",
+      "river": "Tarawera River",
+      "name": "Tarawera Falls and the sump above them",
+      "source": "riverguide text",
+      "coords": "inferred",
+      "reaches": 1,
+      "pct": 88.8,
+      "neighbours_pct": 88.8
+     },
+     {
+      "id": "riverguide:5d16ba7b7b83b60017c668ac:t0",
+      "river": "Nevis River",
+      "name": "Slot Gorge",
+      "source": "riverguide text",
+      "coords": "inferred",
+      "reaches": 2,
+      "pct": 88.1,
+      "neighbours_pct": 88.1
+     },
+     {
+      "id": "riverguide:610f5d5e0c6b920d29d9389e:c6a53fb6",
+      "river": "Teviot River",
+      "name": "Wolfs Portage",
+      "source": "riverguide marker",
+      "coords": "sourced",
+      "reaches": 1,
+      "pct": 81.2,
+      "neighbours_pct": 81.2
+     }
+    ]
+   },
+   "grad_flow": {
+    "stretches": 3,
+    "reaches": 4,
+    "reaches_trained_on": 0,
+    "positives": 14695,
+    "auc_vs_not_runnable": 0.8448,
+    "median_pct": 88.14,
+    "share_top10": 0.15,
+    "share_top5": 0.0,
+    "recall_top10": 0.7738,
+    "precision_top10_labelled": 0.9999,
+    "precision_top10_balanced": 0.8536,
+    "below_neighbours": 0.0,
+    "median_contrast_pct": 0.24,
+    "repeats": 5,
+    "per_stretch": [
+     {
+      "id": "riverguide:5d16ba7b7b83b60017c668ec:t0",
+      "river": "Tarawera River",
+      "name": "Tarawera Falls and the sump above them",
+      "source": "riverguide text",
+      "coords": "inferred",
+      "reaches": 1,
+      "pct": 89.9,
+      "neighbours_pct": 88.9
+     },
+     {
+      "id": "riverguide:5d16ba7b7b83b60017c668ac:t0",
+      "river": "Nevis River",
+      "name": "Slot Gorge",
+      "source": "riverguide text",
+      "coords": "inferred",
+      "reaches": 2,
+      "pct": 88.1,
+      "neighbours_pct": 87.9
+     },
+     {
+      "id": "riverguide:610f5d5e0c6b920d29d9389e:c6a53fb6",
+      "river": "Teviot River",
+      "name": "Wolfs Portage",
+      "source": "riverguide marker",
+      "coords": "sourced",
+      "reaches": 1,
+      "pct": 81.2,
+      "neighbours_pct": 81.1
+     }
+    ]
+   },
+   "logit13": {
+    "stretches": 3,
+    "reaches": 4,
+    "reaches_trained_on": 0,
+    "positives": 14695,
+    "auc_vs_not_runnable": 0.6043,
+    "median_pct": 95.96,
+    "share_top10": 0.75,
+    "share_top5": 0.5,
+    "recall_top10": 0.8792,
+    "precision_top10_labelled": 0.9998,
+    "precision_top10_balanced": 0.5398,
+    "below_neighbours": 0.333,
+    "median_contrast_pct": 1.16,
+    "repeats": 5,
+    "per_stretch": [
+     {
+      "id": "riverguide:5d16ba7b7b83b60017c668ec:t0",
+      "river": "Tarawera River",
+      "name": "Tarawera Falls and the sump above them",
+      "source": "riverguide text",
+      "coords": "inferred",
+      "reaches": 1,
+      "pct": 82.8,
+      "neighbours_pct": 93.2
+     },
+     {
+      "id": "riverguide:5d16ba7b7b83b60017c668ac:t0",
+      "river": "Nevis River",
+      "name": "Slot Gorge",
+      "source": "riverguide text",
+      "coords": "inferred",
+      "reaches": 2,
+      "pct": 98.6,
+      "neighbours_pct": 96.9
+     },
+     {
+      "id": "riverguide:610f5d5e0c6b920d29d9389e:c6a53fb6",
+      "river": "Teviot River",
+      "name": "Wolfs Portage",
+      "source": "riverguide marker",
+      "coords": "sourced",
+      "reaches": 1,
+      "pct": 93.7,
+      "neighbours_pct": 92.6
+     }
+    ]
+   },
+   "logit_plus": {
+    "stretches": 3,
+    "reaches": 4,
+    "reaches_trained_on": 0,
+    "positives": 14695,
+    "auc_vs_not_runnable": 0.7501,
+    "median_pct": 92.4,
+    "share_top10": 0.5,
+    "share_top5": 0.5,
+    "recall_top10": 0.8832,
+    "precision_top10_labelled": 0.9998,
+    "precision_top10_balanced": 0.6384,
+    "below_neighbours": 0.333,
+    "median_contrast_pct": 1.6,
+    "repeats": 5,
+    "per_stretch": [
+     {
+      "id": "riverguide:5d16ba7b7b83b60017c668ec:t0",
+      "river": "Tarawera River",
+      "name": "Tarawera Falls and the sump above them",
+      "source": "riverguide text",
+      "coords": "inferred",
+      "reaches": 1,
+      "pct": 87.1,
+      "neighbours_pct": 94.1
+     },
+     {
+      "id": "riverguide:5d16ba7b7b83b60017c668ac:t0",
+      "river": "Nevis River",
+      "name": "Slot Gorge",
+      "source": "riverguide text",
+      "coords": "inferred",
+      "reaches": 2,
+      "pct": 97.0,
+      "neighbours_pct": 95.3
+     },
+     {
+      "id": "riverguide:610f5d5e0c6b920d29d9389e:c6a53fb6",
+      "river": "Teviot River",
+      "name": "Wolfs Portage",
+      "source": "riverguide marker",
+      "coords": "sourced",
+      "reaches": 1,
+      "pct": 88.1,
+      "neighbours_pct": 86.4
+     }
+    ]
+   },
+   "gbm13": {
+    "stretches": 3,
+    "reaches": 4,
+    "reaches_trained_on": 0,
+    "positives": 14695,
+    "auc_vs_not_runnable": 0.5397,
+    "median_pct": 97.62,
+    "share_top10": 1.0,
+    "share_top5": 0.8,
+    "recall_top10": 0.8816,
+    "precision_top10_labelled": 0.9997,
+    "precision_top10_balanced": 0.4686,
+    "below_neighbours": 0.4,
+    "median_contrast_pct": 0.06,
+    "repeats": 5,
+    "per_stretch": [
+     {
+      "id": "riverguide:5d16ba7b7b83b60017c668ec:t0",
+      "river": "Tarawera River",
+      "name": "Tarawera Falls and the sump above them",
+      "source": "riverguide text",
+      "coords": "inferred",
+      "reaches": 1,
+      "pct": 93.4,
+      "neighbours_pct": 95.6
+     },
+     {
+      "id": "riverguide:5d16ba7b7b83b60017c668ac:t0",
+      "river": "Nevis River",
+      "name": "Slot Gorge",
+      "source": "riverguide text",
+      "coords": "inferred",
+      "reaches": 2,
+      "pct": 98.1,
+      "neighbours_pct": 97.9
+     },
+     {
+      "id": "riverguide:610f5d5e0c6b920d29d9389e:c6a53fb6",
+      "river": "Teviot River",
+      "name": "Wolfs Portage",
+      "source": "riverguide marker",
+      "coords": "sourced",
+      "reaches": 1,
+      "pct": 97.7,
+      "neighbours_pct": 97.2
+     }
+    ]
+   },
+   "gbm_terrain": {
+    "stretches": 3,
+    "reaches": 4,
+    "reaches_trained_on": 0,
+    "positives": 14695,
+    "auc_vs_not_runnable": 0.5602,
+    "median_pct": 96.84,
+    "share_top10": 0.85,
+    "share_top5": 0.6,
+    "recall_top10": 0.8926,
+    "precision_top10_labelled": 0.9998,
+    "precision_top10_balanced": 0.5146,
+    "below_neighbours": 0.3998,
+    "median_contrast_pct": 0.14,
+    "repeats": 5,
+    "per_stretch": [
+     {
+      "id": "riverguide:5d16ba7b7b83b60017c668ec:t0",
+      "river": "Tarawera River",
+      "name": "Tarawera Falls and the sump above them",
+      "source": "riverguide text",
+      "coords": "inferred",
+      "reaches": 1,
+      "pct": 94.3,
+      "neighbours_pct": 95.0
+     },
+     {
+      "id": "riverguide:5d16ba7b7b83b60017c668ac:t0",
+      "river": "Nevis River",
+      "name": "Slot Gorge",
+      "source": "riverguide text",
+      "coords": "inferred",
+      "reaches": 2,
+      "pct": 99.1,
+      "neighbours_pct": 99.1
+     },
+     {
+      "id": "riverguide:610f5d5e0c6b920d29d9389e:c6a53fb6",
+      "river": "Teviot River",
+      "name": "Wolfs Portage",
+      "source": "riverguide marker",
+      "coords": "sourced",
+      "reaches": 1,
+      "pct": 91.0,
+      "neighbours_pct": 89.7
+     }
+    ]
+   },
+   "gbm_osm": {
+    "stretches": 3,
+    "reaches": 4,
+    "reaches_trained_on": 0,
+    "positives": 14695,
+    "auc_vs_not_runnable": 0.5114,
+    "median_pct": 97.74,
+    "share_top10": 0.9,
+    "share_top5": 0.7,
+    "recall_top10": 0.8936,
+    "precision_top10_labelled": 0.9997,
+    "precision_top10_balanced": 0.5006,
+    "below_neighbours": 0.0,
+    "median_contrast_pct": 0.84,
+    "repeats": 5,
+    "per_stretch": [
+     {
+      "id": "riverguide:5d16ba7b7b83b60017c668ec:t0",
+      "river": "Tarawera River",
+      "name": "Tarawera Falls and the sump above them",
+      "source": "riverguide text",
+      "coords": "inferred",
+      "reaches": 1,
+      "pct": 96.7,
+      "neighbours_pct": 95.4
+     },
+     {
+      "id": "riverguide:5d16ba7b7b83b60017c668ac:t0",
+      "river": "Nevis River",
+      "name": "Slot Gorge",
+      "source": "riverguide text",
+      "coords": "inferred",
+      "reaches": 2,
+      "pct": 99.1,
+      "neighbours_pct": 98.8
+     },
+     {
+      "id": "riverguide:610f5d5e0c6b920d29d9389e:c6a53fb6",
+      "river": "Teviot River",
+      "name": "Wolfs Portage",
+      "source": "riverguide marker",
+      "coords": "sourced",
+      "reaches": 1,
+      "pct": 91.6,
+      "neighbours_pct": 90.2
+     }
+    ]
+   },
+   "gbm_xsec": {
+    "stretches": 3,
+    "reaches": 4,
+    "reaches_trained_on": 0,
+    "positives": 14695,
+    "auc_vs_not_runnable": 0.6738,
+    "median_pct": 96.12,
+    "share_top10": 1.0,
+    "share_top5": 0.6,
+    "recall_top10": 0.8962,
+    "precision_top10_labelled": 0.9997,
+    "precision_top10_balanced": 0.4724,
+    "below_neighbours": 0.5334,
+    "median_contrast_pct": -0.06,
+    "repeats": 5,
+    "per_stretch": [
+     {
+      "id": "riverguide:5d16ba7b7b83b60017c668ec:t0",
+      "river": "Tarawera River",
+      "name": "Tarawera Falls and the sump above them",
+      "source": "riverguide text",
+      "coords": "inferred",
+      "reaches": 1,
+      "pct": 93.1,
+      "neighbours_pct": 95.3
+     },
+     {
+      "id": "riverguide:5d16ba7b7b83b60017c668ac:t0",
+      "river": "Nevis River",
+      "name": "Slot Gorge",
+      "source": "riverguide text",
+      "coords": "inferred",
+      "reaches": 2,
+      "pct": 97.2,
+      "neighbours_pct": 96.8
+     },
+     {
+      "id": "riverguide:610f5d5e0c6b920d29d9389e:c6a53fb6",
+      "river": "Teviot River",
+      "name": "Wolfs Portage",
+      "source": "riverguide marker",
+      "coords": "sourced",
+      "reaches": 1,
+      "pct": 95.0,
+      "neighbours_pct": 94.4
+     }
+    ]
+   },
+   "gbm_xsec_geo2": {
+    "stretches": 3,
+    "reaches": 4,
+    "reaches_trained_on": 0,
+    "positives": 14695,
+    "auc_vs_not_runnable": 0.6891,
+    "median_pct": 96.58,
+    "share_top10": 1.0,
+    "share_top5": 0.85,
+    "recall_top10": 0.9118,
+    "precision_top10_labelled": 0.9997,
+    "precision_top10_balanced": 0.477,
+    "below_neighbours": 0.333,
+    "median_contrast_pct": 0.64,
+    "repeats": 5,
+    "per_stretch": [
+     {
+      "id": "riverguide:5d16ba7b7b83b60017c668ec:t0",
+      "river": "Tarawera River",
+      "name": "Tarawera Falls and the sump above them",
+      "source": "riverguide text",
+      "coords": "inferred",
+      "reaches": 1,
+      "pct": 96.1,
+      "neighbours_pct": 98.2
+     },
+     {
+      "id": "riverguide:5d16ba7b7b83b60017c668ac:t0",
+      "river": "Nevis River",
+      "name": "Slot Gorge",
+      "source": "riverguide text",
+      "coords": "inferred",
+      "reaches": 2,
+      "pct": 96.9,
+      "neighbours_pct": 95.8
+     },
+     {
+      "id": "riverguide:610f5d5e0c6b920d29d9389e:c6a53fb6",
+      "river": "Teviot River",
+      "name": "Wolfs Portage",
+      "source": "riverguide marker",
+      "coords": "sourced",
+      "reaches": 1,
+      "pct": 95.7,
+      "neighbours_pct": 94.4
+     }
+    ]
+   },
+   "logit_xsec": {
+    "stretches": 3,
+    "reaches": 4,
+    "reaches_trained_on": 0,
+    "positives": 14695,
+    "auc_vs_not_runnable": 0.7358,
+    "median_pct": 93.3,
+    "share_top10": 0.6,
+    "share_top5": 0.5,
+    "recall_top10": 0.8858,
+    "precision_top10_labelled": 0.9998,
+    "precision_top10_balanced": 0.6,
+    "below_neighbours": 0.333,
+    "median_contrast_pct": 0.28,
+    "repeats": 5,
+    "per_stretch": [
+     {
+      "id": "riverguide:5d16ba7b7b83b60017c668ec:t0",
+      "river": "Tarawera River",
+      "name": "Tarawera Falls and the sump above them",
+      "source": "riverguide text",
+      "coords": "inferred",
+      "reaches": 1,
+      "pct": 89.5,
+      "neighbours_pct": 94.5
+     },
+     {
+      "id": "riverguide:5d16ba7b7b83b60017c668ac:t0",
+      "river": "Nevis River",
+      "name": "Slot Gorge",
+      "source": "riverguide text",
+      "coords": "inferred",
+      "reaches": 2,
+      "pct": 97.5,
+      "neighbours_pct": 93.7
+     },
+     {
+      "id": "riverguide:610f5d5e0c6b920d29d9389e:c6a53fb6",
+      "river": "Teviot River",
+      "name": "Wolfs Portage",
+      "source": "riverguide marker",
+      "coords": "sourced",
+      "reaches": 1,
+      "pct": 88.0,
+      "neighbours_pct": 87.7
+     }
+    ]
+   },
+   "gbm_xy": {
+    "stretches": 3,
+    "reaches": 4,
+    "reaches_trained_on": 0,
+    "positives": 14695,
+    "auc_vs_not_runnable": 0.4413,
+    "median_pct": 99.06,
+    "share_top10": 0.95,
+    "share_top5": 0.75,
+    "recall_top10": 0.8764,
+    "precision_top10_labelled": 0.9997,
+    "precision_top10_balanced": 0.4816,
+    "below_neighbours": 0.0666,
+    "median_contrast_pct": 0.28,
+    "repeats": 5,
+    "per_stretch": [
+     {
+      "id": "riverguide:5d16ba7b7b83b60017c668ec:t0",
+      "river": "Tarawera River",
+      "name": "Tarawera Falls and the sump above them",
+      "source": "riverguide text",
+      "coords": "inferred",
+      "reaches": 1,
+      "pct": 99.7,
+      "neighbours_pct": 99.5
+     },
+     {
+      "id": "riverguide:5d16ba7b7b83b60017c668ac:t0",
+      "river": "Nevis River",
+      "name": "Slot Gorge",
+      "source": "riverguide text",
+      "coords": "inferred",
+      "reaches": 2,
+      "pct": 99.1,
+      "neighbours_pct": 98.8
+     },
+     {
+      "id": "riverguide:610f5d5e0c6b920d29d9389e:c6a53fb6",
+      "river": "Teviot River",
+      "name": "Wolfs Portage",
+      "source": "riverguide marker",
+      "coords": "sourced",
+      "reaches": 1,
+      "pct": 92.1,
+      "neighbours_pct": 90.4
+     }
+    ]
+   }
+  }
+ }
 }

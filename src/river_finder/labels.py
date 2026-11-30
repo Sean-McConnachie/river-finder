@@ -155,7 +155,22 @@ def parse_grade(text: str | None) -> float:
     return grade_info(text).value
 
 
+NOT_RUNNABLE_STATUS = "not_runnable"
+NOT_RUNNABLE_PATH = REPO_ROOT / "labels" / "not_runnable.toml"
+
+
+def status_of(status: str | None, grade: str | None) -> str:
+    """A label's status: as written ("runnable" | "not_runnable"), else "not_runnable" when the grade is an unrunnable
+    marker (``grade_info(...).not_runnable``: "X", "U", "portage", "unfahrbar" ...), else "runnable"."""
+    if status:
+        return str(status)
+    return NOT_RUNNABLE_STATUS if grade_info(grade).not_runnable else "runnable"
+
+
 def load_sections(path: Path | None = None) -> list[Section]:
+    """The ``[[section]]`` entries of a label file (default ``labels/known_runs.toml``). ``status`` may be left out:
+    it is then read from the grade (``status_of``). ``coords`` is "sourced" when the entry has a point, else "none";
+    a ``coords`` field in the file ("sourced" | "inferred") overrides it."""
     path = path or REPO_ROOT / "labels" / "known_runs.toml"
     if not path.exists():
         return []
@@ -163,9 +178,25 @@ def load_sections(path: Path | None = None) -> list[Section]:
     for d in tomllib.loads(path.read_text()).get("section", []):
         known = {f for f in Section.__dataclass_fields__ if f not in ("extra", "bbox", "coords")}
         kw = {k: (tuple(v) if isinstance(v, list) else v) for k, v in d.items() if k in known}
+        kw["status"] = status_of(kw.get("status"), kw.get("grade"))
         s = Section(**kw, extra={k: v for k, v in d.items() if k not in known})
         s.coords = "sourced" if (s.put_in or s.take_out or s.outlet) else "none"
+        if s.coords != "none" and d.get("coords") in ("sourced", "inferred"):
+            s.coords = d["coords"]
         out.append(s)
+    return out
+
+
+def load_not_runnable(path: Path | None = None) -> list[Section]:
+    """The known not-runnable stretches (``labels/not_runnable.toml``, written by ``nogo.build``; docs/not-runnable-
+    labels.md): portages and spots paddlers do not run, each with a point (or the ends of a portage path) and its
+    provenance. They are used to *measure* the models (``models.evaluate``'s ``not_runnable`` block) and are drawn red
+    on the map; ``models.all_sections`` leaves them out, so no card's training changes. Entries without a point, or
+    whose status is not "not_runnable", are dropped."""
+    out = []
+    for s in load_sections(path or NOT_RUNNABLE_PATH):
+        if s.status == NOT_RUNNABLE_STATUS and (s.put_in or s.take_out):
+            out.append(s)
     return out
 
 
@@ -392,7 +423,7 @@ def segment_labels(g: pd.DataFrame, region: str, sections: list[Section] | None 
     lab = np.full(len(g), -1)
     for k, s in enumerate(secs):
         idx = section_segments(g, s)
-        code = NOT_RUNNABLE if s.status == "not_runnable" else RUNNABLE
+        code = NOT_RUNNABLE if s.status == NOT_RUNNABLE_STATUS else RUNNABLE
         status[idx] = np.maximum(status[idx], code)
         gr = parse_grade(s.grade)
         if math.isfinite(gr):

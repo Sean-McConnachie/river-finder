@@ -140,7 +140,7 @@ Full detail: [countries/new-zealand/10-model-transfer.md](countries/new-zealand/
 |---|---|---|
 | Domain reaches (≥ 2 km², 1 m rebuild) | 667,796 (165,026 km) | `models/cv-1m/explore.json` |
 | Positive reaches / rivers | 14,699 (3,590 km) on 199 rivers: **2.2 %** of domain reaches | same |
-| Labelled not runnable | 0 | `models/cv-1m/results.json` |
+| Labelled not runnable | 0 in training; 3 stretches (4 reaches) to measure with, from 2026-11-30 ([../not-runnable-labels.md](../not-runnable-labels.md)) | `models/cv-1m/results.json`, `labels/not_runnable.toml` |
 | Sections | 346 (7 `known_runs.toml` + 339 research: 269 NZ RiverGuide, 62 packraftingtrips.nz, 8 other) | `labels/` |
 | Grades (research, grade_max) | 2: 71, 3: 95, 4: 108, 5: 57, 6: 7 | `labels/guide_research.json` |
 | Provenance | 274 published put-ins; 301 take-outs inferred | PLAN.md "Model versions" |

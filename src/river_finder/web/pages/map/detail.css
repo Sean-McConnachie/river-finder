@@ -57,3 +57,7 @@
 .det-rain-caveats { margin: 0; padding-left: 1.2em; display: grid; gap: 4px; font-size: var(--fs-sm); color: var(--muted); max-width: 75ch; }
 .det-rain-attr a { overflow-wrap: anywhere; }
 @media (max-width: 720px) { .det-rain-table th, .det-rain-table td { padding: 6px 7px; } .det-rain-table td.n, .det-rain-table th.n { padding-left: 8px; } }
+/* known no-go stretches in the river details (51-nogo.js) */
+.det-nogo-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-3); max-width: 75ch; }
+.det-nogo-item { display: grid; gap: var(--sp-1); padding: var(--sp-2) var(--sp-3); border-left: 3px solid var(--crit); background: var(--crit-soft); border-radius: var(--radius); min-width: 0; }
+.det-nogo-item p { margin: 0; }

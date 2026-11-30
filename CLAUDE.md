@@ -127,6 +127,9 @@ uv run river-finder ml table|explore|cv|page|audit  # ML: features, grouped repe
                                           # audit: top unlisted runs of a model -> models/audits/
 uv run river-finder models train --kind gbm --recipe gbm_terrain --name v3  # LightGBM registry card (+ v3.lgb.txt);
                                           # live card: v6 (recipe gbm_xsec_geo2), v5 (gbm_xsec) still selectable
+uv run river-finder nogo build              # known not-runnable stretches (guide portage/no-go records, grade signal) placed on
+                                          # the network -> labels/not_runnable.toml + <root>/nogo; precision metrics in models evaluate;
+                                          # red map layer (web data --only nogo; docs/not-runnable-labels.md)
 uv run river-finder geology lookup|features|experiment  # cross-country lithology classes rf_lith (config/geology/): unit
                                           # lookup audit, per-reach side table <root>/geology_rf.parquet (~5 min; v6 reads it),
                                           # recipe experiment (~35 min) (docs/geology-rf-lith.md)

@@ -389,6 +389,14 @@ def main(argv: list[str] | None = None) -> None:
     px.add_argument("step", choices=["fetch", "attach", "all"])
     px.add_argument("-o", "--out", type=Path, default=None,
                     help="attach: viewer directory to write <region>_x.txt / _falls.json into (default: as nz viewer)")
+    pg0 = sub.add_parser("nogo", help="known not-runnable stretches (portages, spots nobody runs) to measure the "
+                                      "models: build (guide markers and text, run labels, OSM portages -> "
+                                      "labels/not_runnable.toml + docs/audits/not-runnable-2026-11.md; "
+                                      "src/river_finder/nogo.py, docs/not-runnable-labels.md)")
+    pg0.add_argument("step", choices=["build"])
+    pg0.add_argument("--no-osm", action="store_true", help="build: leave OpenStreetMap (Overpass) out")
+    pg0.add_argument("--refresh", action="store_true", help="build: fetch the NZ RiverGuide list and Overpass again")
+    pg0.add_argument("--dry-run", action="store_true", help="build: print what would be written, write nothing")
     ph = sub.add_parser("hydro", help="hydro-diverted, regulated and reservoir reaches from config/hydro.toml: "
                                       "check (where each point snaps) | attach (data/nz/hydro.pkl; see "
                                       "src/river_finder/hydro.py, docs/hydro.md)")
@@ -458,11 +466,12 @@ def main(argv: list[str] | None = None) -> None:
                          "(--push to publish)")
     pw.add_argument("--push", action="store_true", help="pages: force-push the staged site to the gh-pages branch")
     pw.add_argument("--only", nargs="+",
-                    choices=["sections", "access", "gauges", "linz", "satellite", "hydro", "aerial", "geology"],
+                    choices=["sections", "access", "gauges", "linz", "satellite", "hydro", "aerial", "geology", "nogo"],
                     help="data: run only these steps (e.g. --only linz rebuilds <region>_linz.json from the cached "
                          "LINZ lines, no network; --only aerial writes <region>_aerial.json, the LINZ aerial photo "
                          "survey per reach, from s3://nz-imagery, no key; --only geology writes <region>_geo.json, "
-                         "the rock type of each reach's bed, walls and catchment, from <root>/geology_rf.parquet)")
+                         "the rock type of each reach's bed, walls and catchment, from <root>/geology_rf.parquet; "
+                         "--only nogo writes <region>_nogo.json, the known not-runnable stretches)")
     pw.add_argument("--refresh", action="store_true",
                     help="data: fetch cached source tables again (aerial: the STAC survey table and Basemaps layers)")
     pw.add_argument("--data", type=Path, default=None,
@@ -686,6 +695,12 @@ def main(argv: list[str] | None = None) -> None:
     if args.cmd == "hydro":
         _hydro(args)
         return
+    if args.cmd == "nogo":
+        from . import nogo
+
+        out = nogo.build(write=not args.dry_run, refresh=args.refresh, osm=not args.no_osm)
+        print(json.dumps(out["summary"], indent=1, ensure_ascii=False))
+        return
     if args.cmd == "web":
         from . import webapp
 
@@ -697,13 +712,15 @@ def main(argv: list[str] | None = None) -> None:
                 write_gauges,
                 write_geology,
                 write_hydro,
+                write_nogo,
                 write_satellite,
                 write_sections,
             )
 
             steps = {"sections": write_sections, "access": write_access, "gauges": write_gauges, "linz": write_linz,
                      "satellite": write_satellite, "hydro": write_hydro,
-                     "aerial": lambda d: write_aerial(d, refresh=args.refresh), "geology": write_geology}
+                     "aerial": lambda d: write_aerial(d, refresh=args.refresh), "geology": write_geology,
+                     "nogo": write_nogo}
             for k, step in steps.items():
                 if not args.only or k in args.only:
                     step(args.data)

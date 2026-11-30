@@ -157,8 +157,9 @@
       el("div", { class: "map-card-titles" }, el("span", { class: "rf-eyebrow", text: def.eyebrow || "" }), el("strong", { class: "map-card-title", text: def.title || "" })), close),
     ...[...(def.lines || []), ...(M.aerial?.lines(f) || []), ...(M.rain?.lines(f) || []), ...(M.catchment?.lines(f) || [])].filter(Boolean)
       .map((l) => el("div", { class: "map-card-line" }, l)),
-    RIVER_KINDS.has(f.kind) ? el("div", { class: "map-card-line map-card-safety" }, el("strong", { text: "Leads only: " }),
-      "not safety advice. ", el("a", { href: "#info", onclick: (e) => { e.preventDefault(); RF.go("info"); } }, "Disclaimer")) : null,
+    // replaceChildren writes a null as the text "null": leave the safety line out for other kinds instead
+    ...(RIVER_KINDS.has(f.kind) ? [el("div", { class: "map-card-line map-card-safety" }, el("strong", { text: "Leads only: " }),
+      "not safety advice. ", el("a", { href: "#info", onclick: (e) => { e.preventDefault(); RF.go("info"); } }, "Disclaimer"))] : []),
     actions);
     cardEl.hidden = false;
   }

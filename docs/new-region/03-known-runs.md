@@ -216,7 +216,7 @@ gives grades at medium water (V-s). Store the grade with its flow condition wher
 
 ### 3.5 Negative labels
 
-NZ has none (L12). Candidate negatives, from most to least reliable:
+NZ had none (L12); since 2026-11-30 it has 3 stretches (4 reaches) for measuring only, from the guide markers and text ([../not-runnable-labels.md](../not-runnable-labels.md); OSM portages were not reachable). Candidate negatives, from most to least reliable:
 
 | Kind | Example sources | Use |
 |---|---|---|

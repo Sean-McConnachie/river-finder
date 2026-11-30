@@ -1,7 +1,7 @@
 /* Full-screen river details (RF.detail renderers for "section", "run" and "reach"): summary, a stats
    table (with the LINZ aerial survey over the river, 47-aerial.js), the long profile (elevation and
-   height-to-area against distance), the rock type of the bed, walls and catchment (48-geology.js), a
-   flow-rate placeholder, put-in / take-out coordinates, hazards and links to sources. Renderers load their region through RF.data, so they work from any page. Owner: map agent. */
+   height-to-area against distance), the known no-go stretches on it (51-nogo.js), the rock type of the bed, walls
+   and catchment (48-geology.js), a flow-rate placeholder, put-in / take-out coordinates, hazards and links to sources. Renderers load their region through RF.data, so they work from any page. Owner: map agent. */
 (() => {
   "use strict";
   const RF = window.RF, M = RF.mapkit, { el, fmt, icon } = RF.util;
@@ -201,6 +201,7 @@
     const hy = RF.data.hydroOf(await RF.data.hydro(R.id), S, f.kind === "reach" ? [f.seg] : ms);
     const air = M.aerial ? M.aerial.of(await M.aerial.file(R.id), S, ms) : null; // 47-aerial.js; null without data
     const geo = M.geology ? await M.geology.file(R.id) : null;                     // 48-geology.js; null without data
+    const nogo = M.nogo ? M.nogo.on(await M.nogo.file(R.id), S, ms) : [];          // 51-nogo.js; [] without data
     const name = f.kind === "section" ? sec.river : f.name;
 
     // header
@@ -218,6 +219,7 @@
     if (f.kind === "run" && !(onSection && f.status === "candidate")) pills.append(el("span", { class: `rf-pill ${f.status === "candidate" ? "rf-pill--ok" : f.status === "heldout" ? "rf-pill--warn" : ""}`, text: f.status === "candidate" ? "Not in the guides" : f.status === "heldout" ? "Test river (held out)" : "In the guides" }));
     if (onSection) pills.append(el("span", { class: "rf-pill rf-pill--accent", text: `In the guides: overlaps ${onSection.river}${onSection.section ? ` (${onSection.section})` : ""}` }));
     if (approx) pills.append(el("span", { class: "rf-pill rf-pill--warn", text: "Approximate placement" }));
+    if (nogo.length) pills.append(el("span", { class: "rf-pill rf-pill--crit", text: nogo.length > 1 ? `${nogo.length} known no-go spots` : "Known no-go spot" }));
     if (hy && hy.frac >= 0.5) pills.append(el("span", { class: `rf-pill${hy.cls === "regulated" ? "" : " rf-pill--warn"}`, text: HYDRO_PILL[hy.cls] || hy.cls }));
     if (sec?.popularity) pills.append(el("span", { class: "rf-pill", text: sec.popularity }));
     if (sec?.time) pills.append(el("span", { class: "rf-pill", text: sec.time }));
@@ -248,6 +250,7 @@
     const body = [
       RF.safety.block("short"),
       el("div", { class: "det-summary" }, pills, ...desc, gen, apart, approxNote, hy ? hydroNote(hy) : null),
+      nogo.length ? M.nogo.section(nogo, R) : null,
       section("Key numbers", statsTable(st, score, air, rankRow(R, ms, sc?.pct?.length ? sc : null, f))),
       section("Long profile", ...profile(S, st.stem, highlight), stemNote),
       M.geology ? rockSection(geo, S, ms, st, f) : null,

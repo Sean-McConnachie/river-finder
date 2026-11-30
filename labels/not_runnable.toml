@@ -1,0 +1,72 @@
+# Known not-runnable stretches in New Zealand (rf-zmy.6, rf-hyg.14): portages and spots paddlers do not run.
+# Written by `river-finder nogo build` (src/river_finder/nogo.py) from the sources below, then reviewed; edit by hand
+# freely (a new build overwrites the file: move hand edits into nogo.py's TEXT_SPOTS / MARKER_SUMMARY first).
+# Used to MEASURE the models (models.evaluate "not_runnable"; docs/not-runnable-labels.md) and drawn red on the map.
+# Not in models.all_sections: no card's training and no cross-validation changes. The reaches upstream and downstream
+# of each stretch stay positive. Same layout as known_runs.toml ([lon, lat] WGS84; put_in = take_out for one spot).
+# coords: "sourced" = the source gives the place (a guide marker, an OSM way); "inferred" = from a named feature or
+# a distance in the guide text (approximate). snippet: a few words of the source; summary: our own words.
+# Licences: NZ RiverGuide CC BY-SA 3.0 NZ (credit: WWNZ and Graham Charles, NZ Whitewater 4th ed. 2006);
+# OpenStreetMap ODbL (© OpenStreetMap contributors).
+
+version = "2026-11-30"
+
+[[section]]
+id = "riverguide:5d16ba7b7b83b60017c668ec:t0"
+region = "Bay of Plenty"
+river = "Tarawera River"
+status = "not_runnable"
+kind = "sump and waterfall"
+name = "Tarawera Falls and the sump above them"
+put_in = [176.520444, -38.163044]
+take_out = [176.520444, -38.163044]
+coords = "inferred"
+method = "the mapped waterfall 'Tarawera Falls' (OSM)"
+source = "riverguide text"
+record = "riverguide:5d16ba7b7b83b60017c668ec"
+section_title = "Lake Tarawera to Tarawera Falls"
+url = "https://www.riverguide.co.nz/guides/kayaking/Lake%20Tarawera%20to%20Tarawera%20Falls/5d16ba7b7b83b60017c668ec"
+snippet = "sump"
+summary = "The guide's run ends where the river drops into a sump and then over Tarawera Falls. Placed at the falls as OpenStreetMap maps them."
+retrieved = "2026-11-30"
+reviewed = "2026-11-30 (agent, from the source text; needs a check by Sean)"
+
+[[section]]
+id = "riverguide:5d16ba7b7b83b60017c668ac:t0"
+region = "Otago"
+river = "Nevis River"
+status = "not_runnable"
+kind = "gorge portage"
+name = "Slot Gorge"
+put_in = [169.001857, -45.1564]
+take_out = [169.000568, -45.154877]
+coords = "inferred"
+method = "2.25-2.75 km below the published put-in"
+source = "riverguide text"
+record = "riverguide:5d16ba7b7b83b60017c668ac"
+section_title = "Nevis Crossing to Kawarau River"
+url = "https://www.riverguide.co.nz/guides/kayaking/Nevis%20Crossing%20to%20Kawarau%20River/5d16ba7b7b83b60017c668ac"
+snippet = "mandatory portage"
+summary = "The guide calls Slot Gorge a mandatory portage, about 2.5 km below the Nevis Crossing put-in. Placed by that distance along the river, so the spot is approximate."
+retrieved = "2026-11-30"
+reviewed = "2026-11-30 (agent, from the source text; needs a check by Sean)"
+
+[[section]]
+id = "riverguide:610f5d5e0c6b920d29d9389e:c6a53fb6"
+region = "Otago"
+river = "Teviot River"
+status = "not_runnable"
+kind = "portage"
+name = "Wolfs Portage"
+put_in = [169.581561, -45.549486]
+take_out = [169.581561, -45.549486]
+coords = "sourced"
+method = "NZ RiverGuide marker"
+source = "riverguide marker"
+record = "riverguide:610f5d5e0c6b920d29d9389e"
+section_title = "Teviot"
+url = "https://www.riverguide.co.nz/guides/kayaking/Teviot/610f5d5e0c6b920d29d9389e"
+snippet = "compulsory portage"
+summary = "The guide marks Wolf's Rocks as a portage everyone makes; the left bank is the easiest way round."
+retrieved = "2026-11-30"
+reviewed = "2026-11-30 (agent, from the source text; needs a check by Sean)"

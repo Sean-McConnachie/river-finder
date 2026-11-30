@@ -14,7 +14,11 @@ so this importer is deliberately tolerant. It accepts:
   ``confidence``), per section or per point.
 
 Each entry becomes a ``labels.Section`` with ``coords`` = "sourced", "inferred" or "none" and the
-river-guide ``region`` normalised to the names in ``national.FILTER_ORDER``. Fields this module
+river-guide ``region`` normalised to the names in ``national.FILTER_ORDER``. Without a ``status`` field the status
+comes from the grade: an unrunnable marker ("X", "U", "portage", "unfahrbar"; ``labels.grade_info``) makes the
+section ``not_runnable`` (``extra["status_from"] = "grade"``) when it has a put-in or take-out, and drops it when it
+has none (the name rule would mark the whole river); a portage spot on a graded stretch ("WW III (X)") sets
+``extra["portage_spot"]``. No New Zealand record has such a grade (rf-zmy.6, 2026-11-30). Fields this module
 does not know are kept in ``Section.extra``; ``summary()`` lists them so the mapping can be
 extended once the real file is in hand.
 """
@@ -26,8 +30,10 @@ import re
 from collections import Counter
 from pathlib import Path
 
+import numpy as np
+
 from . import country
-from .labels import Section
+from .labels import Section, grade_info, status_of
 from .names import fold
 from .regions import REPO_ROOT
 
@@ -238,7 +244,21 @@ def _section(d: dict, parent: dict, region_hint: str | None) -> Section | None:
     extra.update({"section": sec, "region_raw": region_raw, "put_in_coords_from": pi_prov,
                   "take_out_coords_from": to_prov,
                   "gradient_m_per_km": _num(get(_GRADIENT)), "length_km": _num(get(_LENGTH))})
-    return Section(region=guide_region(region_raw) or "", river=str(river).strip(), status=_status(get(_STATUS)),
+    raw = get(_STATUS)
+    gi = grade_info(str(grade) if grade is not None else None)
+    status = _status(raw) if raw is not None else status_of(None, str(grade) if grade is not None else None)
+    if raw is None and gi.not_runnable:
+        # an unrunnable marker as the grade ("X", "portage", "unfahrbar"): a negative record for that stretch only
+        # (the reaches above and below stay positive). Without an extent it cannot be placed: the name rule would
+        # mark the whole steep river, so the record is dropped.
+        if not (put_in or take_out):
+            return None
+        extra["status_from"] = "grade"
+    if gi.portage:
+        extra["portage_spot"] = True     # a spot to carry on a graded stretch ("WW III (X)")
+    if np.isfinite(gi.hardest):
+        extra["grade_hardest_parsed"] = gi.hardest
+    return Section(region=guide_region(region_raw) or "", river=str(river).strip(), status=status,
                    grade=str(grade) if grade is not None else None, put_in=put_in, take_out=take_out,
                    source=src or "guide research", coords=coords, extra=extra)
 

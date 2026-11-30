@@ -766,14 +766,34 @@ renders.registry = () => {
   <div><p class="eyebrow">Frozen model cards · models/*.json</p><h2>Registry models on their fixed splits</h2>
     <p class="note">The versioned cards (v1, v2, …) were trained on the river-level split <code>guides-v1</code> (25% of rivers held out, seed 20261113). This is the older, single-split yardstick, kept so cards stay comparable over time; the cross-validated numbers on the Models tab are the main one. The split holds out whole rivers but not whole catchments, so a test river can share a catchment with training rivers, which flatters flexible models more than the catchment-grouped CV does. <code>v3</code> is the <code>gbm_terrain</code> recipe (LightGBM) frozen as a card and trained on the same training rivers as v2. "Sourced" counts only test sections with published coordinates.</p>
     <div id="r-table"></div></div>
+  <div id="r-nogo"></div>
   <div><div class="controls"><label for="r-pick">Evaluation<select id="r-pick"></select></label></div><div id="r-rivers"></div></div>`;
-  table($("r-table"), { sort: "auc_style_matched", rows: ev.map((e) => ({ ...e, key: `${e.model} · ${e.split} · ${e.coords}` })), cols: [
+  const nr = (e, k) => (e.not_runnable && e.not_runnable.reaches ? e.not_runnable[k] : null);
+  table($("r-table"), { sort: "auc_style_matched", rows: ev.map((e) => ({ ...e, key: `${e.model} · ${e.split} · ${e.coords}`,
+    nr_auc: nr(e, "auc_vs_not_runnable"), nr_top10: nr(e, "share_top10"), nr_trained: e.not_runnable ? e.not_runnable.reaches_trained_on : null })), cols: [
     { k: "model", h: "Model", l: true }, { k: "split", h: "Split", l: true }, { k: "coords", h: "Test coords", l: true },
     { k: "test_rivers", h: "Test rivers", f: NZ, mono: true }, { k: "test_reaches", h: "Reaches", f: NZ, mono: true },
     { k: "auc", h: "AUC", f: F3, mono: true }, { k: "auc_size_matched", h: "Size-matched", f: F3, mono: true },
     { k: "auc_style_matched", h: "Style-matched", f: F3, mono: true }, { k: "auc_style_size_matched", h: "Style × size", f: F3, mono: true },
     { k: "recall_top10", h: "Recall @10%", f: P1, mono: true },
-    { k: "median_pct", h: "Median pct", f: F1, mono: true }] });
+    { k: "median_pct", h: "Median pct", f: F1, mono: true },
+    { k: "nr_auc", h: "vs no-go AUC", f: F3, mono: true, title: "Test-run reaches against the known not-runnable reaches the card did not train on (ties half)" },
+    { k: "nr_top10", h: "No-go in top 10%", f: P1, mono: true, title: "Share of those not-runnable reaches in the national top 10%" },
+    { k: "nr_trained", h: "No-go trained on", f: NZ, mono: true, title: "Not-runnable reaches the card was trained on as runnable (left out of the two columns before)" }] });
+  const NR = REG.not_runnable;
+  if (NR && NR.cv) {
+    const rows = Object.entries(NR.cv).map(([id, m]) => ({ id, ...m }));
+    $("r-nogo").innerHTML = `<p class="eyebrow">Known not-runnable stretches · labels/not_runnable.toml (${esc(NR.version || "")})</p><h2>Portages and spots nobody runs</h2>
+      <p class="note">${NR.stretches} stretches (${NR.reaches} reaches of 2&nbsp;km² or more) from the guides: ${Object.entries(NR.by_source || {}).map(([k, v]) => `${esc(k)} ${v}`).join(", ")}; ${Object.entries(NR.by_coords || {}).map(([k, v]) => `${v} ${esc(k)}`).join(", ")} places. They are not used in training. The cards above trained on every one of these reaches as part of a run, so their columns are empty; the fair test is the cross-validated (out-of-fold) score of each recipe below (<code>gbm_xsec</code> = v5, <code>gbm_xsec_geo2</code> = v6, <code>flow</code> = the baseline). With so few stretches these are anecdotes, not a precision estimate. See <code>docs/not-runnable-labels.md</code>.</p>
+      <div id="r-nogo-cv"></div>`;
+    table($("r-nogo-cv"), { sort: "auc_vs_not_runnable", rows, cols: [
+      { k: "id", h: "Recipe (CV)", l: true }, { k: "reaches", h: "No-go reaches", f: NZ, mono: true },
+      { k: "auc_vs_not_runnable", h: "Runs vs no-go AUC", f: F3, mono: true, title: "Chance that a known-run reach outranks a not-runnable one (0.5 = no separation)" },
+      { k: "median_pct", h: "No-go median pct", f: F1, mono: true, title: "National percentile among the background (random reach: 50)" },
+      { k: "share_top10", h: "No-go in top 10%", f: P1, mono: true }, { k: "recall_top10", h: "Runs in top 10%", f: P1, mono: true },
+      { k: "precision_top10_balanced", h: "Precision @10% (balanced)", f: F3, mono: true, title: "Runs' recall / (recall + no-go share) at the top 10%: the precision if runs and no-go reaches were equally many" },
+      { k: "below_neighbours", h: "Below the river around it", f: P1, mono: true, title: "Share of stretches scored lower than the 4 reaches above and below them" }] });
+  }
   select("r-pick", ev.map((e, i) => [String(i), `${e.model} · ${e.split} · ${e.coords}`]), "0").onchange = (e) => drawR(+e.target.value);
   function drawR(i) {
     const e = ev[i];
@@ -868,7 +888,7 @@ renders.docs = () => {
 
   <div id="doc-limits"><h2>Limitations</h2>
   <ul>
-    <li>Positive-unlabelled labels: background holds unknown runs, so precision cannot be measured, only lower bounds of ranking quality. Periodic audits of top-ranked reaches are the way to estimate it.</li>
+    <li>Positive-unlabelled labels: background holds unknown runs, so precision cannot be measured, only lower bounds of ranking quality. Periodic audits of top-ranked reaches are the way to estimate it. A first few known not-runnable stretches (portages and spots nobody runs, <code>labels/not_runnable.toml</code>, measure only) give the anecdotal checks on the Registry tab.</li>
     <li>Guide coverage is uneven by region, and guide sections favour accessible, popular rivers. A model can learn "documented" rather than "runnable"; access is kept out of the inputs for that reason, and OSM rapids are a known risk.</li>
     <li>Many extents are inferred or name-only; see the <i>Coordinates</i> and <i>How the extent was placed</i> tables on the Data tab.</li>
     <li>Reach types use slope and confinement only, with an estimated bankfull width; they are comparison classes, not field truth.</li>
