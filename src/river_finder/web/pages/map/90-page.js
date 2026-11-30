@@ -1,7 +1,9 @@
 /* Map page (#map): mounts MapLibre, the panel, the card and the floating controls; starts the tile loading (site,
-   15-view.js) or opens a region (artifact). #map/<region> zooms to that region.
-   Public: RF.go("map", {select: feature, aerial?}) (aerial: true also switches to the Aerial base map, where the
-   site has it) and RF.map.{instance, select, zoomTo, region}. Owner: map agent. */
+   15-view.js) or opens a region (artifact). Links (site): #map?area=<area>&at=<lon>,<lat>,<zoom> opens that area
+   (core/area.js) and view; #map/<region> (older links) zooms to the region; the URL follows the view and the area.
+   Public: RF.go("map", {select: feature, aerial?, area?}) (aerial: true also switches to the Aerial base map, where the
+   site has it; area: "fit" fits the map to the area, "menu" opens the area menu) and RF.map.{instance, select, zoomTo,
+   region}. Owner: map agent. */
 (() => {
   "use strict";
   const RF = window.RF, M = RF.mapkit, { el, icon } = RF.util;
@@ -9,11 +11,30 @@
 
   M.setStatus = (msg) => { if (!statusEl) return; statusEl.textContent = msg || ""; statusEl.hidden = !msg; };
   let hashRegion = null; // #map/<region>: zoom to it once the map is up
+  let linkAt = null;     // #map?at=lon,lat,zoom: the view of a link
+
+  /** "lon,lat,zoom" of a link -> {center, zoom}, or null. */
+  function parseAt(s) {
+    const v = String(s || "").split(",").map(Number);
+    return v.length === 3 && v.every(isFinite) && Math.abs(v[0]) <= 360 && Math.abs(v[1]) <= 85 && v[2] >= 0 && v[2] <= 22
+      ? { center: [v[0], v[1]], zoom: v[2] } : null;
+  }
+  // the map's URL (site): the area and the view (rounded: about 10 m and a hundredth of a zoom step)
+  RF.link.params.map = () => {
+    if (!M.tiled) return {};
+    let at = "";
+    if (M.map) { const c = M.map.getCenter(); at = `${+c.lng.toFixed(4)},${+c.lat.toFixed(4)},${+M.map.getZoom().toFixed(2)}`; }
+    else if (linkAt) at = `${linkAt.center.join(",")},${linkAt.zoom}`;
+    return { area: RF.area?.param?.() || "", at };
+  };
 
   /** Members of a feature reference (the reaches to have loaded before selecting it). */
   const membersOf = (f) => [...(f.members || f.sec?.m || f.rec?.m || []), ...(f.sec?.gap || []), ...(f.seg >= 0 ? [f.seg] : [])];
   async function handleParams(params) {
-    if (!params?.select || !M.ready) return;
+    if (!M.ready) return;
+    if (params?.area === "fit" && !params.select) { M.map.resize(); M.area.fit(); }
+    if (params?.area === "menu") M.area.openMenu();
+    if (!params?.select) return;
     const f = params.select;
     if (M.tiled) { if (f.region) await RF.data.ensure(f.region, membersOf(f)).catch((e) => console.warn(e)); }
     else if (f.region && (!M.R || M.R.id !== f.region)) await M.openRegion(f.region, { fit: false });
@@ -57,7 +78,8 @@
       M.applyLayers();
       let go;
       if (M.tiled) {
-        if (hashRegion && !pending?.select) M.fitRegion(RF.data.entry(hashRegion), { duration: 0 });
+        if (hashRegion && !linkAt && !pending?.select) M.fitRegion(RF.data.entry(hashRegion), { duration: 0 });
+        else if (RF.state.area && !linkAt && !pending?.select && !hashRegion) M.area.fit({ duration: 0 });   // a link with an area, no view
         go = M.startTiles();
       } else {
         const first = (hashRegion && RF.data.entry(hashRegion) ? hashRegion : null) || RF.state.region || RF.data.defaultRegion();
@@ -66,9 +88,13 @@
       go.then(() => { if (pending) { const p = pending; pending = null; handleParams(p); } });
     });
   }
-  /** Where the map opens (site): a #map/<region> link, else the last view, else all of New Zealand. */
+  /** Where the map opens (site): a link's view (at=), else its area or region, else the last view, else all of New
+   *  Zealand. */
   function startView() {
     if (!M.tiled) return { bounds: M.NZ_BOUNDS, fitBoundsOptions: { padding: 20 } };
+    if (linkAt) return { center: linkAt.center, zoom: linkAt.zoom };
+    const b = !hashRegion && RF.state.area ? M.area.startBounds() : null;
+    if (b) return { bounds: b, fitBoundsOptions: { padding: 40 } };
     const v = RF.store.get("map-view");
     if (!hashRegion && v && Array.isArray(v.c) && isFinite(v.z)) return { center: v.c, zoom: v.z };
     return { bounds: M.NZ_BOUNDS, fitBoundsOptions: { padding: 20 } };
@@ -77,9 +103,12 @@
   RF.page("map", {
     title: "Map",
     mount(pageEl) {
-      // a link to a region (#map/<region id>, as the region picker writes it) zooms to it
-      const hm = /^#map\/([a-z0-9-]+)$/i.exec(location.hash || "");
-      if (hm && RF.data.entry(hm[1])) hashRegion = hm[1];
+      // the link the page opened with: #map/<region id> (older links) zooms to the region, at= sets the view
+      const L = RF.link.start;
+      if (L.page === "map") {
+        if (/^[a-z0-9-]+$/i.test(L.path) && RF.data.entry(L.path)) hashRegion = L.path;
+        linkAt = M.tiled ? parseAt(L.q.get("at")) : null;
+      }
       root = el("div", { class: "map-root", "data-basemap": M.prefs.basemap });
       const canvas = el("div", { class: "map-canvas", id: "map-canvas" });
       statusEl = el("div", { class: "map-status", role: "status", hidden: true });
@@ -96,6 +125,7 @@
       pageEl.replaceChildren(root);
       M.buildPanel(root);
       M.buildCard(root);
+      M.area.build?.(root);
       if (!RF.data.regions().length) {
         root.append(el("div", { class: "map-empty rf-empty" }, el("strong", { text: "No regions in this build." }),
           el("span", { text: "Run the pipeline and river-finder web build (see Info)." })));
@@ -104,9 +134,18 @@
     },
     show(params) {
       if (M.map) requestAnimationFrame(() => M.map.resize());
-      if (params?.select) { if (M.ready) handleParams(params); else pending = params; }
+      if (params?.select || params?.area) { if (M.ready) handleParams(params); else pending = params; }
     },
     hide() {},
+  });
+
+  // a pasted or edited link (same page): go to its view
+  RF.on("link", ({ link, page, source }) => {
+    if (page !== "map" || source !== "hashchange" || !M.ready || !M.tiled) return;
+    const at = parseAt(link.q.get("at"));
+    if (at) { const c = M.map.getCenter(); if (Math.abs(c.lng - at.center[0]) > 1e-4 || Math.abs(c.lat - at.center[1]) > 1e-4 || Math.abs(M.map.getZoom() - at.zoom) > 0.01) M.map.jumpTo(at); }
+    else if (link.path && RF.data.entry(link.path)) M.fitRegion(RF.data.entry(link.path));
+    else if (RF.state.area) M.area.fit();
   });
 
   RF.map = {

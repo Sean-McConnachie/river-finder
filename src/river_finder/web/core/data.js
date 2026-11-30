@@ -290,14 +290,16 @@
     if (rec.status === "ok") { T.version++; RF.emit("tiles", { dropped: ti }); }
   }
 
-  /** A region's network (tiles/<id>.net.bin.gz): {n, d, u, r (Int32Array), a (Float64Array, km²), t (tile of each reach)}. */
+  /** A region's network (tiles/<id>.net.bin.gz): {n, d, u, r (Int32Array), a (Float64Array, km²), t (tile of each reach),
+   *  cut (Uint8Array, 1: the reach's catchment is cut off by the region edge; null in tiles from before v1.1)}. */
   function net(id) {
     if (!T.nets.has(id)) {
       const p = fetchBin(`${id}.net.bin.gz`).then((F) => {
         const H = F.head, n = H.n, o = H.offsets, fa = H.fields.find((f) => f.k === "a");
         const q = view(F, "u16", o.a, n), a = new Float64Array(n);
         for (let i = 0; i < n; i++) a[i] = 10 ** (q[i] * fa.scale + fa.add);
-        return { n, d: view(F, "i32", o.d, n).slice(), u: view(F, "i32", o.u, n).slice(), r: view(F, "i32", o.r, n).slice(), a, t: view(F, "u16", o.t, n).slice() };
+        return { n, d: view(F, "i32", o.d, n).slice(), u: view(F, "i32", o.u, n).slice(), r: view(F, "i32", o.r, n).slice(), a, t: view(F, "u16", o.t, n).slice(),
+          cut: o.cut !== undefined ? view(F, "u8", o.cut, n).slice() : null };
       });
       p.catch(() => T.nets.delete(id));
       T.nets.set(id, p);

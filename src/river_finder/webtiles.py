@@ -16,7 +16,11 @@ whatever is in view instead of one region at a time. Cut from the region data fi
   of the tile (the ``<region>_linz.json`` / ``<region>_access.json`` formats, clipped at the tile edge, LINZ lines
   turned to run downstream with ``line_directions``, the port of the map's ``lineDirections``);
 - ``<region>.net.bin.gz``: the region's network (downstream, main upstream, river name, catchment area and tile of
-  every reach) for the catchment tool, river details and "load the tiles of these reaches".
+  every reach, and ``cut``: 1 where the reach's catchment is cut off by the region edge, ``catchment_cut``) for the
+  catchment tool, river details, areas (``core/area.js``: whole runs in an area) and "load the tiles of these reaches".
+
+The index also gives each region an approximate ``outline`` (``region_outline``: the cells of about 2 km its reaches
+touch, closed and simplified), drawn when a region is the area the run finder works on.
 
 Every reach is in exactly one tile, so tiles never duplicate a reach. Region boxes overlap and their LINZ and road
 files repeat lines there (merged per region), so each tile takes its lines from one region: the one whose box holds the
@@ -40,7 +44,8 @@ import numpy as np
 TILE_Z = 11                 # slippy-map zoom of the detail tiles: about 15 km across at 41 degrees south
 OVERVIEW_KM2 = 20.0         # reaches drawn in the national overview: catchment from this area
 OVERVIEW_TOL_M = 40.0       # their simplification (Douglas-Peucker), metres
-FORMAT = "river-finder tiles v1"
+FORMAT = "river-finder tiles v1.1"   # v1.1: region outlines (index), cut flags (network)
+OUTLINE_CELL = 0.02         # region outline: grid cell, degrees (about 2 km)
 MAGIC = {"tile": b"RFT1", "overview": b"RFO1", "net": b"RFN1"}
 DT = {"i32": "<i4", "u8": "u1", "u16": "<u2", "u16log": "<u2", "u16null": "<u2", "i16": "<i2"}
 Q = 1e-5                    # coordinate step of the packed reaches and the LINZ / road lines, degrees
@@ -382,6 +387,86 @@ def line_directions(grid: dict, area: np.ndarray, reaches: list[np.ndarray], zt,
     return out
 
 
+def _png(path: Path, mode: str, w: int, h: int) -> np.ndarray | None:
+    from PIL import Image
+
+    if not path.is_file():
+        return None
+    a = np.asarray(Image.open(path).convert(mode))
+    return a if a.shape[:2] == (h, w) else None
+
+
+def catchment_cut(R: RegionData, data_dir: Path) -> np.ndarray | None:
+    """Per reach, 1 when its catchment is cut off by the region edge: the flag the map's catchment tool shows ("Cut off
+    by the region edge", ``45-catchment.js``), worked out once here so the tool needs no area grid. A reach r is cut off
+    when a pixel of its catchment is marked truncated (``<region>_trunc.png``) and has an area code (``_area.png``)
+    between the codes of a_r / 2 and 1.5 a_r: a truncated stream of about its own size, not a cut-off neighbour along
+    the divide (the page's rule, on the same grids). The pixels belong to reaches by ``<region>_catch.png`` (1 + reach);
+    each truncated pixel lies in the catchment of its reach and of every reach below it. None when a grid is missing."""
+    m = R.meta
+    W, H = int(m.get("width", 0)), int(m.get("height", 0))
+    if not (W and H and m.get("code") and m.get("catch") and m.get("trunc") and m.get("area")):
+        return None
+    tr = _png(data_dir / m["trunc"], "L", W, H)
+    if tr is None:
+        return None
+    cut = np.zeros(R.n, np.uint8)
+    sel = tr > 0
+    if not sel.any():
+        return cut
+    rgb = _png(data_dir / m["catch"], "RGB", W, H)
+    area = _png(data_dir / m["area"], "L", W, H)
+    if rgb is None or area is None:
+        return None
+    px = rgb[sel].astype(np.int64)
+    lab = (px[:, 0] << 16) | (px[:, 1] << 8) | px[:, 2]
+    ok = (lab > 0) & (lab <= R.n)
+    reach, code = lab[ok] - 1, area[sel][ok].astype(np.int64)
+    if not len(reach):
+        return cut
+    pairs = np.unique(reach * 256 + code)
+    reach, code = pairs // 256, pairs % 256
+    lo_c, step = float(m["code"]["log_min"]), float(m["code"]["step"])
+
+    def code_of(km2: float) -> int:   # the page's code(): Math.round((log10(km2) - log_min) / step) + 2
+        return int(math.floor((math.log10(max(km2, 1e-12)) - lo_c) / step + 0.5)) + 2
+
+    starts = np.flatnonzero(np.r_[True, reach[1:] != reach[:-1]])
+    ends = np.r_[starts[1:], len(reach)]
+    for a, b in zip(starts, ends, strict=True):
+        codes = code[a:b]                     # sorted (np.unique)
+        top, r, guard = int(codes[-1]), int(reach[a]), 0
+        while r >= 0 and guard < R.n:
+            lo, hi = code_of(R.a[r] / 2), code_of(R.a[r] * 1.5)
+            if lo > top:
+                break
+            i = int(np.searchsorted(codes, lo))
+            if i < len(codes) and codes[i] <= hi:
+                cut[r] = 1
+            r, guard = int(R.d[r]), guard + 1
+    return cut
+
+
+def region_outline(R: RegionData, cell: float = OUTLINE_CELL) -> list[list[int]]:
+    """An approximate outline of the land a region's reaches cover: the grid cells (``cell`` degrees) any reach vertex
+    falls in, closed by half a cell, grown and simplified by a third of a cell, holes dropped. Outer rings as
+    ``flat_steps`` of integer steps of Q (largest first); the page draws it as the outline of a region area."""
+    import shapely
+
+    if not R.n:
+        return []
+    ll = R.pts * Q
+    x0, y0 = ll.min(axis=0) - cell
+    ij = np.unique(np.floor((ll - [x0, y0]) / cell).astype(np.int64), axis=0)
+    boxes = shapely.box(x0 + ij[:, 0] * cell, y0 + ij[:, 1] * cell, x0 + (ij[:, 0] + 1) * cell,
+                        y0 + (ij[:, 1] + 1) * cell)
+    g = shapely.union_all(boxes).buffer(cell / 2, join_style="mitre").buffer(-cell / 2, join_style="mitre")
+    g = g.buffer(cell / 3, join_style="mitre").simplify(cell / 3)   # simplified outside the cells, never into them
+    polys = [p for p in getattr(g, "geoms", [g]) if p.geom_type == "Polygon" and p.area >= 4 * cell * cell]
+    polys.sort(key=lambda p: -p.area)
+    return [flat_steps(np.round(np.asarray(p.exterior.coords) / Q).astype(np.int64)) for p in polys]
+
+
 def _decode_area(path: Path, w: int, h: int) -> np.ndarray | None:
     from PIL import Image
 
@@ -644,8 +729,13 @@ def build(data_dir: Path, out_dir: Path | None = None, z: int = TILE_Z, overview
                "fields": [{"k": "d", "kind": "i32"}, {"k": "u", "kind": "i32"}, {"k": "r", "kind": "i32"},
                           {"k": "a", "kind": "u16log", "scale": fa["scale"], "add": fa["add"]},
                           {"k": "t", "kind": "u16"}]}
-        data, _ = pack_file(MAGIC["net"], hdr, [("d", R.raw["d"]), ("u", R.raw["u"]), ("r", R.raw["r"]),
-                                                ("a", R.raw["a"]), ("t", t)])
+        arrays = [("d", R.raw["d"]), ("u", R.raw["u"]), ("r", R.raw["r"]), ("a", R.raw["a"]), ("t", t)]
+        cut = catchment_cut(R, data_dir)
+        if cut is not None:
+            hdr["fields"].append({"k": "cut", "kind": "u8"})
+            arrays.append(("cut", cut))
+            stats["cut_reaches"] = stats.get("cut_reaches", 0) + int(cut.sum())
+        data, _ = pack_file(MAGIC["net"], hdr, arrays)
         b = gz(data)
         (out / f"{R.id}.net.bin.gz").write_bytes(b)
         net_bytes += len(b)
@@ -705,6 +795,7 @@ def build(data_dir: Path, out_dir: Path | None = None, z: int = TILE_Z, overview
         si = m.get("segInfo", {})
         region_meta.append({"id": e["id"], "title": e["title"], "group": e.get("group"), "bounds": e["bounds"],
                             "n": R.n if R else 0, "tiled": R is not None,
+                            "outline": region_outline(R) if R else [],
                             **{kk: m[kk] for kk in ("merc", "width", "height", "pixel_m", "code", "hillshade", "area",
                                                      "trunc", "catch", "description") if kk in m},
                             "rivers": si.get("rivers", []), "listed": si.get("listed", []),

@@ -40,10 +40,11 @@
     payload: DATA,
     nav: NAV,
     /** Shared state. Read freely; change only through the setters (they emit events). */
-    state: { page: null, region: null, model: null, selection: null, runParams: null },
+    state: { page: null, region: null, model: null, selection: null, runParams: null, area: null },
 
     // ---------- events ----------
-    /** Subscribe; returns an unsubscribe function. Events: ready, page, region, model, runs, select. */
+    /** Subscribe; returns an unsubscribe function. Events: ready, page, region, model, runs, select, area, area-runs,
+     *  link (a pasted or edited URL, Back / Forward: {link, page, source}). */
     on(evt, fn) { (handlers[evt] ||= new Set()).add(fn); return () => handlers[evt].delete(fn); },
     off(evt, fn) { handlers[evt]?.delete(fn); },
     emit(evt, payload) {
@@ -69,10 +70,11 @@
       const title = def.title || id;
       document.title = def.id === "map" ? "River Finder" : `${title} · River Finder`;
       if (!opts.fromHistory) {
-        const h = `#${def.id}`;
+        const h = RF.link.hash(def.id);
         try { if (location.hash !== h) (opts.replace ? history.replaceState : history.pushState).call(history, { rfPage: def.id }, "", h); } catch (e) { /* sandboxed */ }
       }
       try { def.show?.(params); } catch (e) { console.error(`show ${def.id}`, e); }
+      if (!opts.fromHistory) RF.link.update();   // what show() set (e.g. the Top rivers scope) goes into the URL
       RF.emit("page", { id: def.id, params });
     },
     current() { return RF.state.page; },
@@ -220,6 +222,38 @@
     },
   });
 
+  // ---------- links: #<page>[/<path>][?key=value&...] (README "Links") ----------
+  /** {page, path, q: URLSearchParams} of a hash (default: the page's). "#map/canterbury" -> page map, path canterbury. */
+  function parseHash(h) {
+    const s = String(h ?? (typeof location !== "undefined" ? location.hash : "") ?? "").replace(/^#/, ""), qi = s.indexOf("?");
+    const head = qi >= 0 ? s.slice(0, qi) : s, cut = head.indexOf("/");
+    return { page: cut >= 0 ? head.slice(0, cut) : head, path: cut >= 0 ? head.slice(cut + 1) : "", q: new URLSearchParams(qi >= 0 ? s.slice(qi + 1) : "") };
+  }
+  // values keep ":" and "," (allowed in a fragment); only what would break the query is escaped
+  const escq = (v) => String(v).replace(/[%&#=+\s]/g, (c) => encodeURIComponent(c));
+  RF.link = {
+    parse: parseHash,
+    /** The URL the page was opened with (pages read their start state from it: the area, the map view). */
+    start: parseHash(),
+    /** Per page: () => {key: value} for its URL ("" or null leaves a key out). The map gives area and at, Top rivers
+     *  area or r. */
+    params: {},
+    /** "#<page>?k=v&..." for a page, from its params. */
+    hash(page) {
+      let ps = {};
+      try { ps = RF.link.params[page]?.() || {}; } catch (e) { console.error(e); }
+      const q = Object.entries(ps).filter(([, v]) => v !== "" && v !== null && v !== undefined && v !== false)
+        .map(([k, v]) => `${k}=${escq(v)}`).join("&");
+      return `#${page}${q ? `?${q}` : ""}`;
+    },
+    /** Write the current page's params into the URL (replaces the history entry: no new Back step). */
+    update() {
+      if (!RF.state.page || RF.detail?.isOpen?.()) return;
+      const h = RF.link.hash(RF.state.page);
+      try { if (location.hash !== h) history.replaceState(history.state, "", h); } catch (e) { /* sandboxed */ }
+    },
+  };
+
   // ---------- app frame and routing ----------
   function buildNav() {
     const nav = document.getElementById("rf-nav");
@@ -230,16 +264,23 @@
     });
     document.getElementById("rf-brand").innerHTML = `${icon("logo")}<span>River Finder</span>`;
   }
-  const routeFromHash = () => { const id = location.hash.slice(1); return NAV.some((p) => p.id === id) ? id : "map"; };
+  const routeOf = (L) => (NAV.some((p) => p.id === L.page) ? L.page : "map");
+  const routeFromHash = () => routeOf(parseHash());
+  /** A pasted or edited URL (hashchange) or Back / Forward (popstate): open its page, then tell the pages (area, view). */
+  function followLink(source) {
+    const L = parseHash(), id = routeOf(L);
+    if (id !== RF.state.page) RF.go(id, {}, { fromHistory: true });
+    RF.emit("link", { link: L, page: id, source });
+  }
 
   /** Called once by core/start.js after every page module has registered. */
   RF._start = () => {
     buildNav();
     window.addEventListener("popstate", () => {
       if (RF.detail?.isOpen()) { RF.detail.close({ fromHistory: true }); return; }
-      const id = routeFromHash(); if (id !== RF.state.page) RF.go(id, {}, { fromHistory: true });
+      followLink("popstate");
     });
-    window.addEventListener("hashchange", () => { const id = routeFromHash(); if (id !== RF.state.page) RF.go(id, {}, { fromHistory: true }); });
+    window.addEventListener("hashchange", () => followLink("hashchange"));
     const m = RF.store.get("model");
     RF.state.model = RF.models.get(m) ? m : RF.models.default;
     RF.state.runParams = RF.runs.defaults();

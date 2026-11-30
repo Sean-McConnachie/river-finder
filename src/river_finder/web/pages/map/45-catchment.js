@@ -5,7 +5,10 @@
    viewer._catchment_labels and viewer_nz.region_files). The labels are decoded once per region; a catchment
    is every pixel whose reach lies upstream of an outlet, traced along pixel edges into polygons (corners
    softened) and drawn under the river lines. Owner: map agent.
-   Used by 40-select.js: M.catchment.{offers, button, lines, shown, clear}. */
+   The "cut off by the region edge" flag comes from the region network's per-reach flag (tiles/<id>.net.bin.gz `cut`,
+   webtiles.catchment_cut) where the site has it, else from the area grid (artifact).
+   Used by 40-select.js: M.catchment.{offers, button, lines, shown, clear}; by 46-area.js: current() (the shaded
+   catchment, for "Use as area") and outline(region, outlets) (a catchment area's outline from a link). */
 (() => {
   "use strict";
   const RF = window.RF, M = RF.mapkit, { el, icon } = RF.util;
@@ -49,7 +52,7 @@
         for (let i = 0; i < n; i++) start[i + 1] += start[i];
         const fill = start.slice(0, n);
         for (let i = 0; i < n; i++) if (d[i] >= 0) kids[fill[d[i]]++] = i;
-        resolve({ R, id, n, d, a: N.a, lab, box, start, kids });
+        resolve({ R, id, n, d, a: N.a, cut: N.cut || null, lab, box, start, kids });
       };
       img.onerror = () => reject(new Error("Could not load the catchments for this region."));
       img.src = R.catch;
@@ -68,9 +71,10 @@
    *  joined across its bridged reaches, sec.gap), the reach itself, or for a LINZ line or a point the modelled
    *  reach its ground first drains into. */
   function outlets(f, L) {
-    const R = L.R, n = L.n, net = { d: L.d, a: L.a };
+    const R = L.R, n = L.n, S = M.Rof(f.region)?.segments;
+    // pieces() reads lengths too (only the outlets are used here); the network file has none
+    const net = { d: L.d, a: L.a, len: S?.len || [] };
     if (f.kind === "run" || f.kind === "section") {
-      const S = M.Rof(f.region)?.segments;
       const ms = (f.kind === "section" && f.sec && M.sectionLine && S ? M.sectionLine(S, f.sec).line : f.members || []).filter((m) => m >= 0 && m < n);
       return ms.length ? RF.runs.pieces(net, ms).map((p) => p.bottom) : [];
     }
@@ -118,14 +122,16 @@
       c0 = Math.min(c0, L.box[b]); r0 = Math.min(r0, L.box[b + 1]); c1 = Math.max(c1, L.box[b + 2]); r1 = Math.max(r1, L.box[b + 3]);
     }
     const km2 = outer.reduce((t, s) => t + S.a[s], 0);
-    if (c1 < 0) return { km2, cut: false, n: 0, geojson: EMPTY, bounds: null };
+    if (c1 < 0) return { km2, cut: false, n: 0, geojson: EMPTY, bounds: null, top };
+    // the network's per-reach flag (site): the same rule worked out at build time, no area grid needed
+    const netCut = L.cut ? top.some((s) => L.cut[s] === 1) : null;
     // Cut off by the region edge: the outlet channel is flagged truncated. Only pixels whose area is close
     // to the outlet's count, so a truncated neighbour stream along the divide does not.
-    const G = M.areaGrid(L.id), grid = G && G.R.width === R.width && G.R.height === R.height ? G : null, code = (km2) => Math.round((Math.log10(km2) - R.code.log_min) / R.code.step) + 2;
+    const G = netCut === null ? M.areaGrid(L.id) : null, grid = G && G.R.width === R.width && G.R.height === R.height ? G : null, code = (km2) => Math.round((Math.log10(km2) - R.code.log_min) / R.code.step) + 2;
     const lo = top.map((s) => code(S.a[s] / 2)), hi = top.map((s) => code(S.a[s] * 1.5));
     // padded mask: 1 = in the catchment, 0 = not (a ring of 0 all round)
     const w2 = c1 - c0 + 3, h2 = r1 - r0 + 3, m = new Uint8Array(w2 * h2);
-    let n = 0, cut = false;
+    let n = 0, cut = !!netCut;
     for (let r = r0; r <= r1; r++) {
       for (let q = c0, i = r * W + c0, j = (r - r0 + 1) * w2 + 1; q <= c1; q++, i++, j++) {
         const v = L.lab[i]; if (!v) continue;
@@ -144,7 +150,7 @@
       out.push(out[0]);
       return [out];
     });
-    return { km2, cut, n, bounds: [[lon(1), lat(h2 - 1)], [lon(w2 - 1), lat(1)]],
+    return { km2, cut, n, top, bounds: [[lon(1), lat(h2 - 1)], [lon(w2 - 1), lat(1)]],
       geojson: { type: "FeatureCollection", features: [{ type: "Feature", properties: {}, geometry: { type: "MultiPolygon", coordinates: polys } }] } };
   }
 
@@ -251,21 +257,40 @@
     active = { id: f.id, region: id, ready: false };
     refresh();
     let L = null;
-    // the area grid only tells whether the region edge cuts the catchment off: shade first, flag when it is in
-    const grid = M.areaGrid(id) ? null : M.loadAreaGrid?.(id);
+    // the area grid only tells whether the region edge cuts the catchment off (when the network has no cut flags):
+    // shade first, flag when it is in
+    const netFlags = M.tiled && M.Rof(id)?.partial;
+    let grid = netFlags || M.areaGrid(id) ? null : M.loadAreaGrid?.(id);
     try { L = await labels(id); } catch (e) {
       if (my === token) { active = null; refresh(); RF.util.toast(e.message); }
       return;
     }
     if (my !== token) return;
+    if (!L.cut && !grid && !M.areaGrid(id)) grid = M.loadAreaGrid?.(id);   // tiles from before the cut flags
     const seeds = outlets(f, L);
     if (!seeds.length) { active = null; refresh(); RF.util.toast("No modelled catchment here."); return; }
     const res = shade(L, seeds);
     M.map.getSource("catchsel")?.setData(res.geojson);
-    active = { id: f.id, region: id, ready: true, km2: res.km2, cut: res.cut, viaReach: f.kind === "linz-river" || f.kind === "point" };
+    active = { id: f.id, region: id, ready: true, km2: res.km2, cut: res.cut, viaReach: f.kind === "linz-river" || f.kind === "point",
+      outlets: res.top, geojson: res.geojson, bounds: res.bounds, name: f.kind === "point" ? "" : f.name || f.river || "" };
     refresh();
     if (res.bounds) reveal(res.bounds);
     if (grid) grid.then(() => { if (my === token && active?.id === f.id) { active.cut = shade(L, seeds).cut; refresh(); } });
+  }
+  /** A catchment area's outline (for a link that names one): {geojson, bounds, km2, cut}, or null. */
+  async function outline(region, seeds) {
+    const L = await labels(region), ms = (seeds || []).filter((m) => m >= 0 && m < L.n);
+    if (!ms.length) return null;
+    const res = shade(L, ms);
+    return res.n ? { geojson: res.geojson, bounds: res.bounds ? [res.bounds[0][0], res.bounds[0][1], res.bounds[1][0], res.bounds[1][1]] : null, km2: res.km2, cut: res.cut } : null;
+  }
+  /** "Use as area" (46-area.js): the shaded catchment becomes the area the runs and Top rivers work on. */
+  function useAsArea() {
+    if (!active?.ready || !active.outlets?.length) return;
+    const b = active.bounds;
+    RF.setArea({ kind: "catch", region: active.region, outlets: active.outlets, name: active.name, geometry: active.geojson,
+      bounds: b ? [b[0][0], b[0][1], b[1][0], b[1][1]] : null });
+    refresh();
   }
   function clear() {
     token++;
@@ -301,13 +326,23 @@
       if (!shown(f)) return [];
       if (!active.ready) return [el("span", { class: "map-catch-line" }, el("span", { class: "map-catch-key", "aria-hidden": "true" }), "Shading the catchment…")];
       const cut = active.cut && !(f.kind === "point" && f.trunc); // a point's card already says so
+      const inUse = RF.state.area?.kind === "catch" && RF.state.area.region === active.region
+        && RF.area.key(RF.state.area) === RF.area.key({ kind: "catch", region: active.region, outlets: active.outlets || [] });
+      const use = RF.area?.enabled && active.outlets?.length
+        ? (inUse ? el("span", { class: "rf-pill rf-pill--accent", text: "The area" })
+          : el("button", { type: "button", class: "rf-btn map-catch-use", title: "Rank only the runs in this catchment (map and Top rivers)", onclick: useAsArea }, "Use as area"))
+        : null;
       return [
         el("span", { class: "rf-row map-catch-line" }, el("span", { class: "map-catch-key", "aria-hidden": "true" }),
           el("span", { class: "num", text: `Catchment shaded: ${M.fmtArea(active.km2)}` }),
-          cut ? el("span", { class: "rf-pill rf-pill--warn", text: "Cut off by the region edge" }) : null),
+          cut ? el("span", { class: "rf-pill rf-pill--warn", text: "Cut off by the region edge" }) : null, use),
         active.viaReach ? el("span", { class: "rf-note", text: "Down to the end of the modelled reach it drains into." }) : null,
       ].filter(Boolean);
     },
     clear,
+    /** The shaded catchment ({region, outlets, name, geojson, bounds}), or null. */
+    current: () => (active?.ready && active.outlets?.length ? { region: active.region, outlets: active.outlets, name: active.name,
+      geojson: active.geojson, bounds: active.bounds ? [active.bounds[0][0], active.bounds[0][1], active.bounds[1][0], active.bounds[1][1]] : null } : null),
+    outline,
   };
 })();

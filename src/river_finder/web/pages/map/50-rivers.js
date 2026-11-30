@@ -67,7 +67,7 @@
   const ranking = () => RF.runs.rankOf(RF.state.runParams, !!RF.state.model);
   const PRED_NOTE = { pareto: "Ranked by Pareto layer: green is the frontier, red the deepest layer", wsum: "Ranked by the weighted score, red (low) to green (high)",
     sig: "Ranked by similarity to known runs, red (low) to green (high)", comp: "Ranked by your feature weights, red (low) to green (high)" };
-  const predNote = () => PRED_NOTE[ranking()] || "Current model, red (low) to green (high)";
+  const predNote = () => (M.area?.active() ? "In the area, whole, ranked within it. " : "") + (PRED_NOTE[ranking()] || "Current model, red (low) to green (high)");
   M.defineLayer({ id: "pred", parent: "rivers", label: "Predicted runs", note: predNote, defaultOn: true,
     colors: [{ key: "lo", token: "--score-lo", label: "low score" }, { key: "mid", token: "--score-mid", label: "middle" }, { key: "hi", token: "--score-hi", label: "high score" }],
     legend: "Predicted run: low to high score", count: () => runs.filter((r) => r.status !== "listed").length, apply: applyPred });
@@ -224,22 +224,40 @@
     return out;
   }
 
+  let drawn = null; // {list, pareto}: the runs on the map (an area's list is drawn once, not again with every tile)
   async function buildPred() {
     const my = ++runToken, regions = M.view.regions, version = M.view.version;
+    // an area (46-area.js, core/area.js): its whole runs, ranked within it, drawn from their own lines at every zoom
+    if (M.area?.active()) {
+      const res = M.area.result();
+      runs = res ? res.runs : [];
+      // the section cards' numbers: the view's scores, as without an area (sync: they come with the tiles)
+      scored = { models: new Map(RF.state.model ? regions.map((R) => [R.id, RF.data.scoresOf(R, RF.state.model)]) : []), version };
+      drawPred(runs);
+      return;
+    }
     const models = await modelScores(regions);
-    if (my !== runToken || version !== M.view.version) return;
+    if (my !== runToken || version !== M.view.version || M.area?.active()) return;
     runs = RF.runs.findMany(regions, { models });
     scored = { models, version };
-    // colour (t, 0..1): by Pareto layer when ranking by it (the frontier green), else by score among these runs
-    const pareto = ranking() === "pareto", deepest = Math.max(1, ...runs.map((r) => r.layer));
-    const sc = runs.map((r) => r.score), lo = Math.min(...sc), hi = Math.max(...sc);
-    const t = (r) => (pareto ? (deepest > 1 ? 1 - (r.layer - 1) / (deepest - 1) : 1) : hi > lo ? (r.score - lo) / (hi - lo) : 1);
+    drawPred(runs);
+  }
+  /** Draw a list of runs: colour (t, 0..1) by Pareto layer when ranking by it (the frontier green), else by score among
+   *  them. */
+  function drawPred(list) {
+    const pareto = ranking() === "pareto";
     M.nodes.get("pred").legend = pareto ? "Predicted run: deepest Pareto layer to the frontier" : "Predicted run: low to high score";
-    M.map.getSource("src-pred")?.setData({ type: "FeatureCollection", features: runs.map((r, i) => {
-      const S = M.Rof(r.region).segments;
-      return { type: "Feature", properties: { i, t: t(r), listed: r.status === "listed" ? 1 : 0, front: r.layer === 1 ? 1 : 0 },
-        geometry: { type: "LineString", coordinates: RF.runs.path(S, r.members) } };
-    }) });
+    if (!(drawn && drawn.list === list && drawn.pareto === pareto)) {
+      const deepest = Math.max(1, ...list.map((r) => r.layer));
+      const sc = list.map((r) => r.score), lo = Math.min(...sc), hi = Math.max(...sc);
+      const t = (r) => (pareto ? (deepest > 1 ? 1 - (r.layer - 1) / (deepest - 1) : 1) : hi > lo ? (r.score - lo) / (hi - lo) : 1);
+      M.map.getSource("src-pred")?.setData({ type: "FeatureCollection", features: list.map((r, i) => {
+        const line = r.path || RF.runs.path(M.Rof(r.region).segments, r.members);
+        return { type: "Feature", properties: { i, t: t(r), listed: r.status === "listed" ? 1 : 0, front: r.layer === 1 ? 1 : 0 },
+          geometry: { type: "LineString", coordinates: line } };
+      }) });
+      drawn = { list, pareto };
+    }
     applyPred(); M.renderTree(); M.renderLegend(); M.refreshCard("section"); M.refreshCard("run");
   }
   M.runs = () => runs;

@@ -25,7 +25,10 @@
   let loInto = null;           // the M.netData written into the zoomed-out source
   let painted = { q: null, sig: "" };
 
-  const fresh = () => !!cur && cur.version === M.view.version && cur.net === M.netData && cur.mid === RF.state.model && cur.p === RF.state.runParams;
+  // with an area (46-area.js) only its reaches are coloured: the others are transparent (and not a tap target)
+  const areaKey = () => (M.area?.active?.() ? RF.area.key(RF.state.area) : "");
+  const fresh = () => !!cur && cur.version === M.view.version && cur.net === M.netData && cur.mid === RF.state.model && cur.p === RF.state.runParams
+    && cur.area === areaKey();
   const short = (id) => (RF.models.get(id)?.title || id || "").split(":")[0];
   const rank = () => (fresh() ? cur.rank : RF.runs.rankOf(RF.state.runParams, !!RF.state.model));
   /** What the colours show: "Model v4" / "Pooled regression" / "Weighted score" / ... */
@@ -100,13 +103,13 @@
   /** Each drawn reach's score for the regions on the map, the current model and the run-finder settings (with them
    *  the ranking): the model's scores fetched once per region and model, recomputed when the settings change. */
   async function load() {
-    const version = M.view.version, net = M.netData, mid = RF.state.model, p = RF.state.runParams;
-    if (!net || (want && want.version === version && want.net === net && want.mid === mid && want.p === p)) return;
-    want = { version, net, mid, p };
+    const version = M.view.version, net = M.netData, mid = RF.state.model, p = RF.state.runParams, area = areaKey();
+    if (!net || (want && want.version === version && want.net === net && want.mid === mid && want.p === p && want.area === area)) return;
+    want = { version, net, mid, p, area };
     const my = ++token, regions = M.view.regions;
     const models = new Map();
     if (mid) await Promise.all(regions.map(async (R) => { try { models.set(R.id, await RF.data.scores(R.id, mid)); } catch (e) { /* none */ } }));
-    if (my !== token || version !== M.view.version || net !== M.netData || mid !== RF.state.model || p !== RF.state.runParams) return;
+    if (my !== token || version !== M.view.version || net !== M.netData || mid !== RF.state.model || p !== RF.state.runParams || area !== areaKey()) return;
     want = null;
     const rk = RF.runs.rankOf(p, !!mid), srcs = new Map();
     let fallback = !mid;
@@ -117,9 +120,13 @@
     });
     // the same scores as before (a settings change that leaves the model's percentiles as they were): keep the array,
     // so nothing is repainted
-    const same = cur && cur.net === net && cur.srcs.size === srcs.size && [...srcs].every(([k, a]) => cur.srcs.get(k) === a);
-    const q = same ? cur.q : net.features.map((f) => { const a = srcs.get(f.properties.rk); const v = a ? a[f.properties.i] : 0; return Math.max(0, Math.min(100, Math.round(v || 0))); });
-    cur = { version, net, mid, p, rank: rk, fallback, srcs, q, shown: countFrom(q, cut()) };
+    const same = cur && cur.net === net && cur.area === area && cur.srcs.size === srcs.size && [...srcs].every(([k, a]) => cur.srcs.get(k) === a);
+    const tests = area ? new Map(regions.map((R) => [M.rk(R.id), M.area.test(R)])) : null;
+    const q = same ? cur.q : net.features.map((f) => {
+      if (tests && !tests.get(f.properties.rk)?.(f.properties.i)) return -1;   // outside the area
+      const a = srcs.get(f.properties.rk); const v = a ? a[f.properties.i] : 0; return Math.max(0, Math.min(100, Math.round(v || 0)));
+    });
+    cur = { version, net, mid, p, area, rank: rk, fallback, srcs, q, shown: countFrom(q, cut()) };
     sync(); M.renderTree(); M.renderLegend();
   }
 
@@ -132,10 +139,11 @@
   /** Colour each reach by its score: one expression, the scores as a literal array by reach index. Repaints only
    *  when the scores, the cut or the colours changed (applyLayers calls this for every layer toggle). */
   function paint() {
-    const c = colors(), lo = cut(), sig = `${lo}|${c.join()}`;
+    const c = colors(), lo = cut(), sig = `${lo}|${c.join()}|${cur.area}`;
     if (painted.q === cur.q && painted.sig === sig) return;
     const ramp = ["interpolate", ["linear"], ["var", "v"], lo, c[0], (lo + 100) / 2, c[1], 100, c[2]];
-    const color = ["let", "v", ["at", ["get", "j"], ["literal", cur.q]], lo > 0 ? ["case", ["<", ["var", "v"], lo], "rgba(0,0,0,0)", ramp] : ramp];
+    // -1: outside the area (transparent, as reaches under the cut)
+    const color = ["let", "v", ["at", ["get", "j"], ["literal", cur.q]], lo > 0 || cur.area ? ["case", ["<", ["var", "v"], lo], "rgba(0,0,0,0)", ramp] : ramp];
     LINES.forEach((id) => M.map.setPaintProperty(id, "line-color", color));
     painted = { q: cur.q, sig };
   }
@@ -153,6 +161,7 @@
   }
 
   M.onData(() => { want = null; if (M.isVisible("score")) sync(); });
+  RF.on("area", () => { want = null; if (M.ready && M.isVisible("score")) { sync(); M.renderTree(); } });
   const follow = () => { if (M.ready && M.isVisible("score")) { sync(); M.renderLegend(); } };
   RF.on("model", follow);
   RF.on("runs", follow);

@@ -26,6 +26,23 @@ The ranked list of the best rivers, and the bridge between the map browser and t
   follows it; runs on the Pareto frontier (`run.layer === 1`) carry a "Pareto frontier" pill; ranked by Pareto
   layer, the layer shows under the score and "All regions" orders by layer, then score.
 
+## Areas (bead rf-7e7 part B)
+
+The region picker ("Region or area" on the site) also offers **Area on the map: <name>** whenever an area is chosen on
+the map (`RF.state.area`: a drawn box or shape, the map view, a region or a catchment; `web/README.md` "Areas"):
+
+- choosing an area on the map and opening Top rivers ranks that area (once per new area: picking a region afterwards
+  keeps the region until the area changes); clearing the area goes back to the region in focus;
+- the runs come from `RF.area.runs(area)` (the same list the map draws): whole runs, each once, ranked within the area
+  (Pareto layers over the area's runs; "Score (best first)" keeps that order, the other sorts and every filter work as
+  for a region); rows carry their region's name when the area spans more than one region;
+- while it loads, the progress line counts the tiles and megabytes; an area too large to load (over 24 MB of tiles,
+  16 MB on phones) says so and asks for a smaller one;
+- "Show the area on the map" goes to the map fitted to the area; each row's Map button opens the run on the map (its
+  tiles load if the map dropped them); with no area, "Choose an area on the map" opens the map's area menu;
+- links: `#top?area=<area>` (the area), `#top?r=<region id>` and `#top?r=all`; plain `#top` still opens the last
+  region or All regions. The artifact has no areas (one region at a time).
+
 ## What you can use
 
 Read `src/river_finder/web/README.md` (the `RF` contract). Most relevant:
@@ -33,7 +50,8 @@ Read `src/river_finder/web/README.md` (the `RF` contract). Most relevant:
 - `RF.data.regions()`, `RF.data.region(id)`, `RF.data.scores(regionId, modelId)`
 - `RF.runs.find(region, {model})` → runs best first (fields in the README: `name`, `len`, `grad`,
   `s50`, `maf`, `aBot`, `score`, `status`, `acc`, `falls`, ...)
-- `RF.go`, `RF.detail.open`, `RF.select`, events `model`, `runs`, `region`
+- `RF.go`, `RF.detail.open`, `RF.select`, events `model`, `runs`, `region`, `area`
+- `RF.area.runs(area, {onProgress})`, `RF.area.result`, `RF.area.label`, `RF.link.params.top` (the page's URL)
 - The placeholder in `pages/top/top.js` already ranks the top 10 for a region with Map and Details
   buttons: start from it or replace it.
 

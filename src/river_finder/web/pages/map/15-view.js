@@ -18,6 +18,10 @@
   let fireTimer = null;
   function fire() {
     fireTimer = null;
+    // tiles loaded before the map is up (Top rivers ranking an area, details from another page): drawn once it starts
+    if (!M.ready) return;
+    // an area's tiles arriving (core/area.js): draw once they are all in, not with every tile
+    if (M.tiled && RF.area?.busy?.()) { fireTimer = setTimeout(fire, 400); return; }
     const regions = M.tiled ? RF.data.parts().filter((R) => R.count > 0).sort((a, b) => M.rk(a.id) - M.rk(b.id)) : (M.R ? [M.R] : []);
     M.view = { regions, version: M.view.version + 1 };
     if (M.tiled) RF.rain?.use?.(regions.map((R) => R.id));
@@ -69,23 +73,29 @@
     focusRegion();
   }
 
-  /** Unload the least recently used tiles out of view while more than CAP reaches are loaded. */
+  /** Unload the least recently used tiles out of view while more than CAP reaches are loaded. The tiles of the area
+   *  (RF.area.held) stay while its runs are being found, and after that while they fit in CAP on their own. */
   function evict() {
     let total = RF.data.tiles.loaded().reduce((t, r) => t + r.n, 0);
     if (total <= CAP()) return;
-    const old = RF.data.tiles.loaded().filter((r) => !want.has(r.ti)).sort((a, b) => a.used - b.used);
+    const held = RF.area?.held?.(), keep = held && (held.busy || held.reaches <= CAP()) ? held.tiles : null;
+    const old = RF.data.tiles.loaded().filter((r) => !want.has(r.ti) && !keep?.has(r.ti)).sort((a, b) => a.used - b.used);
     let n = 0;
     for (const r of old) { if (total <= CAP()) break; total -= r.n; RF.data.tiles.drop(r.ti); n++; }
     if (n) M.loader.log.push({ at: Math.round(performance.now()), event: "unload", tiles: n });
   }
+  M.evictTiles = () => { if (M.tiled && !pending) evict(); };
 
   function status() { M.setStatus?.(pending ? "Loading the rivers here…" : ""); }
   function hint() {
     const el = document.querySelector(".map-hint"); if (!el) return;
-    const text = !M.tiled ? "" : mode === "overview" ? "Zoomed out: larger rivers by score. Zoom in for every river and the predicted runs."
+    // with an area (46-area.js) its runs draw at every zoom and its chip takes the top of the map
+    const text = !M.tiled || RF.state.area ? "" : mode === "overview" ? "Zoomed out: larger rivers by score. Zoom in for every river and the predicted runs."
       : mode === "budget" ? "Zoom in a little to load every river and the predicted runs here." : "";
     el.textContent = text; el.hidden = !text;
   }
+
+  M.updateHint = hint;
 
   /** The region under the middle of the map (zoomed in): the picker and the chip show it, other pages start from it. */
   function focusRegion() {
@@ -108,7 +118,10 @@
     if (best) { RF.state.region = best.id; RF.store.set("region", best.id); }
     M.syncRegionPicker?.();
     RF.store.set("map-view", { c: [+c.lng.toFixed(5), +c.lat.toFixed(5)], z: +z.toFixed(2) });
+    linkSoon();
   }
+  // the view goes into the URL (#map?...&at=lon,lat,zoom: 90-page.js), once the map has settled
+  const linkSoon = RF.util.debounce(() => { if (RF.state.page === "map") RF.link.update(); }, 400);
 
   RF.on("tiles", () => M.dataChanged());
 

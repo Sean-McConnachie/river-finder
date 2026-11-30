@@ -813,3 +813,110 @@ def test_rain_map_reads_the_overlay_files(tmp_path):
     assert got["label"].startswith("Next 6 h from ") and got["label"].endswith("NZDT")
     assert got["between"] == ["Sun 21:00 to Mon 21:00 NZDT", "Mon 18:00 to 21:00 NZDT"]
     assert got["node"] == {"parent": "rain", "after": "rain-net", "on": True, "mini": True, "label": "Rain map"}
+
+
+# ------------------------------------------------------------------------------------- areas in links (rf-7e7 B)
+LINK_JS = """
+const DATA = %%DATA%%;
+let replaced = [];
+globalThis.document = { getElementById: () => ({ textContent: JSON.stringify(DATA) }) };
+globalThis.location = { hash: %%HASH%% };
+globalThis.history = { state: null, replaceState: (s, t, h) => { replaced.push(h); location.hash = h; },
+  pushState: (s, t, h) => { location.hash = h; } };
+globalThis.window = { addEventListener() {} };
+for (const f of %%FILES%%) (0, eval)(f);
+const RF = window.RF, A = RF.area, out = {};
+out.start = { page: RF.link.start.page, path: RF.link.start.path, area: A.encode(RF.state.area),
+  at: RF.link.start.q.get('at') };
+out.enabled = A.enabled;
+const kinds = [
+  { kind: 'box', box: [172.123456789, -43.5, 171.9, -43.1] },
+  { kind: 'view', box: [170, -44, 171, -43] },
+  { kind: 'poly', ring: [[172.1, -43.2], [172.3, -43.2], [172.2, -43.0], [172.1, -43.2]] },
+  { kind: 'region', region: 'alpha' },
+  { kind: 'catch', region: 'beta', outlets: [12, 3, 3], name: 'Side Creek' },
+];
+out.codes = kinds.map((k) => A.encode(k));
+out.back = out.codes.map((c) => A.encode(A.decode(c)));
+out.labels = kinds.map((k) => A.label(A.decode(A.encode(k)) && k));
+out.bad = ['', 'box:1,2,3', 'box:a,b,c,d', 'poly:1,2,3,4', 'region:nowhere', 'catch:alpha:x', 'circle:1,2,3',
+  'box:0,0,0,0', 'poly:' + Array.from({ length: 402 }, (_, i) => i % 2 ? -40 - i / 1000 : 170 + i / 1000).join(',')]
+  .map((c) => A.decode(c));
+const B0 = A.decode(out.codes[0]), P2 = A.decode(out.codes[2]);
+out.contains = [A.contains(B0, 172, -43.3), A.contains(B0, 172.2, -43.3), A.contains(P2, 172.2, -43.1),
+  A.contains(P2, 172.29, -43.01)];
+const ring = kinds[2].ring;
+out.boxMeets = [[172.15, -43.15, 172.16, -43.14], [171, -42, 171.5, -41.5], [172.0, -43.3, 172.4, -42.9]]
+  .map((b) => A.geo.boxMeetsRing(b, ring));
+out.regionIds = [A.regionIds(A.decode('box:172.5,-43.5,172.6,-43.4')), A.regionIds(A.decode('region:beta'))];
+// links: parse and write
+const P = (h) => { const L = RF.link.parse(h); return [L.page, L.path, [...L.q.entries()]]; };
+out.parse = [P('#map/canterbury'), P('#map?area=box:1,2,3,4&at=172.1,-43.2,9.5'), P('#top?r=all'), P('#info'), P('')];
+RF.link.params.map = () => ({ area: RF.area.param(), at: '172.1,-43.2,9.5', empty: '', none: null });
+RF.state.area = null; out.noArea = RF.link.hash('map');
+RF.setArea(kinds[3]); out.withArea = RF.link.hash('map'); out.event = 0;
+RF.on('area', () => { out.event++; });
+RF.setArea({ kind: 'region', region: 'alpha' }); RF.setArea({ kind: 'region', region: 'nowhere' });
+RF.state.page = 'map'; RF.setArea(kinds[0]); out.replaced = replaced.slice(-1)[0];
+out.escaped = (RF.link.params.x = () => ({ q: 'a&b=c#d e+f' }), RF.link.hash('x'));
+out.roundTrip = A.encode(A.decode(RF.link.parse(out.replaced).q.get('area')));
+// a pasted link with another area (or none) on the map replaces the current one; elsewhere it leaves it
+const paste = (h, page) => RF.emit('link', { link: RF.link.parse(h), page, source: 'hashchange' });
+paste('#map?area=region:beta', 'map'); out.pasted = A.encode(RF.state.area);
+paste('#info', 'info'); out.info = A.encode(RF.state.area);
+paste('#top', 'top'); out.cleared = RF.state.area;
+console.log(JSON.stringify(out));
+"""
+
+
+def _link_run(tmp_path, hash_, target="site"):
+    root = webapp.web_root()
+    files = [root.joinpath(f).read_text() for f in ("core/rf.js", "core/data.js", "core/runs.js", "core/area.js")]
+    regions = [{"id": "alpha", "title": "Alpha", "group": "Regions", "bounds": [[-44.0, 171.0], [-43.0, 172.6]]},
+               {"id": "beta", "title": "Beta", "group": "Regions", "bounds": [[-43.6, 172.4], [-42.5, 173.0]]}]
+    data = {"app": {"target": target}, "regions": regions, "tiles": {"base": "tiles/"} if target == "site" else None}
+    js = LINK_JS.replace("%%DATA%%", json.dumps(data)).replace("%%HASH%%", json.dumps(hash_))
+    (tmp_path / "run.mjs").write_text(js.replace("%%FILES%%", json.dumps(files)))
+    r = subprocess.run(["node", str(tmp_path / "run.mjs")], capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    return json.loads(r.stdout)
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
+def test_area_links_encode_decode_and_round_trip(tmp_path):
+    """core/area.js and the links of core/rf.js: every kind of area encodes compactly (5 decimals, a closed ring opened,
+    outlets sorted and unique) and decodes back; bad links decode to no area; the page's start link gives the area;
+    pages write their params into #<page>?k=v; a pasted link on the map or Top rivers replaces the area."""
+    got = _link_run(tmp_path, "#map?area=poly:172.1,-43.2,172.3,-43.2,172.2,-43&at=172.2,-43.1,10.25")
+    assert got["enabled"] is True
+    poly = "poly:172.1,-43.2,172.3,-43.2,172.2,-43"
+    assert got["start"] == {"page": "map", "path": "", "area": poly, "at": "172.2,-43.1,10.25"}
+    assert got["codes"] == ["box:171.9,-43.5,172.12346,-43.1", "view:170,-44,171,-43", poly, "region:alpha",
+                            "catch:beta:3_12"]
+    assert got["back"] == got["codes"]
+    lab = got["labels"]
+    assert lab[0].startswith("Box ") and lab[1].startswith("Map view ") and "km²" in lab[2]
+    assert got["labels"][3:] == ["Alpha", "Catchment of Side Creek"]
+    assert got["bad"] == [None] * 9
+    assert got["contains"] == [True, False, True, False]
+    assert got["boxMeets"] == [True, False, True]
+    assert got["regionIds"] == [["alpha", "beta"], ["beta"]]
+    assert got["parse"] == [["map", "canterbury", []],
+                            ["map", "", [["area", "box:1,2,3,4"], ["at", "172.1,-43.2,9.5"]]],
+                            ["top", "", [["r", "all"]]], ["info", "", []], ["", "", []]]
+    assert got["noArea"] == "#map?at=172.1,-43.2,9.5"
+    assert got["withArea"] == "#map?area=region:alpha&at=172.1,-43.2,9.5"
+    assert got["event"] == 3   # a new box, the pasted region, none; not the same area again or an unknown region
+    assert got["replaced"] == "#map?area=box:171.9,-43.5,172.12346,-43.1&at=172.1,-43.2,9.5"
+    assert got["escaped"] == "#x?q=a%26b%3Dc%23d%20e%2Bf"
+    assert got["roundTrip"] == "box:171.9,-43.5,172.12346,-43.1"
+    assert got["pasted"] == "region:beta" and got["info"] == "region:beta" and got["cleared"] is None
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
+def test_old_links_and_the_artifact_have_no_area(tmp_path):
+    """#map/<region> (older links) still parse; the artifact (no tiles) ignores an area in its link."""
+    got = _link_run(tmp_path, "#map/alpha")
+    assert got["start"] == {"page": "map", "path": "alpha", "area": "", "at": None}
+    art = _link_run(tmp_path, "#map?area=region:alpha", target="artifact")
+    assert art["enabled"] is False and art["start"]["area"] == ""

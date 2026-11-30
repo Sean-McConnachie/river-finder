@@ -11,6 +11,11 @@
 .top-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-4); }
 .top-region { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; max-width: 100%; }
 .top-region select { min-width: 0; }
+.top-region { flex-wrap: wrap; }
+/* the area on the map (core/area.js): rank it, show it, or go and choose one */
+.top-areabtns { gap: 2px; }
+.top-areabtns[hidden] { display: none; }
+.top-areabtn { font-size: var(--fs-sm); color: var(--accent); }
 .top-check { display: inline-flex; align-items: center; gap: var(--sp-2); min-height: 36px; font-size: var(--fs-sm); font-weight: 550; cursor: pointer; }
 .top-check input, .top-chip input { width: 18px; height: 18px; margin: 0; flex: none; accent-color: var(--accent); }
 .top-ftoggle { display: none; }

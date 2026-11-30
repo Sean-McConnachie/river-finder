@@ -171,6 +171,57 @@
 .map-empty { position: absolute; z-index: 4; top: 50%; left: 50%; transform: translate(-50%, -50%); background: var(--surface); }
 .map-error { margin: var(--sp-6); background: var(--surface); }
 
+/* ---------- area (46-area.js): the Area button, its menu, the chip naming the area, the drawing bar ---------- */
+.map-area-btn {
+  position: absolute; z-index: 4; top: 120px; right: max(10px, env(safe-area-inset-right, 0px)); width: auto; height: 29px; min-height: 29px;
+  padding: 0 8px; gap: 5px; border-radius: 4px; box-shadow: 0 0 0 2px rgb(0 0 0 / 0.1); font: 600 var(--fs-xs) var(--font-ui);
+}
+.map-area-btn::after { content: "Area"; }
+.map-area-btn svg { width: 16px; height: 16px; }
+.map-area-btn.is-on { border-color: var(--accent); color: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 35%, transparent); }
+.map-area-menu {
+  position: absolute; z-index: 8; top: 156px; right: max(10px, env(safe-area-inset-right, 0px)); width: min(320px, calc(100% - 24px));
+  display: grid; gap: 4px; padding: var(--sp-3); background: var(--surface); color: var(--fg); border: 1px solid var(--line);
+  border-radius: var(--radius-lg); box-shadow: var(--shadow); max-height: calc(100% - 170px); overflow: auto;
+}
+.map-area-menu-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); }
+.map-area-menu .rf-note { margin: 0 0 4px; }
+.map-area-x { width: 32px; height: 32px; }
+.map-area-item {
+  display: grid; gap: 1px; width: 100%; min-height: 44px; padding: 6px 10px; text-align: left; border: 1px solid var(--line);
+  border-radius: var(--radius); background: var(--surface); color: var(--fg); font: 400 var(--fs-sm)/1.3 var(--font-ui); cursor: pointer;
+}
+.map-area-item:hover { border-color: var(--accent); background: var(--accent-soft); }
+.map-area-item span { color: var(--muted); font-size: var(--fs-xs); }
+.map-area-item[data-act="clear"] strong { color: var(--crit); }
+.map-area-reg { display: grid; gap: 4px; padding: 6px 2px 2px; font-size: var(--fs-sm); }
+.map-area-chip {
+  position: absolute; z-index: 5; top: 12px; left: 50%; transform: translateX(-50%); max-width: min(620px, calc(100% - 150px));
+  display: flex; align-items: center; gap: var(--sp-2); padding: 4px 4px 4px 12px; border-radius: 999px; background: var(--surface);
+  color: var(--fg); border: 1.5px solid var(--accent); box-shadow: var(--shadow); font-size: var(--fs-sm);
+}
+.map-area-chip[hidden] { display: none; }
+.map-root:has(.map-panel:not([data-collapsed])) .map-area-chip { left: calc(352px + (100% - 352px) / 2); max-width: min(620px, calc(100% - 480px)); }
+.map-area-chip-ic { display: inline-flex; color: var(--accent); flex: none; }
+.map-area-chip-ic svg { width: 18px; height: 18px; }
+.map-area-chip-text { display: grid; min-width: 0; line-height: 1.25; }
+.map-area-chip-text strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.map-area-chip-st { color: var(--muted); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
+.map-area-chip[data-status="error"] .map-area-chip-st { color: var(--crit); }
+.map-area-chip-acts { display: inline-flex; align-items: center; gap: 2px; flex: none; }
+.map-area-chip-acts .rf-btn { min-height: 32px; padding: 0 10px; border-radius: 999px; }
+.map-area-clear { width: 32px; height: 32px; }
+.map-root:has(.map-area-chip:not([hidden])) .map-status { top: 66px; }
+.map-root:has(.map-area-chip:not([hidden])) .map-hint { display: none; }
+.map-area-draw {
+  position: absolute; z-index: 7; top: 12px; left: 50%; transform: translateX(-50%); max-width: calc(100% - 150px);
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--sp-2) var(--sp-3); padding: 6px 6px 6px 14px;
+  border-radius: 999px; background: var(--fg); color: var(--bg); box-shadow: var(--shadow); font: 600 var(--fs-sm) var(--font-ui);
+}
+.map-root:has(.map-panel:not([data-collapsed])) .map-area-draw { left: calc(352px + (100% - 352px) / 2); max-width: calc(100% - 480px); }
+.map-area-draw .rf-btn { min-height: 32px; padding: 0 12px; border-radius: 999px; }
+.map-root:has(.map-area-draw) .map-area-chip, .map-root:has(.map-area-draw) .map-hint, .map-root:has(.map-area-draw) .map-status { display: none; }
+
 /* ---------- selection card ---------- */
 .map-card {
   position: absolute; z-index: 6; bottom: 28px; left: 50%; transform: translateX(-50%); width: min(420px, calc(100% - 32px));
@@ -233,6 +284,20 @@
   .map-chip svg { width: 18px; height: 18px; }
   .map-chip-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block !important; }
   .map-fit-btn { top: calc(82px + env(safe-area-inset-top, 0px)); }
+  .map-area-btn { top: calc(120px + env(safe-area-inset-top, 0px)); height: 40px; min-height: 40px; padding: 0 10px; }
+  .map-area-menu { top: auto; left: 8px; right: 8px; bottom: 8px; width: auto; max-height: 80%; }
+  .map-area-chip, .map-root:has(.map-panel:not([data-collapsed])) .map-area-chip {
+    top: calc(62px + env(safe-area-inset-top, 0px)); left: 10px; right: 54px; transform: none; max-width: none; border-radius: var(--radius-lg);
+    flex-wrap: wrap; padding: 6px 6px 6px 10px;
+  }
+  .map-area-chip-text { flex: 1 1 140px; }
+  .map-root:has(.map-area-chip:not([hidden])) .map-area-btn { display: none; }   /* the chip's Change opens the menu */
+  .map-area-chip-acts .rf-btn { min-height: 40px; }
+  .map-area-clear { width: 40px; height: 40px; }
+  .map-area-draw, .map-root:has(.map-panel:not([data-collapsed])) .map-area-draw {
+    top: calc(62px + env(safe-area-inset-top, 0px)); left: 10px; right: 54px; transform: none; max-width: none; border-radius: var(--radius-lg);
+  }
+  .map-area-draw .rf-btn { min-height: 40px; }
   .map-hint, .map-root:has(.map-panel:not([data-collapsed])) .map-hint { top: calc(62px + env(safe-area-inset-top, 0px)); left: 10px; right: 54px; transform: none; max-width: none; }
   .map-root:has(.map-card:not([hidden])) .map-hint { display: none; }
   .map-card, .map-root:has(.map-panel:not([data-collapsed])) .map-card { left: 8px; right: 8px; bottom: 8px; transform: none; width: auto; }

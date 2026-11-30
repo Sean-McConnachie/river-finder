@@ -26,7 +26,7 @@ issue under epic `rf-aq6`) for any change to `core/`, `shell.html` or `webapp.py
 | `pages/top/` | Top-rivers agent | rf-aq6.5, brief `docs/ui/top-rivers.md` |
 
 Build order: `core/tokens.css`, `core/base.css`, `vendor/*.css`, `pages/<id>/*.css`; then
-`core/rf.js`, `core/credits.js` (data credits and the safety disclaimer), `core/data.js`, `core/rain.js`, `core/runs.js`, `core/detail.js`, `core/chart.js`, `pages/<id>/*.js` (name order),
+`core/rf.js`, `core/credits.js` (data credits and the safety disclaimer), `core/data.js`, `core/rain.js`, `core/runs.js`, `core/area.js`, `core/detail.js`, `core/chart.js`, `pages/<id>/*.js` (name order),
 `core/start.js`. A page may have several files; they load in name order.
 
 ## Build and preview
@@ -60,10 +60,10 @@ same. Files in `tiles/` (all gzip, unpacked by the page with `DecompressionStrea
 
 | file | what | size |
 |---|---|---|
-| `index.json.gz` | tile list `[x, y, reaches, bytes, west, south, east, north]` (the box of everything in the tile), `z`, the regions (grids, river names, features), every known section and no-go stretch with its lines (`l`, `gl`: unsmoothed reach chains as integer steps of 1e-5°) and tiles (`t`), the waterfalls (one record per OSM fall), the model ids, the national hillshade | 0.47 MB |
+| `index.json.gz` | tile list `[x, y, reaches, bytes, west, south, east, north]` (the box of everything in the tile), `z`, the regions (grids, river names, features, `outline`: the approximate outline of the land its reaches cover, outer rings as integer steps of 1e-5°, `webtiles.region_outline`), every known section and no-go stretch with its lines (`l`, `gl`: unsmoothed reach chains as integer steps of 1e-5°) and tiles (`t`), the waterfalls (one record per OSM fall), the model ids, the national hillshade | 0.48 MB |
 | `overview.bin.gz` | reaches of 20 km² or more, simplified by 40 m: region (`rk`, index in `regions`), reach (`ri`), detail tile (`t`), width class (`w`), each model's score `s:<model>` (0-100, 255 none) | 1.7 MB, 216 435 reaches |
 | `r11_<x>_<y>.bin.gz` | one slippy-map tile at zoom 11 (about 15 km): every reach whose middle vertex is in it, in the `<region>_seg.txt` layout (`viewer_nz.pack_segments`) plus `rk` (index in the tile's `regions`), `ri` (reach index in its region), `dRoad`/`dTrack`/`dFoot`/`fallsN`/`fallsH` (`<region>_x.txt`) and `m:<model>`/`mr:<model>` (`<region>_m_<model>.txt`); the header holds the tile's LINZ lines (`<region>_linz.json` layout plus `lid` = [region, line] and `dir` 1 = turned downstream) and roads (`<region>_access.json` layout with `q`: integer steps), both clipped at the tile edge | 1 534 tiles, 70 MB, median 48 KB, largest 0.22 MB |
-| `<region>.net.bin.gz` | the region's network: `d`, `u`, `r`, `a` and the tile `t` of every reach (catchment tool, river details, "load the tiles of these reaches") | 3.5 MB in all |
+| `<region>.net.bin.gz` | the region's network: `d`, `u`, `r`, `a`, the tile `t` and `cut` (1: the catchment above the reach is cut off by the region edge, `webtiles.catchment_cut`; absent before tiles v1.1) of every reach (catchment tool, river details, areas, "load the tiles of these reaches") | 3.5 MB in all |
 | `nz_hs.jpg` | national hillshade, drawn zoomed out | 0.19 MB |
 
 Binary files: 4-byte magic (`RFT1` tile, `RFO1` overview, `RFN1` network), uint32 LE header length, JSON header, then
@@ -77,7 +77,8 @@ the port of `lineDirections` (`55-flow.js`; a test checks they agree).
 
 Loading (`15-view.js`): the index and the overview at start (2.2 MB); from zoom 9, the tiles whose box meets the view
 when they total at most 3.5 MB (else the overview stays and a note says to zoom in); tiles out of view are kept, most
-recently used first, up to 140 000 reaches (60 000 on phones), then unloaded. A tile's reaches go into a **partial
+recently used first, up to 140 000 reaches (60 000 on phones), then unloaded (the tiles of the area, below, stay while
+its runs are found, and after that while they fit in that cap). A tile's reaches go into a **partial
 region** (`RF.data.part(id)`: the region's full-length arrays, `S.has` marking the loaded reaches; dropped when empty).
 The overview draws wherever the detail is not loaded (a filter on `t` hides the reaches of loaded tiles), so no reach is
 drawn twice. It draws pieces, not reaches (MapLibre's tiler drops lines under a pixel, and 216 000 features would cost
@@ -88,7 +89,80 @@ gauges from zoom 7, so the national view stays readable. Rivers, predicted runs 
 regions in view), scores, rain on the rivers, LINZ lines, names, arrows and roads come with the detail tiles. Per-region images (hillshade, area code) load for the regions in view from zoom 8 when the base map needs
 them; the area grid under a tap when the tap needs it. Live rain still comes per region, for the regions in view
 (`RF.rain.use`). The Pages site leaves out `<region>_linz.json` and `<region>_access.json` (the tiles replace them);
-Top rivers and Models still load whole regions (`RF.data.region`).
+Models still loads whole regions (`RF.data.region`); Top rivers does for a region or All regions, and ranks an area
+from the tiles (below). The catchment tool's "Cut off by the region edge" comes from the network's `cut` flags, so it
+needs no area grid (the artifact, and tiles from before v1.1, still decode the grid).
+
+## Areas (bead rf-7e7 part B)
+
+The predicted runs, the reach scores ("Every reach by its score"), "Include runs already in the guides" and Top rivers
+can work on an **area** instead of what is in view (site only: the artifact keeps one region at a time). The map's
+Area button (right, under the fit button; `pages/map/46-area.js`) offers: draw a box (drag, with a mouse or a finger),
+draw a shape (tap its corners; tap the first one, double-click or Done to close; Undo, Cancel, Esc), this map view, a
+region; a shaded catchment's card offers "Use as area". The map dims everything outside the area and outlines it (a
+region by its `outline`, a catchment by its shaded outline); a chip at the top names it, counts its runs ("52 runs, 31
+not in the guides", or the loading progress) and has Top rivers, Change and Clear.
+
+With an area, `core/area.js` finds its **whole runs**: it loads every tile that meets the area (a region's or a
+catchment's tiles come from its network file), runs `RF.runs.find` on the regions there and keeps the runs with a reach
+in the area (a reach is in a box or shape when its middle vertex is, the vertex the tiles file it by; a catchment is
+every reach draining to its outlets). While one of those runs, or a run flowing into one, reaches past the loaded tiles
+(above its top reach, a tributary at any of its reaches, or the next reaches down within the gap allowance), it loads
+the tiles holding those reaches (`net.t`) and finds again, so a run is the same as in the whole region, never cut at a
+tile edge (a test compares it with the run finder over whole regions). Each reach is in one tile and one region (river
+-guide regions do not share reaches), so a run never appears twice. The runs are ranked within the area: Pareto layers
+over the area's runs, colours from its lowest to its highest score; they draw at every zoom from their own lines
+(`run.path`), so the overview's zoom note goes away. The tiles of an area may total at most 24 MB compressed (16 MB on
+phones; Canterbury, the largest region, is 13 MB): a larger area is refused with a message. Results are cached per
+area, model, ranking and run-finder settings (switching back is instant). Measured on the 1 m build (local server,
+nothing loaded before; the time includes the downloads, so it is longer on a real connection):
+
+| area | tiles | MB (gzip) | rounds | runs | time |
+|---|---|---|---|---|---|
+| box of about one zoom-11 tile (15 × 13 km, Arthur's Pass) | 7 | 0.33 | 2 | 20 | 1.1-2.5 s |
+| box 45 × 35 km (Arthur's Pass, two regions) | 20 | 0.92 | 4 | 132 | 1.3-2.6 s |
+| Tasman (region) | 72 | 3.3 | 1 | 889 | 0.3 s |
+| West Coast (region) | 168 | 6.7 | 1 | 1 878 | 1.4-2.0 s |
+| Canterbury (region) | 274 | 13.0 | 1 | 2 326 | 1.8-2.3 s |
+
+Canterbury holds about 136 000 reaches in memory while its runs are found (the page's JS heap goes from about 210 to
+590 MB on the desktop); a phone then unloads back to its 60 000-reach cap, keeping the runs and their lines.
+
+| | |
+|---|---|
+| `RF.state.area` | the area (below), or null |
+| `RF.setArea(area \| null)` | make it current (invalid: ignored); emits `area`; writes it into the URL |
+| `RF.area.enabled` | areas can be chosen (site with tiles) |
+| `RF.area.runs(area?, {params, model, rankBy, onProgress, budget})` → `Promise<Result>` | the whole runs in the area, ranked within it; rejects with `{code: "large" \| "none", message, bytes}`. `Result`: `{runs (as `find`, plus `path`: the smoothed line, `lens`: reach lengths), regions (ids with reaches in the area), reaches (loaded reaches in it), fallback, bounds, cut (a run reached past the budget: rare), stats: {tiles, loaded, requests, bytes, rounds, ms}}` |
+| `RF.area.result(area?, opts)`, `progress(area?, opts)` | the finished result for the current model and settings, or null; the progress `{done, total, bytes}` while loading (sync, start nothing) |
+| `RF.area.test(area, R)` → `(i) => bool` | whether reach i of a (partial) region is in the area (`prepare(area)` first for a catchment) |
+| `RF.area.encode(area)`, `decode(text)`, `key(area)`, `label(area)`, `bbox(area)`, `contains(area, lon, lat)`, `regionIds(area)` | the URL text, back (null when invalid), a name for people ("Box 24 × 18 km", "Canterbury", "Catchment of ..."), [w, s, e, n] |
+| `RF.area.held()` | `{tiles, busy, reaches}`: the tiles the area uses (the map keeps them while it can) |
+| events | `area` (`{area}`), `area-runs` (`{key, status: "loading" \| "ok" \| "error", done, total, bytes, result, error}`) |
+
+An area: `{kind: "box" | "view", box: [w, s, e, n]}`, `{kind: "poly", ring: [[lon, lat], ...]}` (3 to 200 corners),
+`{kind: "region", region}`, `{kind: "catch", region, outlets: [reach, ...]}` (plus `name`, `geometry`, `bounds` that
+the URL leaves out).
+
+## Links
+
+`#<page>[/<path>][?key=value&...]` (`RF.link`; values keep `:` and `,`, `&`, `=`, `#`, `+`, `%` and spaces are
+escaped). The site writes the current page's params into the URL as they change (replacing the history entry), so a
+copied link reproduces the view; older links (`#map`, `#top`, `#map/<region id>`) still work.
+
+| link | |
+|---|---|
+| `#map?area=<area>&at=<lon>,<lat>,<zoom>` | the area and the map view (`at`: 4 decimals, zoom to 0.01); `at` alone: the view; `area` alone: fitted to the area |
+| `#map/<region id>` | (older links) zoomed to the region |
+| `#top?area=<area>` | Top rivers ranking the area; `#top?r=<region id>` one region, `#top?r=all` all of them |
+
+Area texts (5 decimals, about 1 m): `box:<w>,<s>,<e>,<n>` (a drawn box), `view:<w>,<s>,<e>,<n>` (a map view),
+`poly:<lon>,<lat>,<lon>,<lat>,...` (a shape, not closed), `region:<id>`, `catch:<region id>:<reach>_<reach>` (the
+catchment above those reaches, in the region's reach order). Pages give their params with `RF.link.params[page] =
+() => ({key: value})`; `RF.link.hash(page)` writes a page's link, `RF.link.update()` the current page's into the URL,
+`RF.link.start` is the link the page opened with, and `RF.on("link", {link, page, source})` follows a pasted or edited
+URL (`hashchange`) and Back / Forward (`popstate`): on the Map and Top rivers its area (or none) replaces the current
+one, and on the map a pasted `at` moves the view.
 
 LINZ rivers (`<region>_linz.json`, `linz.py`): the map draws NZ Topo50 river lines with their LINZ names,
 but not unnamed headwater lines (Strahler order 1) that drain less than 2 km², where the modelled
@@ -229,6 +303,7 @@ Stable unless noted. Anything not listed here is internal.
 | | |
 |---|---|
 | `RF.state.region` | the region in focus: on the site the one under the middle of the map (zoomed in), or the last picked; on the artifact the open one (or null) |
+| `RF.state.area` | the area the runs, scores and Top rivers work on (site; "Areas" above), or null |
 | `RF.state.model` | current model id (from `RF.models.list()`) |
 | `RF.state.runParams` | run-finder parameters in use (see `RF.runs.defaults()`) |
 | `RF.state.selection` | last selected feature reference (or null) |
@@ -236,8 +311,8 @@ Stable unless noted. Anything not listed here is internal.
 | `RF.setModel(id)` | emits `model` |
 | `RF.setRunParams(params \| null)` | merge over defaults (null resets); emits `runs` |
 | `RF.select(feature)` | emits `select` |
-| `RF.on(evt, fn)` → `unsubscribe` | events: `ready`, `page`, `region` (site: a region picked in the map's picker, not on panning), `model`, `runs`, `select`, `detail-close`, `rain`, `tiles` (`{loaded \| dropped: tile}`) |
-| `RF.go(pageId, params)` | open a page; e.g. `RF.go("map", {select: feature})` zooms the map to it and highlights it; `{select, aerial: true}` also switches to the Aerial base map (site with a Basemaps key); `RF.go("models", {section: "models-rf"})` scrolls to a section of the Models page (the run finder and its ranking) |
+| `RF.on(evt, fn)` → `unsubscribe` | events: `ready`, `page`, `region` (site: a region picked in the map's picker, not on panning), `model`, `runs`, `select`, `detail-close`, `rain`, `tiles` (`{loaded \| dropped: tile}`), `area`, `area-runs`, `link` |
+| `RF.go(pageId, params)` | open a page (its URL carries its params: "Links"); e.g. `RF.go("map", {select: feature})` zooms the map to it and highlights it; `{select, aerial: true}` also switches to the Aerial base map (site with a Basemaps key); `RF.go("map", {area: "fit"})` fits the map to the area, `{area: "menu"}` opens the area menu; `RF.go("models", {section: "models-rf"})` scrolls to a section of the Models page (the run finder and its ranking) |
 
 ### Data: `RF.data`
 

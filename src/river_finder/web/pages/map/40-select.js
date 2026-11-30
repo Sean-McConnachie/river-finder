@@ -22,7 +22,12 @@
   const segsOf = (f) => M.Rof(f.region)?.segments || null;
   const allIn = (S, ms) => !!S && (ms || []).every((m) => !S.has || S.has[m]);
   const smoothAll = (ls) => ls.map((c) => RF.runs.smooth(c));
-  M.geometry.run = (f) => { const S = segsOf(f); return S && allIn(S, f.members) ? { type: "MultiLineString", coordinates: RF.runs.chains(S, f.members) } : null; };
+  // a run of an area (core/area.js) carries its own line, so it highlights even when its tiles were unloaded since
+  M.geometry.run = (f) => {
+    const S = segsOf(f);
+    if (S && allIn(S, f.members)) return { type: "MultiLineString", coordinates: RF.runs.chains(S, f.members) };
+    return f.path?.length > 1 ? { type: "LineString", coordinates: f.path } : null;
+  };
   M.geometry.section = (f) => {
     if (f.sec?.l) return { type: "MultiLineString", coordinates: smoothAll(RF.data.tiles.lines(f.sec, "l")) };
     return M.geometry.run(f);
@@ -89,9 +94,9 @@
     M.onBasemap(selStyle);
     selStyle(document.querySelector(".map-root")?.dataset.basemap);
 
-    map.on("click", (e) => onClick(e));
+    map.on("click", (e) => { if (!M.area?.drawing?.()) onClick(e); });   // a tap while drawing an area adds a corner (46-area.js)
     map.on("mousemove", RF.util.debounce((e) => {
-      if (!M.ready) return;
+      if (!M.ready || M.area?.drawing?.()) return;
       const hit = query(e.point, 4).length > 0;
       map.getCanvas().style.cursor = hit ? "pointer" : "";
     }, 30));

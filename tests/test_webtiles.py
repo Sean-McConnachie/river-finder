@@ -325,3 +325,192 @@ def test_page_decodes_tiles_into_partial_regions(two_regions, tmp_path):
     want = [(k, i) for k, Sr in enumerate([Sa, Sb]) for i in range(len(Sr["a"])) if Sr["a"][i] >= 42.0]
     assert sorted(zip(got["ov"]["rk"], got["ov"]["ri"], strict=True)) == sorted(want)
     assert got["events"] >= got["tiles"]
+
+
+# ---------------------------------------------------------------------------------------------- areas (rf-7e7 part B)
+def _long_region(d, rid, lon0, lat0, per=40, branch=8):
+    """One long river of `per` steep reaches (~250 m, every one passes the run finder) flowing east across the zoom-11
+    tile edge at 172.0898°, with a tributary of `branch` reaches joining it at reach per // 2 from the north-east tile.
+    Returns its regions_index entry and S."""
+    n = per + branch
+    S = {k: [0] * n for k in PACK}
+    S |= {"features": ["gradient", "maf"], "z": [[0.5, -1.0]] * n, "c": [], "rivers": ["Long River", "Side Creek"],
+          "listed": [], "sections": []}
+    for j in range(per):
+        lon = lon0 + 0.003 * j
+        S["c"].append([[lon, lat0], [lon + 0.0015, lat0 + 0.0002], [lon + 0.003, lat0]])
+        S["d"][j], S["u"][j], S["r"][j] = (j + 1 if j < per - 1 else -1), (j - 1 if j else -1), 0
+    join = per // 2
+    for k in range(branch):          # flows south-west into the main river at reach `join`
+        i = per + k
+        lon, lat = lon0 + 0.003 * join + 0.002 * (branch - k), lat0 + 0.002 * (branch - k)
+        S["c"].append([[lon, lat], [lon - 0.001, lat - 0.001], [lon - 0.002, lat - 0.002]])
+        S["d"][i], S["u"][i], S["r"][i] = (i + 1 if k < branch - 1 else join), (i - 1 if k else -1), 1
+    for i in range(n):
+        S["a"][i] = 50.0 + i
+        S["maf"][i] = 50.0
+        S["g"][i] = 40.0
+        S["s50"][i] = 45.0
+        S["zt"][i], S["zb"][i] = 900.0 - 10 * i, 890.0 - 10 * i
+        S["len"][i] = 250
+        S["mel"][i] = 0.1
+        S["reg"][i] = float(i % 100)
+    blob, head = pack_segments(S)
+    (d / f"{rid}_seg.txt").write_text(base64.b64encode(blob).decode())
+    lons = [p[0] for c in S["c"] for p in c]
+    lats = [p[1] for c in S["c"] for p in c]
+    b = [[min(lats) - 0.02, min(lons) - 0.02], [max(lats) + 0.02, max(lons) + 0.02]]
+    m0, m1 = _merc(b[0][1], b[0][0]), _merc(b[1][1], b[1][0])
+    meta = {"id": rid, "title": rid.title(), "bounds": b, "merc": [m0[0], m0[1], m1[0], m1[1]], "width": 80,
+            "height": 60, "segB64": f"{rid}_seg.txt", "segHead": head,
+            "segInfo": {k: S[k] for k in ("rivers", "listed", "features", "sections")}}
+    (d / f"{rid}.json").write_text(json.dumps(meta))
+    return {"id": rid, "title": rid.title(), "group": "Regions", "src": f"{rid}.json", "bounds": b, "segments": n}, S
+
+
+@pytest.fixture
+def area_regions(tmp_path):
+    """alpha (short rivers) and gamma (a long river crossing a tile edge, with a tributary), boxes overlapping."""
+    d = tmp_path / "viewer"
+    d.mkdir()
+    a, Sa = _region(d, "alpha", 172.00, -42.03, seed=1)
+    g, Sg = _long_region(d, "gamma", 172.03, -42.00)
+    (d / "regions_index.json").write_text(json.dumps([a, g]))
+    return d, {"alpha": Sa, "gamma": Sg}
+
+
+AREA_JS = """
+import fs from 'node:fs';
+const root = %%ROOT%%;
+let fetched = [];
+globalThis.fetch = async (u) => { const p = root + '/' + u; fetched.push(u);
+  if (!fs.existsSync(p)) return { ok: false, status: 404 };
+  const b = fs.readFileSync(p);
+  return { ok: true, status: 200, arrayBuffer: async () => b.buffer.slice(b.byteOffset, b.byteOffset + b.length),
+    text: async () => b.toString(), json: async () => JSON.parse(b.toString()) }; };
+const handlers = {};
+const RF = { payload: %%PAYLOAD%%, config: { target: 'site' }, state: {}, models: { legacy: null },
+  emit: (e, p) => (handlers[e] || []).forEach((f) => f(p)), on: (e, f) => { (handlers[e] ||= []).push(f); },
+  store: { get: () => null }, util: { b64bytes: (t) => Uint8Array.from(Buffer.from(t, 'base64')) } };
+globalThis.window = { RF };
+for (const f of %%FILES%%) (0, eval)(f);
+const D = RF.data, A = RF.area, out = {};
+const ids = (rs) => rs.map((r) => [r.id, r.members.length, r.layer]);
+await D.tiles.index();
+// over its byte budget (counted on the tiles still to download): refused before loading anything
+out.large = await A.runs({ kind: 'box', box: [171, -43, 173, -41] }, { budget: 10 })
+  .then(() => 'ok', (e) => [e.code, D.tiles.loaded().length]);
+// a small box over the first reaches of the long river (west tile) and two of alpha's rivers
+const box = { kind: 'box', box: [172.0, -42.035, 172.045, -41.995] };
+// the tiles of the box alone: the run finder cuts the long run at the tile edge
+await Promise.all(D.tiles.inView([[172.0, -42.035], [172.045, -41.995]]).map((t) => D.tiles.load(t)));
+out.firstOnly = RF.runs.find(D.part('gamma'), {}).map((r) => r.members.length);
+const res = await A.runs(box);
+out.box = { runs: ids(res.runs), tiles: res.stats.tiles, rounds: res.stats.rounds, regions: res.regions, cut: res.cut,
+  paths: res.runs.every((r) => r.path.length > 1), lens: res.runs.every((r) => r.lens.length === r.members.length) };
+out.cached = (await A.runs(box)) === res && A.result(box) === res;
+// the oracle: every tile loaded, runs found over the whole regions, kept when a reach's middle vertex is in the box
+const ix = D.tiles.info();
+await Promise.all(ix.tiles.map((t, i) => D.tiles.load(i)));
+const oracle = [];
+['alpha', 'gamma'].forEach((id) => {
+  const R = D.part(id), t = A.test(box, R);
+  RF.runs.find(R, {}).forEach((r) => { if (r.members.some(t)) oracle.push(r); });
+});
+out.oracle = oracle.map((r) => [r.id, r.members.length]).sort();
+out.whole = RF.runs.find(D.part('gamma'), {}).map((r) => r.members.length);
+// a shape, a region, a catchment (the tributary's), the view kind
+const tri = { kind: 'poly', ring: [[172.03, -42.01], [172.06, -42.01], [172.045, -41.99]] };
+out.poly = ids((await A.runs(tri)).runs).map((r) => r[0]);
+out.region = ids((await A.runs({ kind: 'region', region: 'gamma' })).runs).map((r) => [r[0], r[1]]);
+const ca = await A.runs({ kind: 'catch', region: 'gamma', outlets: [47] });
+out.catch = { runs: ids(ca.runs).map((r) => [r[0], r[1]]), reaches: ca.reaches,
+  bounds: ca.bounds.map((v) => +v.toFixed(3)) };
+out.dedupe = new Set(oracle.map((r) => r.id)).size === oracle.length;
+// held tiles while the area is current
+RF.setArea(box); out.held = A.held().tiles.size; out.state = A.encode(RF.state.area);
+console.log(JSON.stringify(out));
+"""
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
+def test_area_runs_are_whole_and_ranked_in_the_area(area_regions, tmp_path):
+    """core/area.js: an area's runs are whole (tiles the runs reach into load too: the long run crosses a tile edge and
+    the box covers only its west end), the same as the run finder over the whole regions kept by a reach's middle vertex
+    in the area, each once; shapes, regions and catchments; a too-large area is refused; results are cached."""
+    d, S = area_regions
+    webtiles.build(d, overview_km2=42.0, log=lambda *a: None)
+    root = webapp.web_root()
+    files = [root.joinpath(f).read_text() for f in ("core/data.js", "core/runs.js", "core/area.js")]
+    index = json.loads((d / "regions_index.json").read_text())
+    payload = json.dumps({"regions": index, "tiles": {"base": "tiles/"}})
+    (tmp_path / "run.mjs").write_text(AREA_JS.replace("%%ROOT%%", json.dumps(str(d))).replace("%%PAYLOAD%%", payload)
+                                      .replace("%%FILES%%", json.dumps(files)))
+    r = subprocess.run(["node", str(tmp_path / "run.mjs")], capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    got = json.loads(r.stdout)
+    ix = json.loads(gzip.decompress((d / "tiles" / "index.json.gz").read_bytes()))
+    assert len({(t[0], t[1]) for t in ix["tiles"]}) >= 2
+    box = got["box"]
+    # the long run comes whole (40 main-stem reaches; the tributary is its own run) though the box holds its west end
+    long_run = [x for x in box["runs"] if x[0].startswith("gamma:")]
+    assert long_run and max(m for _, m, _ in long_run) == max(got["whole"])
+    assert max(got["firstOnly"]) < max(got["whole"])          # the first tile alone cuts it at the edge
+    assert box["tiles"] >= 2 and box["rounds"] >= 2 and box["cut"] is False and box["paths"] and box["lens"]
+    assert sorted([x[0], x[1]] for x in box["runs"]) == [list(x) for x in got["oracle"]]
+    assert len({x[0] for x in box["runs"]}) == len(box["runs"]) and got["dedupe"]
+    assert sorted(box["regions"]) == ["alpha", "gamma"]
+    assert [x[2] for x in box["runs"]][0] >= 1                # Pareto layers among the area's runs
+    assert got["cached"] is True
+    assert got["poly"] and all(i.startswith("gamma:") for i in got["poly"])
+    assert sum(m for _, m in got["region"]) == len(S["gamma"]["g"])   # a region: all its runs, every reach in one
+    # the tributary's catchment (its outlet reach 47 and the 7 above it): the runs through it, whole
+    assert got["catch"]["reaches"] == 8 and got["catch"]["runs"]
+    assert got["catch"]["bounds"][0] > 172.08                 # the tributary lies east of the tile edge
+    assert got["large"] == ["large", 0]                       # over its byte budget: refused, nothing loaded
+    assert got["held"] >= 2 and got["state"] == "box:172,-42.035,172.045,-41.995"
+
+
+def test_catchment_cut_flags_and_region_outline(two_regions):
+    """The network file's cut flag: a reach whose catchment holds a truncated pixel of about its own area (codes of a/2
+    to 1.5 a) is cut off, and so are the reaches below it while the pixel stays in their range; the index gives each
+    region an outline holding its reaches."""
+    import shapely
+
+    d, S = two_regions
+    meta = json.loads((d / "alpha.json").read_text())
+    W, H = meta["width"], meta["height"]
+    m0, m1 = meta["merc"][:2], meta["merc"][2:]
+    lab = np.zeros((H, W), np.int64)
+    area = np.asarray(Image.open(d / "alpha_area.png")).copy()
+    trunc = np.zeros((H, W), np.uint8)
+    pix = {}
+    for i, c in enumerate(S["alpha"]["c"]):
+        x, y = _merc(*c[1])
+        q, r = int((x - m0[0]) / (m1[0] - m0[0]) * W), int((m1[1] - y) / (m1[1] - m0[1]) * H)
+        lab[r, q] = i + 1
+        pix[i] = (r, q)
+    code = lambda km2: int(math.floor((math.log10(km2) - meta["code"]["log_min"]) / meta["code"]["step"] + 0.5)) + 2  # noqa: E731
+    r, q = pix[0]                    # river 0, top reach (5 km²): truncated, area code of 5 km²
+    trunc[r, q], area[r, q] = 255, code(5.0)
+    rgb = np.stack([(lab >> 16) & 255, (lab >> 8) & 255, lab & 255], axis=-1).astype(np.uint8)
+    Image.fromarray(rgb, "RGB").save(d / "alpha_catch.png")
+    Image.fromarray(trunc, "L").save(d / "alpha_trunc.png")
+    Image.fromarray(area.astype(np.uint8), "L").save(d / "alpha_area.png")
+    webtiles.build(d, overview_km2=42.0, log=lambda *a: None)
+    magic, h, blob = webtiles.read_gz(d / "tiles" / "alpha.net.bin.gz")
+    n = h["n"]
+    assert {"k": "cut", "kind": "u8"} in h["fields"]
+    cut = webtiles.array(blob, h, "cut", "u1", n)
+    # 5 km² (itself) and 10 km² (code(5) is its a / 2) are cut off; 15 km² is out of range: the pixel is a small stream
+    assert cut.tolist()[:6] == [1, 1, 0, 0, 0, 0] and cut[6:].sum() == 0
+    _, hb, _ = webtiles.read_gz(d / "tiles" / "beta.net.bin.gz")
+    assert "cut" not in [f["k"] for f in hb["fields"]]      # no truncation grid: no flags (the page falls back)
+    ix = json.loads(gzip.decompress((d / "tiles" / "index.json.gz").read_bytes()))
+    assert ix["format"] == webtiles.FORMAT
+    for rec, Sr in zip(ix["regions"], (S["alpha"], S["beta"]), strict=True):
+        polys = [shapely.Polygon(np.cumsum(np.asarray(f).reshape(-1, 2), axis=0) * webtiles.Q) for f in rec["outline"]]
+        assert polys
+        u = shapely.union_all(polys)
+        mids = [c[1] for c in Sr["c"]]
+        assert all(u.covers(shapely.Point(p)) for p in mids)

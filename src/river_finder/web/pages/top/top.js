@@ -1,5 +1,7 @@
-/* Top rivers page (#top): the ranked runs for the current model, in one region or across every region,
-   with the filters and sorts a paddler uses. The bridge between the map browser and the model interface.
+/* Top rivers page (#top): the ranked runs for the current model, in one region, across every region or in the area
+   chosen on the map (RF.state.area, core/area.js: whole runs, ranked within the area), with the filters and sorts a
+   paddler uses. The bridge between the map browser and the model interface. Links: #top?area=<area>, #top?r=<region id
+   | all> (RF.link).
    Owned by the Top-rivers agent: see docs/ui/top-rivers.md and beads issue rf-aq6.5.
    Only edit files under src/river_finder/web/pages/top/. */
 (() => {
@@ -7,6 +9,7 @@
   const RF = window.RF, { el, fmt, icon } = RF.util;
   const PAGE = 20;       // rows shown first, then added each time the end of the list comes into view
   const ALL = "*";       // region picker value: rank across every region in RF.data.regions()
+  const AREA = "@area";  // region picker value: the area chosen on the map (RF.state.area)
   const PARALLEL = 3;    // regions fetched at a time for "All regions"
   const STORE = "top:filters";
   const ROMAN = { 2: "II", 3: "III", 4: "IV", 5: "V", 6: "VI" };
@@ -31,12 +34,14 @@
   const DEFAULTS = () => ({ scope: null, sort: "score", status: STATUS_KEYS.slice(), gMin: null, gMax: null,
     lenMin: null, lenMax: null, mafMin: null, mafMax: null, gradMin: null, road: null, falls: "any" });
 
-  let root = null, list = null, regionSel = null, newOnly = null, toggle = null, badge = null, panel = null, resetBtn = null;
+  let root = null, list = null, regionSel = null, newOnly = null, toggle = null, badge = null, panel = null, resetBtn = null, areaBtns = null;
   let progress = null, summary = null, modelLine = null;
   let F = DEFAULTS(), scope = null;
   let pool = [];          // items of the regions loaded so far: scope order, then the run finder's order
   let hasAcc = false, hasGrade = false, fallback = false, loading = false, stale = false, errors = [];
   let loadToken = 0, listToken = 0, io = null, rewind = false, frame = 0, view = null;
+  let areaRes = null, areaSeen = "";   // the area's result shown; the area last switched to (a new one is ranked at once)
+  const areaOn = () => !!RF.area?.enabled;
   const cache = new Map();          // region id → {model, params, items, fallback}
   const secIndex = new WeakMap();   // region → Map(reach → known sections on it)
   const ctl = {};                   // filter key → its control, for syncing after a reset
@@ -87,6 +92,12 @@
     const hy = RF.data.hydroOf(H, S, members);
     return hy && hy.frac >= 0.5 ? hy : null;
   }
+  /** The reach lengths of a run: its region's, or those an area's run keeps (its tiles may be unloaded since). */
+  function lensOf(R, r) {
+    if (!r.lens) return R?.segments;
+    const len = []; r.members.forEach((m, k) => { len[m] = r.lens[k]; });
+    return { len };
+  }
 
   /** Rows of one region: the run plus what the list shows about it. The section a run is matched to is the
    *  graded one it overlaps most (else the one it overlaps most); the guide link is the first one with a link.
@@ -98,7 +109,7 @@
       r.members.forEach((m) => (idx.get(m) || []).forEach((s) => hits.set(s, (hits.get(s) || 0) + 1)));
       const secs = [...hits].sort((a, b) => (gradeBin(b[0]) ? 1 : 0) - (gradeBin(a[0]) ? 1 : 0) || b[1] - a[1]).map(([s]) => s);
       const sec = secs[0] || null;
-      const hy = runHydro(H, R.segments, r.members);
+      const hy = runHydro(H, lensOf(R, r), r.members);
       return { r, k, region: title, sec, bin: sec ? gradeBin(sec) : 0, link: secs.map(guideLink).find(Boolean) || null,
         hy, st: r.status === "candidate" && hy?.out ? "hydro" : r.status };
     });
@@ -125,7 +136,50 @@
     return out;
   }
 
+  /** The runs of the area on the map (core/area.js loads what they need: viewport tiles, or the whole regions it
+   *  meets), with each region's known sections and hydro flags; in the area's own order. */
+  async function loadArea() {
+    const my = ++loadToken, A = RF.state.area;
+    errors = [];
+    if (!A) { scope = fallbackScope(); syncScope(); load(); return; }
+    const hit = RF.area.result(A);
+    const ids = RF.area.regionIds(A), hydro = Promise.all(ids.map((id) => RF.data.hydro(id).then((H) => [id, H])));
+    if (!hit) { pool = []; areaRes = null; fallback = false; loading = true; setAreaProgress(RF.area.progress(A)); update(); }
+    let res;
+    try { res = hit || await RF.area.runs(A, { onProgress: (e) => { if (my === loadToken) setAreaProgress(e); } }); } catch (e) {
+      if (my !== loadToken) return;
+      loading = false; areaRes = null; pool = [];
+      errors = [[RF.area.label(A), e.code === "large" ? `too large to load at once (${(e.bytes / 1e6).toFixed(0)} MB): choose a smaller area on the map` : e.message]];
+      setProgress(0, 0); update();
+      return;
+    }
+    const Hs = new Map(await hydro);
+    if (my !== loadToken) return;
+    const by = new Map();
+    res.runs.forEach((r) => { if (!by.has(r.region)) by.set(r.region, []); by.get(r.region).push(r); });
+    const items = [], order = new Map(res.runs.map((r, i) => [r, i]));
+    by.forEach((rs, id) => {
+      const R = RF.data.regionOf(id) || { id, title: RF.data.entry(id)?.title || id, sections: RF.data.tiles?.info?.()?.sections?.[id] || [] };
+      itemsFor(R, rs, Hs.get(id) || null).forEach((it) => items.push(it));
+    });
+    items.sort((a, b) => order.get(a.r) - order.get(b.r));
+    pool = items; areaRes = res; fallback = res.fallback; loading = false;
+    setProgress(0, 0);
+    update({ keep: !!hit });
+  }
+  function setAreaProgress(e) {
+    const lines = [];
+    const t = e?.total ? `Loading the area: ${fmt.int(e.done)} of ${fmt.int(e.total)} tiles${e.bytes ? ` (${(e.bytes / 1e6).toFixed(1)} MB)` : ""}. Each run is ranked whole, so the tiles it reaches into load too.`
+      : "Finding the runs in the area…";
+    lines.push(el("span", { text: t }));
+    if (e?.total) lines.push(el("progress", { max: e.total, value: e.done, "aria-hidden": "true" }));
+    progress.replaceChildren(...lines);
+    progress.hidden = false;
+  }
+
   async function load() {
+    if (scope === AREA) { loadArea(); return; }
+    areaRes = null;
     const my = ++loadToken, regions = RF.data.regions(), ids = scope === ALL ? regions.map((r) => r.id) : [scope];
     const title = (id) => regions.find((r) => r.id === id)?.title || id;
     errors = [];
@@ -166,6 +220,12 @@
 
   function setProgress(done, total) {
     const lines = [];
+    if (scope === AREA && areaRes) {
+      const A = RF.state.area, n = areaRes.regions.length;
+      lines.push(el("span", {}, el("span", { text: "Ranked within the area on the map: " }), el("strong", { text: RF.area.label(A) }),
+        el("span", { text: `${n > 1 ? ` (${n} regions)` : ""}. Runs are whole, even where they leave the area.` })));
+      if (areaRes.cut) lines.push(el("span", { class: "rf-note", text: "A few runs reach further than this area could load: they may stop short." }));
+    }
     if (scope === ALL && (loading || errors.length)) {
       lines.push(el("span", { text: loading ? `Loaded ${done} of ${total} regions. The ranking updates as each one arrives. This downloads every region: best on Wi-Fi.` : `Ranked across ${total - errors.length} of ${total} regions.` }));
       if (loading) lines.push(el("progress", { max: total, value: done, "aria-hidden": "true" }));
@@ -197,6 +257,7 @@
     const items = pool.filter(passes), key = SORT_KEY[F.sort];
     // One region keeps the run finder's own order for "score"; across regions the scores are national percentiles.
     if (key) items.sort((a, b) => key(b.r) - key(a.r) || b.r.score - a.r.score);
+    else if (scope === AREA) return items;   // the area's own order (core/area.js: score, or Pareto layer then score)
     else if (scope === ALL && ranking() === "pareto") items.sort((a, b) => a.r.layer - b.r.layer || b.r.score - a.r.score);
     else if (scope === ALL) items.sort((a, b) => b.r.score - a.r.score);
     return items;
@@ -276,9 +337,9 @@
   }
 
   function emptyState() {
-    if (loading && !pool.length) return el("p", { class: "rf-muted", text: scope === ALL ? "Loading the regions…" : "Loading the region…" });
+    if (loading && !pool.length) return el("p", { class: "rf-muted", text: scope === AREA ? "Loading the area…" : scope === ALL ? "Loading the regions…" : "Loading the region…" });
     if (!pool.length && errors.length) return el("div", { class: "rf-empty", text: "Nothing to rank: the data did not load (see above)." });
-    if (!pool.length) return el("div", { class: "rf-empty", text: `No runs pass the current run-finder settings in ${scope === ALL ? "these regions" : "this region"}.` });
+    if (!pool.length) return el("div", { class: "rf-empty", text: `No runs pass the current run-finder settings in ${scope === AREA ? "this area" : scope === ALL ? "these regions" : "this region"}.` });
     return el("div", { class: "rf-empty" }, el("span", { text: "No runs match these filters." }),
       el("button", { type: "button", class: "rf-btn", onclick: resetFilters }, "Reset filters"));
   }
@@ -296,7 +357,7 @@
       }
     }
     if (!total) { view = null; list.replaceChildren(emptyState()); return; }
-    const multi = scope === ALL, pareto = ranking() === "pareto", tb = el("tbody", { role: "rowgroup" });
+    const multi = scope === ALL || (scope === AREA && (areaRes?.regions.length || 0) > 1), pareto = ranking() === "pareto", tb = el("tbody", { role: "rowgroup" });
     const count = el("p", { class: "rf-note", "aria-live": "polite" });
     const more = el("button", { type: "button", class: "rf-btn", "data-act": "more", onclick: () => {
       const first = next(); if (first) { first.tabIndex = -1; first.focus(); }   // keyboard and screen readers continue at the new rows
@@ -342,7 +403,35 @@
     F = Object.assign(DEFAULTS(), { scope: F.scope, sort: F.sort });
     savePrefs(); syncControls(); update();
   }
-  function setScope(v) { scope = v; F.scope = v === ALL ? ALL : null; savePrefs(); load(); }
+  function setScope(v) {
+    scope = v; F.scope = v === ALL ? ALL : null; savePrefs();
+    if (v === AREA) areaSeen = RF.area.key(RF.state.area);
+    syncScope(); RF.link.update(); load();
+  }
+  /** The scope without an area: the region in focus on the map (or the last one), else the first. */
+  function fallbackScope() {
+    const regions = RF.data.regions(), cur = RF.state.region || RF.data.defaultRegion();
+    return F.scope === ALL && regions.length > 1 ? ALL : regions.some((r) => r.id === cur) ? cur : regions[0]?.id ?? null;
+  }
+  /** The picker's options (the area's when there is one) and value, and the area buttons under it. */
+  function syncScope() {
+    if (!regionSel) return;
+    const A = areaOn() ? RF.state.area : null;
+    let opt = regionSel.querySelector(`option[value="${AREA}"]`);
+    if (A) {
+      if (!opt) { opt = el("option", { value: AREA }); regionSel.prepend(opt); }
+      opt.textContent = `Area on the map: ${RF.area.label(A)}`;
+    } else if (opt) opt.remove();
+    if (scope === AREA && !A) scope = fallbackScope();
+    regionSel.value = scope;
+    if (areaBtns) {
+      areaBtns.replaceChildren(...(!areaOn() ? [] : A ? [
+        el("button", { type: "button", class: "rf-btn rf-btn--quiet top-areabtn", onclick: () => { if (scope !== AREA) setScope(AREA); RF.go("map", { area: "fit" }); } }, "Show the area on the map"),
+        scope === AREA ? null : el("button", { type: "button", class: "rf-btn rf-btn--quiet top-areabtn", onclick: () => setScope(AREA) }, "Rank the area")]
+        : [el("button", { type: "button", class: "rf-btn rf-btn--quiet top-areabtn", onclick: () => RF.go("map", { area: "menu" }) }, "Choose an area on the map")]).filter(Boolean));
+      areaBtns.hidden = !areaBtns.children.length;
+    }
+  }
 
   /** A select over values (null = any). */
   function select(key, label, values, text, any = "Any", id = `top-f-${key}`) {
@@ -408,6 +497,7 @@
     if (groups.length > 1) groups.forEach((g) => regionSel.append(el("optgroup", { label: g }, ...regions.filter((r) => r.group === g).map(opt))));
     else regions.forEach((r) => regionSel.append(opt(r)));
     regionSel.value = scope;
+    areaBtns = el("div", { class: "rf-row top-areabtns", hidden: true });
 
     newOnly = el("input", { type: "checkbox", id: "top-newonly", onchange: () => setStatus(newOnly.checked ? ["candidate"] : STATUS_KEYS) });
     badge = el("span", { class: "top-badge", "aria-hidden": "true" });
@@ -440,11 +530,12 @@
       el("div", { class: "top-field top-field--reset" }, resetBtn));
     const wrap = el("div", { class: "top-controls" },
       el("div", { class: "top-bar" },
-        el("div", { class: "top-region" }, el("label", { for: "top-region", text: "Region" }), regionSel),
+        el("div", { class: "top-region" }, el("label", { for: "top-region", text: areaOn() ? "Region or area" : "Region" }), regionSel, areaBtns),
         el("label", { class: "top-check", for: "top-newonly" }, newOnly, "New leads only"),
         toggle),
       panel);
     syncControls();
+    syncScope();
     return wrap;
   }
 
@@ -454,7 +545,7 @@
     const header = el("header", { class: "rf-stack" },
       el("span", { class: "rf-eyebrow", text: "Ranking" }),
       el("h1", { text: "Top rivers" }),
-      el("p", { class: "rf-note", text: "The best-scoring runs for the current model and ranking, in one region or across all of them. Each one opens on the map or in full detail." }),
+      el("p", { class: "rf-note", text: `The best-scoring runs for the current model and ranking, in one region, across all of them${areaOn() ? " or in an area you choose on the map" : ""}. Each one opens on the map or in full detail.` }),
       (modelLine = el("div", { class: "top-model" })),
       RF.safety.block("short", { class: "top-safety" }));
     if (!regions.length) {
@@ -463,8 +554,12 @@
         el("div", { class: "rf-empty", text: "No regions in this build. Run the pipeline, then river-finder web build." })));
       return false;
     }
-    const cur = RF.state.region || RF.data.defaultRegion();
-    scope = F.scope === ALL && regions.length > 1 ? ALL : regions.some((r) => r.id === cur) ? cur : regions[0].id;
+    // the link (#top?r=<region | all>, #top?area=...), else the area on the map, else the region in focus or the last one
+    const L = RF.link.start, r = L.page === "top" ? L.q.get("r") : null;
+    if (r === "all" && regions.length > 1) F.scope = ALL;
+    scope = r && regions.some((x) => x.id === r) ? r : r === "all" && regions.length > 1 ? ALL
+      : areaOn() && RF.state.area ? AREA : fallbackScope();
+    if (scope === AREA) areaSeen = RF.area.key(RF.state.area);
     progress = el("div", { class: "top-progress", role: "status", hidden: true });
     summary = el("p", { class: "rf-note top-summary", hidden: true });
     list = el("div", { class: "rf-stack" });
@@ -473,6 +568,20 @@
     return true;
   }
 
+  /** A new area on the map: rank it (once per area: choosing a region afterwards keeps the region); no area: back to a
+   *  region. */
+  function followArea() {
+    if (!list || !areaOn()) return;
+    const A = RF.state.area, k = RF.area.key(A);
+    if (A && k !== areaSeen) { areaSeen = k; scope = AREA; syncScope(); reload(); return; }
+    if (!A && scope === AREA) { scope = fallbackScope(); syncScope(); reload(); return; }
+    if (A && scope === AREA) reload();
+    syncScope();
+  }
+
+  // the page's URL: the area when it is ranked, else the region (or all)
+  RF.link.params.top = () => (scope === AREA ? { area: RF.area.param() } : scope === ALL ? { r: "all" } : scope ? { r: scope } : {});
+
   RF.page("top", {
     title: "Top rivers",
     mount(el_) {
@@ -480,6 +589,13 @@
       if (render()) load();
       RF.on("model", () => { if (list) reload(); else setModelLine(); });
       RF.on("runs", () => { cache.clear(); if (list) reload(); });
+      RF.on("area", followArea);
+      // a pasted or edited link: its region (the area comes through RF.on("area"))
+      RF.on("link", ({ link, page, source }) => {
+        if (page !== "top" || source !== "hashchange" || !list) return;
+        const r = link.q.get("r"), regions = RF.data.regions();
+        if (r && r !== scope && (r === "all" ? regions.length > 1 : regions.some((x) => x.id === r))) setScope(r === "all" ? ALL : r);
+      });
     },
     show() {
       if (stale) { stale = false; load(); }

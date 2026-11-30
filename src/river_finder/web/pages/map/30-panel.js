@@ -61,8 +61,7 @@
     regionSel.addEventListener("change", () => {
       const id = regionSel.value;
       if (!id) { M.map?.fitBounds(M.NZ_BOUNDS, { padding: 20, duration: 600 }); return; }
-      M.openRegion(id, { fit: true, pick: true });
-      if (M.tiled) { try { history.replaceState(history.state, "", `#map/${id}`); } catch (e) { /* sandboxed */ } }
+      M.openRegion(id, { fit: true, pick: true });   // site: the URL follows the view (at=) once the map has moved
     });
     return regionSel;
   }
