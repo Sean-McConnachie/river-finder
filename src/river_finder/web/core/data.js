@@ -81,6 +81,230 @@
     return R;
   }
 
+
+  // ---------- viewport tiles (site build; river_finder.webtiles, web/README.md "Viewport tiles") ----------
+  // The map loads the rivers of whatever is in view: tiles/index.json.gz (tile list, regions, sections, no-go
+  // stretches, waterfalls), tiles/overview.bin.gz (the national overview) and one tiles/r<z>_<x>_<y>.bin.gz per tile.
+  // A tile's reaches are written into the partial region they belong to (full-length arrays with a mask, S.has), so
+  // every per-region join (sections, scores, hydro, aerial, rock type, live rain) keeps its region index.
+  const TB = P.tiles || null;
+  const canGunzip = typeof DecompressionStream === "function" && typeof Response === "function" && typeof Blob === "function";
+  const TILED = !!TB && RF.config.target !== "artifact" && canGunzip;
+  const TBASE = TB ? (TB.base || "tiles/") : "";
+  const Q = 1e-5;
+
+  async function gunzip(bytes) {
+    const ds = new DecompressionStream("gzip");
+    return new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(ds)).arrayBuffer());
+  }
+  /** An unzipped tile-system file -> {magic, head, view: Uint8Array (aligned), start: blob offset}. */
+  function readFile(b) {
+    if (b.byteOffset % 8) b = b.slice();
+    const magic = String.fromCharCode(b[0], b[1], b[2], b[3]), dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
+    const L = dv.getUint32(4, true), head = JSON.parse(new TextDecoder().decode(b.subarray(8, 8 + L)));
+    return { magic, head, bytes: b, start: b.byteOffset + 8 + L + ((4 - ((8 + L) % 4)) % 4) };
+  }
+  const tstats = { requests: 0, bytes: 0, ms: 0 };
+  /** Fetch a tile-system file and unpack it: {magic, head, bytes, start, size (bytes transferred), ms}. */
+  async function fetchBin(name) {
+    const t0 = performance.now(), res = await fetch(`${TBASE}${name}`);
+    if (!res.ok) throw new Error(`Could not load ${name} (HTTP ${res.status}).`);
+    let b = new Uint8Array(await res.arrayBuffer());
+    const size = b.length;
+    if (b[0] === 0x1f && b[1] === 0x8b) b = await gunzip(b);
+    const out = readFile(b), ms = performance.now() - t0;
+    tstats.requests++; tstats.bytes += size; tstats.ms += ms;
+    return Object.assign(out, { size, ms });
+  }
+  const view = (F, kind, off, n) => (kind === "i32" ? new Int32Array(F.bytes.buffer, F.start + off, n)
+    : kind === "i16" ? new Int16Array(F.bytes.buffer, F.start + off, n)
+      : kind === "u8" ? new Uint8Array(F.bytes.buffer, F.start + off, n) : new Uint16Array(F.bytes.buffer, F.start + off, n));
+  /** Steps of Q ([x0, y0, dx, dy, ...]) -> [[lon, lat], ...]. */
+  function unflat(flat, q = Q) {
+    const out = [];
+    for (let j = 0, x = 0, y = 0; j < flat.length; j += 2) { x += flat[j]; y += flat[j + 1]; out.push([x * q, y * q]); }
+    return out;
+  }
+
+  const T = { ix: null, ixP: null, ovP: null, tiles: new Map(), parts: new Map(), nets: new Map(), version: 0 };
+  /** tiles/index.json.gz, decoded once: {z, tiles: [[x, y, n, bytes, w, s, e, n]], regions, sections, nogo, falls,
+   *  models, overview, hillshade}. */
+  function tileIndex() {
+    if (!TILED) return Promise.reject(new Error("No tiles in this build."));
+    if (!T.ixP) {
+      T.ixP = (async () => {
+        const t0 = performance.now(), res = await fetch(`${TBASE}index.json.gz`);
+        if (!res.ok) throw new Error(`Could not load the tile index (HTTP ${res.status}).`);
+        let b = new Uint8Array(await res.arrayBuffer());
+        const size = b.length;
+        if (b[0] === 0x1f && b[1] === 0x8b) b = await gunzip(b);
+        const ix = JSON.parse(new TextDecoder().decode(b));
+        tstats.requests++; tstats.bytes += size; tstats.ms += performance.now() - t0;
+        ix.size = size;
+        ix.rk = new Map(ix.regions.map((r, k) => [r.id, k]));
+        T.ix = ix;
+        return ix;
+      })();
+      T.ixP.catch(() => { T.ixP = null; });
+    }
+    return T.ixP;
+  }
+
+  /** The national overview: {n, rk, ri, t, w (Uint8Arrays / Int32Array), s: {model: Uint8Array 0-100, 255 none},
+   *  xy / off (flat lon, lat of every point; reach i from point off[i] to off[i + 1]), line(i) -> [[lon, lat], ...]
+   *  (simplified, chain order), brk (1: a reach that starts a new chain), size, ms}. */
+  function overview() {
+    if (!T.ovP) {
+      T.ovP = tileIndex().then(async (ix) => {
+        const F = await fetchBin(ix.overview.file), H = F.head, n = H.n, o = H.offsets;
+        const cnt = view(F, "u8", o.count, n), st = view(F, "i32", o.start, 2 * n), dl = view(F, "i16", o.delta, 2 * H.ndelta);
+        // flat geometry (memory): reach i's points are xy[2 * off[i]] .. xy[2 * off[i + 1] - 1]
+        const off = new Uint32Array(n + 1), xy = new Float64Array(2 * (n + H.ndelta)), brk = new Uint8Array(n); // brk 1: starts a new chain
+        for (let i = 0, p = 0, q = 0, x = 0, y = 0; i < n; i++) {
+          brk[i] = i === 0 || st[2 * i] !== 0 || st[2 * i + 1] !== 0 ? 1 : 0;
+          x += st[2 * i]; y += st[2 * i + 1];
+          off[i] = q; xy[2 * q] = x * Q; xy[2 * q + 1] = y * Q; q++;
+          for (let k = 1; k < cnt[i]; k++, p++) { x += dl[2 * p]; y += dl[2 * p + 1]; xy[2 * q] = x * Q; xy[2 * q + 1] = y * Q; q++; }
+          off[i + 1] = q;
+        }
+        const s = {};
+        (H.models || []).forEach((m) => { s[m] = view(F, "u8", o[`s:${m}`], n).slice(); });
+        return { n, rk: view(F, "u8", o.rk, n).slice(), ri: view(F, "i32", o.ri, n).slice(), t: view(F, "u16", o.t, n).slice(),
+          w: view(F, "u8", o.w, n).slice(), s, xy, off, brk, models: H.models || [], size: F.size, ms: F.ms,
+          line(i) { const out = []; for (let k = off[i]; k < off[i + 1]; k++) out.push([xy[2 * k], xy[2 * k + 1]]); return out; } };
+      });
+      T.ovP.catch(() => { T.ovP = null; });
+    }
+    return T.ovP;
+  }
+
+  /** A section's or no-go stretch's lines from the index ([[[lon, lat], ...]], unsmoothed reach chains). */
+  const recLines = (rec, key = "l") => (rec[`_${key}`] ||= (rec[key] || []).map((f) => unflat(f)));
+
+  /** The partial region of index region k (created empty: n reaches, none loaded). */
+  function makePart(ix, k) {
+    const m = ix.regions[k], n = m.n;
+    const S = { n, has: new Uint8Array(n), c: new Array(n), z: new Array(n), rivers: m.rivers || [], listed: m.listed || [],
+      features: m.features || [], sections: m.secNames || [] };
+    const R = Object.assign({}, INDEX.find((e) => e.id === m.id) || {}, m, { k, partial: true, loaded: true, segments: S, runs: [],
+      sections: ix.sections?.[m.id] || [], falls: ix.falls?.[m.id] || [], nogo: ix.nogo?.[m.id] || null,
+      count: 0, mscore: {}, _ver: 0, _idxVer: -1, _idx: null, alloc: false });
+    Object.defineProperty(R, "idx", { get() { // loaded reach indices, ascending
+      if (R._idxVer !== R._ver) {
+        const out = new Int32Array(R.count); let j = 0; const h = S.has;
+        for (let i = 0; i < n; i++) if (h[i]) out[j++] = i;
+        R._idx = out; R._idxVer = R._ver;
+      }
+      return R._idx;
+    } });
+    return R;
+  }
+  function alloc(R, fields) {
+    const S = R.segments, n = S.n;
+    fields.forEach((f) => {
+      if (f.k === "rk" || f.k === "ri") return;
+      if (f.k.startsWith("m:")) { const id = f.k.slice(2); (R.mscore[id] ||= { pct: new Float64Array(n), role: new Uint8Array(n), missing: 0 }); return; }
+      if (f.k.startsWith("mr:")) return;
+      if (S[f.k]) return;
+      S[f.k] = f.kind === "i32" ? new Int32Array(n).fill(-1) : f.kind === "u8" ? new Uint8Array(n)
+        : f.kind === "u16null" ? new Array(n).fill(null) : new Float64Array(n);
+    });
+    R.alloc = true;
+  }
+
+  /** Write a tile's reaches into their partial regions; returns [{id, ri: Int32Array}] for unloading. */
+  function writeTile(ix, F) {
+    const H = F.head, n = H.n, o = H.offsets, byK = new Map(H.fields.map((f) => [f.k, f]));
+    const rk = view(F, "u8", o.rk, n), ri = view(F, "i32", o.ri, n), out = [];
+    H.regions.forEach((id, slot) => {
+      const k = ix.rk.get(id); if (k === undefined) return;
+      let R = T.parts.get(id); if (!R) { R = makePart(ix, k); T.parts.set(id, R); }
+      if (!R.alloc) alloc(R, H.fields);
+      const S = R.segments, js = [];
+      for (let j = 0; j < n; j++) if (rk[j] === slot && !S.has[ri[j]]) js.push(j);
+      if (!js.length) return;
+      for (const f of H.fields) {
+        if (f.k === "rk" || f.k === "ri" || f.k.startsWith("mr:")) continue;
+        const a = view(F, f.kind, o[f.k], n);
+        if (f.k.startsWith("m:")) {
+          const M = R.mscore[f.k.slice(2)], role = view(F, "u8", o[`mr:${f.k.slice(2)}`], n);
+          for (const j of js) { M.pct[ri[j]] = a[j] * f.scale; M.role[ri[j]] = role[j]; if (role[j] === 255) M.missing++; }
+          continue;
+        }
+        const col = S[f.k];
+        if (f.kind === "u16log") for (const j of js) col[ri[j]] = 10 ** (a[j] * f.scale + f.add);
+        else if (f.kind === "u16null") for (const j of js) col[ri[j]] = a[j] === 0 ? null : (a[j] - 1) * f.scale + f.add;
+        else if (f.kind === "u16") for (const j of js) col[ri[j]] = a[j] * f.scale + f.add;
+        else for (const j of js) col[ri[j]] = a[j];
+      }
+      const nf = H.nf, zz = new Int8Array(F.bytes.buffer, F.start + o.z, n * nf), cnt = view(F, "u16", o.count, n),
+        first = view(F, "i32", o.first, 2 * n), dl = view(F, "i16", o.delta, 2 * H.ndelta), sc = H.scale || Q, zs = H.zscale || 0.1;
+      // coordinates: each reach's deltas start after those of the reaches before it in the tile
+      const dstart = new Int32Array(n + 1);
+      for (let j = 0; j < n; j++) dstart[j + 1] = dstart[j] + cnt[j] - 1;
+      for (const j of js) {
+        const i = ri[j]; let x = first[2 * j], y = first[2 * j + 1];
+        const pts = [[x * sc, y * sc]];
+        for (let k = 1, p = dstart[j]; k < cnt[j]; k++, p++) { x += dl[2 * p]; y += dl[2 * p + 1]; pts.push([x * sc, y * sc]); }
+        S.c[i] = pts;
+        const row = new Array(nf); for (let q = 0; q < nf; q++) row[q] = zz[j * nf + q] * zs;
+        S.z[i] = row;
+        S.has[i] = 1;
+      }
+      R.count += js.length; R._ver++;
+      out.push({ id, ri: Int32Array.from(js, (j) => ri[j]) });
+    });
+    return out;
+  }
+
+  /** Load tile ti (index into the tile list) once: resolves to its record {ti, x, y, n, size, ms, regions, linz, access}. */
+  function loadTile(ti) {
+    let rec = T.tiles.get(ti);
+    if (rec) { rec.used = performance.now(); return rec.p; }
+    rec = { ti, status: "loading", used: performance.now() };
+    rec.p = tileIndex().then(async (ix) => {
+      const [x, y] = ix.tiles[ti];
+      const F = await fetchBin(`r${ix.z}_${x}_${y}.bin.gz`);
+      if (T.tiles.get(ti) !== rec) return rec; // dropped while loading
+      Object.assign(rec, { x, y, n: F.head.n, size: F.size, ms: F.ms, linz: F.head.linz || null, access: F.head.access || null,
+        regions: writeTile(ix, F), status: "ok" });
+      T.version++;
+      RF.emit("tiles", { loaded: ti });
+      return rec;
+    });
+    rec.p.catch((e) => { if (T.tiles.get(ti) === rec) T.tiles.delete(ti); console.warn(e); });
+    T.tiles.set(ti, rec);
+    return rec.p;
+  }
+  /** Unload tile ti: its reaches leave their partial regions (a region with none left is forgotten). */
+  function dropTile(ti) {
+    const rec = T.tiles.get(ti); if (!rec) return;
+    T.tiles.delete(ti);
+    (rec.regions || []).forEach(({ id, ri }) => {
+      const R = T.parts.get(id); if (!R) return;
+      const S = R.segments;
+      for (const i of ri) { if (!S.has[i]) continue; S.has[i] = 0; delete S.c[i]; delete S.z[i]; R.count--; }
+      R._ver++;
+      if (R.count <= 0) T.parts.delete(id);
+    });
+    if (rec.status === "ok") { T.version++; RF.emit("tiles", { dropped: ti }); }
+  }
+
+  /** A region's network (tiles/<id>.net.bin.gz): {n, d, u, r (Int32Array), a (Float64Array, km²), t (tile of each reach)}. */
+  function net(id) {
+    if (!T.nets.has(id)) {
+      const p = fetchBin(`${id}.net.bin.gz`).then((F) => {
+        const H = F.head, n = H.n, o = H.offsets, fa = H.fields.find((f) => f.k === "a");
+        const q = view(F, "u16", o.a, n), a = new Float64Array(n);
+        for (let i = 0; i < n; i++) a[i] = 10 ** (q[i] * fa.scale + fa.add);
+        return { n, d: view(F, "i32", o.d, n).slice(), u: view(F, "i32", o.u, n).slice(), r: view(F, "i32", o.r, n).slice(), a, t: view(F, "u16", o.t, n).slice() };
+      });
+      p.catch(() => T.nets.delete(id));
+      T.nets.set(id, p);
+    }
+    return T.nets.get(id);
+  }
+
   RF.data = {
     /** Index of every region: [{id, title, group, bounds: [[lat0, lon0], [lat1, lon1]], segments}]. */
     regions: () => INDEX.slice(),
@@ -112,6 +336,8 @@
      *  role bits 0-1: 1 = the model trained on this reach's river, 2 = test river; bit 2: on a guide section.
      *  Falls back to the scores packed with the reaches when a model file is missing. */
     async scores(regionId, modelId) {
+      // the map's partial region when the whole region is not loaded (never fetches the whole region for the map)
+      if (TILED && !done.has(regionId) && T.parts.has(regionId)) return RF.data.scoresOf(T.parts.get(regionId), modelId);
       const R = await RF.data.region(regionId), S = R.segments;
       if (!S) return { pct: [], role: null };
       R.mscore = R.mscore || {};
@@ -160,6 +386,62 @@
       return { cls: top.cls, scheme: top.scheme, frac: hit / all, note: H.notes?.[top.cls] || "", out: (H.exclude || []).includes(top.cls) };
     },
     decodeSegments,
+
+    // ---------- viewport tiles (site build): see web/README.md "Viewport tiles" ----------
+    /** The map loads rivers by tile (a site build with tiles and a browser that can unpack them). */
+    tiled: TILED,
+    tiles: {
+      index: tileIndex,
+      /** The index if already loaded (sync), else null. */
+      info: () => T.ix,
+      overview,
+      load: loadTile,
+      drop: dropTile,
+      get: (ti) => T.tiles.get(ti) || null,
+      /** Loaded tile records (status "ok"). */
+      loaded: () => [...T.tiles.values()].filter((r) => r.status === "ok"),
+      /** Tiles whose content box meets [[west, south], [east, north]]. */
+      inView(b) {
+        const ix = T.ix; if (!ix) return [];
+        const [[w, s0], [e, n]] = b, out = [];
+        ix.tiles.forEach((t, i) => { if (t[4] < e && t[6] > w && t[5] < n && t[7] > s0) out.push(i); });
+        return out;
+      },
+      /** Bytes, requests and time of every tile-system file fetched so far. */
+      stats: () => Object.assign({}, tstats),
+      version: () => T.version,
+      unflat, lines: recLines,
+    },
+    /** The map's partial region (reaches of the loaded tiles; S.has marks them), or null. */
+    part: (id) => T.parts.get(id) || null,
+    parts: () => [...T.parts.values()],
+    /** The region as the map has it: the whole region when loaded (Top rivers, Models, the artifact), else the partial one. */
+    regionOf: (id) => done.get(id) || T.parts.get(id) || null,
+    net,
+    /** A region with these reaches loaded: the tiles holding them (site), else the whole region (artifact, no tiles). */
+    async ensure(id, members = []) {
+      if (!TILED) return RF.data.region(id);
+      if (done.has(id)) return done.get(id);
+      const ms = (members || []).filter((m) => Number.isInteger(m) && m >= 0);
+      const have = T.parts.get(id);
+      if (have && ms.every((m) => m < have.segments.n && have.segments.has[m])) return have;
+      const N = await net(id), need = new Set();
+      ms.forEach((m) => { if (m < N.n && !(have && have.segments.has[m])) need.add(N.t[m]); });
+      await Promise.all([...need].map(loadTile));
+      const R = T.parts.get(id);
+      if (!R) { const ix = await tileIndex(), k = ix.rk.get(id); if (k === undefined) throw new Error(`Unknown region "${id}".`); return makePart(ix, k); }
+      return R;
+    },
+    /** Per-model scores of a loaded or partial region (sync): {pct, role, fallback}; the packed pooled-regression
+     *  scores when the model has none here. */
+    scoresOf(R, modelId) {
+      const S = R?.segments; if (!S) return { pct: [], role: null };
+      R.mscore = R.mscore || {};
+      const m = modelId ? R.mscore[modelId] : null;
+      if (m && R.partial) return m.missing && m.missing >= R.count ? { pct: S.reg, role: null, fallback: true } : m;
+      if (m) return m;
+      return { pct: S.reg, role: null, fallback: true };
+    },
   };
   let gaugesP = null;
   const hydroP = new Map();   // region id → Promise<hydro file | null>

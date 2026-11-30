@@ -5,10 +5,12 @@ Plain CSS and JavaScript, no bundler: `river-finder web build` (`src/river_finde
 everything into one page and writes it twice:
 
 - `data/web/index.html`: standalone site (GitHub Pages, local serving). LINZ Basemaps tiles and live rain work here.
+  The map loads the rivers of **whatever is in view** from the viewport tiles (`tiles/`, below): no region to choose.
 - `data/web/artifact.html`: fragment for a claude.ai artifact. That host adds the `<html>/<head>`
   skeleton and **blocks every external request** except scripts from cdnjs/jsdelivr/unpkg and Google
   Fonts, so no tile servers, no `fetch` to other hosts (so no live rain: the map says so), no iframes. Region
-  data files are published next to the page and fetched with relative URLs.
+  data files are published next to the page and fetched with relative URLs. The artifact keeps the per-region map
+  (the region picker opens one region at a time): 1 500 tile files would not fit its 511-file limit.
 
 ## Ownership
 
@@ -37,7 +39,8 @@ LINZ_LDS_KEY=... uv run river-finder web data        # known sections, roads/tra
 uv run river-finder web data --only linz             # only <region>_linz.json, from the cached LINZ lines (no key, no network)
 uv run river-finder web data --only aerial           # only <region>_aerial.json, LINZ aerial survey per reach (no key; ~1 min)
 uv run river-finder web data --only geology          # only <region>_geo.json, rock type per reach (needs geology features; ~10 s)
-uv run river-finder web build                        # -> data/web/index.html + artifact.html (+ data files)
+uv run river-finder web tiles                        # viewport tiles -> <data>/tiles/ (~2 min; build does it when stale)
+uv run river-finder web build                        # -> data/web/index.html + artifact.html (+ data files, tiles/)
 uv run river-finder web serve                        # http://localhost:8000/
 ```
 
@@ -46,7 +49,46 @@ Live rain is fetched by the page itself, every 15 min, from the `rain` branch th
 site at another copy, e.g. the output of `river-finder rain publish --out DIR` served with CORS from another
 port; `--rain-base ""` leaves live rain out.
 
-`web build` takes a second, so rebuild after each edit.
+`web build` takes a second, so rebuild after each edit (plus about 2 min when the region files changed: it cuts the
+viewport tiles again).
+
+## Viewport tiles (site map; bead rf-7e7)
+
+The site's map draws the rivers of whatever is in view, at every zoom (`pages/map/15-view.js`, `core/data.js`,
+`river_finder/webtiles.py`). The region picker is a shortcut that zooms to a region; `#map/<region id>` links do the
+same. Files in `tiles/` (all gzip, unpacked by the page with `DecompressionStream`; sizes of the 1 m build):
+
+| file | what | size |
+|---|---|---|
+| `index.json.gz` | tile list `[x, y, reaches, bytes, west, south, east, north]` (the box of everything in the tile), `z`, the regions (grids, river names, features), every known section and no-go stretch with its lines (`l`, `gl`: unsmoothed reach chains as integer steps of 1e-5°) and tiles (`t`), the waterfalls (one record per OSM fall), the model ids, the national hillshade | 0.47 MB |
+| `overview.bin.gz` | reaches of 20 km² or more, simplified by 40 m: region (`rk`, index in `regions`), reach (`ri`), detail tile (`t`), width class (`w`), each model's score `s:<model>` (0-100, 255 none) | 1.7 MB, 216 435 reaches |
+| `r11_<x>_<y>.bin.gz` | one slippy-map tile at zoom 11 (about 15 km): every reach whose middle vertex is in it, in the `<region>_seg.txt` layout (`viewer_nz.pack_segments`) plus `rk` (index in the tile's `regions`), `ri` (reach index in its region), `dRoad`/`dTrack`/`dFoot`/`fallsN`/`fallsH` (`<region>_x.txt`) and `m:<model>`/`mr:<model>` (`<region>_m_<model>.txt`); the header holds the tile's LINZ lines (`<region>_linz.json` layout plus `lid` = [region, line] and `dir` 1 = turned downstream) and roads (`<region>_access.json` layout with `q`: integer steps), both clipped at the tile edge | 1 534 tiles, 70 MB, median 48 KB, largest 0.22 MB |
+| `<region>.net.bin.gz` | the region's network: `d`, `u`, `r`, `a` and the tile `t` of every reach (catchment tool, river details, "load the tiles of these reaches") | 3.5 MB in all |
+| `nz_hs.jpg` | national hillshade, drawn zoomed out | 0.19 MB |
+
+Binary files: 4-byte magic (`RFT1` tile, `RFO1` overview, `RFN1` network), uint32 LE header length, JSON header, then
+from the next multiple of 4 the little-endian arrays at `header.offsets` (`webtiles.pack_file` / `read_gz`).
+
+Each reach is in exactly one tile and keeps its region and region index, so tiles never duplicate a reach and every
+per-region file (sections, scores, hydro, aerial survey, rock type, live rain) still joins by (region, reach). Region
+boxes overlap and their LINZ and road files repeat lines there, so each tile takes its lines from one region (the one
+whose box holds the tile, deepest inside). LINZ lines are turned downstream at build time by `webtiles.line_directions`,
+the port of `lineDirections` (`55-flow.js`; a test checks they agree).
+
+Loading (`15-view.js`): the index and the overview at start (2.2 MB); from zoom 9, the tiles whose box meets the view
+when they total at most 3.5 MB (else the overview stays and a note says to zoom in); tiles out of view are kept, most
+recently used first, up to 140 000 reaches (60 000 on phones), then unloaded. A tile's reaches go into a **partial
+region** (`RF.data.part(id)`: the region's full-length arrays, `S.has` marking the loaded reaches; dropped when empty).
+The overview draws wherever the detail is not loaded (a filter on `t` hides the reaches of loaded tiles), so no reach is
+drawn twice. It draws pieces, not reaches (MapLibre's tiler drops lines under a pixel, and 216 000 features would cost
+the page about 100 MB more): one river's overview reaches within one tile and one score quarter joined into a line,
+coloured by their mean score (`53-overview.js`; rebuilt when the model changes). Known
+sections, no-go stretches and waterfalls are national (the index) and draw at every zoom; waterfalls from zoom 8 and
+gauges from zoom 7, so the national view stays readable. Rivers, predicted runs (`RF.runs.findMany` over the partial
+regions in view), scores, rain on the rivers, LINZ lines, names, arrows and roads come with the detail tiles. Per-region images (hillshade, area code) load for the regions in view from zoom 8 when the base map needs
+them; the area grid under a tap when the tap needs it. Live rain still comes per region, for the regions in view
+(`RF.rain.use`). The Pages site leaves out `<region>_linz.json` and `<region>_access.json` (the tiles replace them);
+Top rivers and Models still load whole regions (`RF.data.region`).
 
 LINZ rivers (`<region>_linz.json`, `linz.py`): the map draws NZ Topo50 river lines with their LINZ names,
 but not unnamed headwater lines (Strahler order 1) that drain less than 2 km², where the modelled
@@ -186,7 +228,7 @@ Stable unless noted. Anything not listed here is internal.
 
 | | |
 |---|---|
-| `RF.state.region` | current region id (or null) |
+| `RF.state.region` | the region in focus: on the site the one under the middle of the map (zoomed in), or the last picked; on the artifact the open one (or null) |
 | `RF.state.model` | current model id (from `RF.models.list()`) |
 | `RF.state.runParams` | run-finder parameters in use (see `RF.runs.defaults()`) |
 | `RF.state.selection` | last selected feature reference (or null) |
@@ -194,7 +236,7 @@ Stable unless noted. Anything not listed here is internal.
 | `RF.setModel(id)` | emits `model` |
 | `RF.setRunParams(params \| null)` | merge over defaults (null resets); emits `runs` |
 | `RF.select(feature)` | emits `select` |
-| `RF.on(evt, fn)` → `unsubscribe` | events: `ready`, `page`, `region`, `model`, `runs`, `select`, `detail-close`, `rain` |
+| `RF.on(evt, fn)` → `unsubscribe` | events: `ready`, `page`, `region` (site: a region picked in the map's picker, not on panning), `model`, `runs`, `select`, `detail-close`, `rain`, `tiles` (`{loaded \| dropped: tile}`) |
 | `RF.go(pageId, params)` | open a page; e.g. `RF.go("map", {select: feature})` zooms the map to it and highlights it; `{select, aerial: true}` also switches to the Aerial base map (site with a Basemaps key); `RF.go("models", {section: "models-rf"})` scrolls to a section of the Models page (the run finder and its ranking) |
 
 ### Data: `RF.data`
@@ -209,6 +251,13 @@ Stable unless noted. Anything not listed here is internal.
 | `RF.data.gauges()` → `Promise<{flow, rain, sources}>` | national river-flow gauges `[site, name, lat, lon, council, operator, funder, area, years, maf, q10, q100]` and rain gauges `[agent, name, lat, lon, owner]` |
 | `RF.data.scores(regionId, modelId)` → `Promise<{pct, role}>` | per-reach percentile (0-100) for a model; `role` bits 0-1: 1 trained on, 2 test river; bit 2: on a guide section |
 | `RF.data.hydro(id)` → `Promise<Hydro \| null>` | hydro-affected reaches of a region (`<id>_hydro.json`, below), fetched once; null when the region has no file; never rejects |
+| `RF.data.tiled` | the page loads rivers by viewport tile (site build with `tiles/`, browser with `DecompressionStream`) |
+| `RF.data.tiles.{index(), info(), overview(), load(t), drop(t), get(t), loaded(), inView(box), stats(), lines(rec, key)}` | the viewport tiles (above): index (cached; `info()` sync), the decoded overview, load / unload one tile (index into the tile list), the tiles whose box meets `[[w, s], [e, n]]`, bytes / requests / ms so far, a section's or no-go stretch's lines from the index |
+| `RF.data.part(id)`, `RF.data.parts()` | the partial region(s) the map's tiles filled: like a `Region` (`segments`, `sections`, `falls`, grids), with `partial: true`, `count`, `idx` (loaded reach indices) and `S.has` (1 = loaded); unloaded reaches have `d`/`u`/`r` -1 and no `c`/`z` |
+| `RF.data.regionOf(id)` | the whole region when loaded, else the partial one, else null (sync) |
+| `RF.data.ensure(id, members)` → `Promise<Region>` | a region with these reaches loaded: their tiles (site, through the network file) or the whole region (artifact) |
+| `RF.data.net(id)` → `Promise<{n, d, u, r, a, t}>` | the region's network (`tiles/<id>.net.bin.gz`) |
+| `RF.data.scoresOf(R, modelId)` | sync per-model scores of a partial or loaded region (as `scores`); `scores(id, m)` returns these for a partial region instead of loading the whole one |
 | `RF.data.hydroOf(H, S, members)` | `{cls, scheme, frac, note, out}`: the hydro class over most of the flagged length of a set of reaches, `frac` the flagged share of their length (0-1), `out` the class is in `H.exclude`; null when none is flagged. Top rivers and the details pill use it from `frac >= 0.5` |
 
 Catchment area: `Region.area` is an 8-bit log code (see `areacode.py`, decoded with `Region.code`):
@@ -309,6 +358,7 @@ reference area (not published) all end in an error state with a message for peop
 | `RF.rain.decode(bytes)` → `Promise<{head, cols}>` | the decoder (gzip or plain); `cols[k]`: typed array per reach, or the constant |
 | `RF.rain.index()` → `Promise<index.json>` | the index, cached and refetched once 15 min old; rejects with `{code, message}` like `region` (the rain map reads its `overlay`) |
 | `RF.rain.staleHours`, `RF.rain.base` | 12 (files older are not drawn); the base URL of the files |
+| `RF.rain.use(ids)` | the regions the page shows now (the map's view): kept and refreshed while visible |
 
 `RainData`: `{id, n, head (the file's header: generated, now, observed, forecast, products, attribution, fields),
 cols, index (index.json: runs, windows, products, flags, attribution, licences), sha, generated (Date)}`. Element
@@ -343,7 +393,8 @@ shows on the 5 m reference areas, which have no river rain. Files next to `index
 | | |
 |---|---|
 | `RF.runs.defaults()` | `{q: [lo, hi] m³/s, g: [lo, hi] m/km, haMeasure, haHi, w: [flow, gradient, H/A], threshold, gate, flowScaled, minLen, maxGap, featureWeights, rankBy}` |
-| `RF.runs.find(region, {params?, model?, rankBy?})` | runs, best first. `model` = result of `RF.data.scores`; `rankBy`: `"model"`, `"pareto"`, `"wsum"`, `"sig"`, `"comp"`; default `params.rankBy`, else `"model"` with a model, else `"pareto"` |
+| `RF.runs.findMany(regions, {params?, models: Map(id → scores), rankBy?})` | `find` over several (partial) regions, with Pareto layers over all their runs (the map's view) |
+| `RF.runs.find(region, {params?, model?, rankBy?})` | runs, best first (a partial region: its loaded reaches only). `model` = result of `RF.data.scores`; `rankBy`: `"model"`, `"pareto"`, `"wsum"`, `"sig"`, `"comp"`; default `params.rankBy`, else `"model"` with a model, else `"pareto"` |
 | `RF.runs.rankings` | the rankings in the order to offer them: `[{id, label, note}]` (`model`, `pareto`, `wsum`, `sig`, `comp`) |
 | `RF.runs.rankOf(params, hasModel)` | the ranking in use: `params.rankBy` when set, else `"model"` when a model is chosen, else `"pareto"` |
 | `RF.runs.scores(region, {params?, model?, rankBy?})` | every reach's score under a ranking (0-100, reach order; what a run's `score` is the best of): the model's percentiles, 100 × the weighted score (`wsum`; `pareto` too, which ranks whole runs), the similarity percentile, or the percentile of the feature-weighted sum; null without reaches |

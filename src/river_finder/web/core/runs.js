@@ -178,7 +178,8 @@
     const S = R.segments; if (!S) return [];
     const C = context(R, opts), { p, D, rankBy } = C;
     const n = S.g.length, ok = new Uint8Array(n), runId = new Int32Array(n).fill(-1), runs = [];
-    for (let i = 0; i < n; i++) ok[i] = D.ws[i] >= p.threshold && (!p.gate || (D.dQ[i] > 0 && D.dS[i] > 0 && D.dH[i] > 0)) ? 1 : 0;
+    const has = S.has || null; // a partial region (the map's viewport tiles): only its loaded reaches
+    for (let i = 0; i < n; i++) ok[i] = (!has || has[i]) && D.ws[i] >= p.threshold && (!p.gate || (D.dQ[i] > 0 && D.dS[i] > 0 && D.dH[i] > 0)) ? 1 : 0;
     for (let s = 0; s < n; s++) {
       if (!ok[s] || runId[s] >= 0 || (S.u[s] >= 0 && ok[S.u[s]])) continue;
       const members = []; let gap = [], cur = s;
@@ -197,6 +198,22 @@
     return rankBy === "pareto" ? runs.sort((a, b) => a.layer - b.layer || b.ws - a.ws) : runs.sort((a, b) => b.score - a.score);
   }
 
+  /**
+   * find() over several regions at once (the map's view: the partial regions of the loaded tiles): their runs together,
+   * with Pareto layers over all of them, best first. opts as find(), plus models: Map(region id -> model scores).
+   */
+  function findMany(regions, opts = {}) {
+    const all = [];
+    (regions || []).forEach((R) => {
+      const model = opts.models ? opts.models.get(R.id) || null : opts.model || null;
+      find(R, Object.assign({}, opts, { model })).forEach((r) => all.push(r));
+    });
+    const p = opts.params || RF.state.runParams || defaults(), rankBy = opts.rankBy || rankOf(p, !!(opts.models ? opts.models.size : opts.model));
+    const layers = paretoLayers(all.map((r) => [Math.log10(Math.max(r.maf, 1e-3)), r.effG, r.ha]));
+    all.forEach((r, i) => { r.layer = layers[i]; });
+    return rankBy === "pareto" ? all.sort((a, b) => a.layer - b.layer || b.ws - a.ws) : all.sort((a, b) => b.score - a.score);
+  }
+
   let memo = null;
   /**
    * The numbers find() gives a run (len, grad, s50, aTop, aBot, maf, ha, score, acc, falls, ...) for any set of
@@ -205,7 +222,7 @@
    * opts as find().
    */
   function measure(R, members, opts = {}) {
-    const S = R?.segments, ms = S ? [...new Set(members || [])].filter((m) => m >= 0 && m < S.g.length) : [];
+    const S = R?.segments, ms = S ? [...new Set(members || [])].filter((m) => m >= 0 && m < S.g.length && (!S.has || S.has[m])) : [];
     if (!ms.length) return null;
     return summarize(memoized(R, opts), ms);
   }
@@ -279,6 +296,6 @@
     return mask;
   }
 
-  RF.runs = { defaults, find, measure, scores, pieces, path, chains, smooth, upstream, segmentScores, percentiles, paretoLayers,
+  RF.runs = { defaults, find, findMany, measure, scores, pieces, path, chains, smooth, upstream, segmentScores, percentiles, paretoLayers,
     rankings: RANKINGS, rankOf, features };
 })();

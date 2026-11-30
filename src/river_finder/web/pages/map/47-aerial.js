@@ -56,17 +56,16 @@
     : f.kind === "reach" ? [f.seg] : (f.kind === "waterfall" || f.kind === "rapids") && f.seg >= 0 ? [f.seg] : null);
   const WHERE = { run: "run", section: "section", reach: "reach", waterfall: "reach", rapids: "reach" };
 
-  // ---------- the aerial file of the region on the map ----------
-  let cur = null; // {R, A}, once loaded
-  M.onRegion((R) => {
-    cur = null;
-    file(R.id).then((A) => { if (M.R !== R) return; cur = { R, A }; M.refreshCard?.(); });
-  });
-
+  // ---------- the aerial files of the selected rivers' regions (fetched when a card needs one) ----------
+  const ready = new Map(); // region id -> A | null, once loaded
   function summary(f) {
-    if (!f || !cur || cur.R !== M.R || !cur.A || (f.region && f.region !== cur.R.id)) return null;
-    const ms = reachesOf(f);
-    return ms && ms.length ? of(cur.A, cur.R.segments, ms) : null;
+    if (!f?.region) return null;
+    if (!ready.has(f.region)) {
+      file(f.region).then((A) => { ready.set(f.region, A); M.refreshCard?.(); });
+      return null;
+    }
+    const A = ready.get(f.region), R = M.Rof(f.region), ms = reachesOf(f);
+    return A && R && ms && ms.length ? of(A, R.segments, ms.filter((m) => M.has(R, m))) : null;
   }
 
   // ---------- the middle of a line (for the LINZ Basemaps link) ----------

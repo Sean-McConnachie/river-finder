@@ -184,16 +184,27 @@
       src ? ext(src, "Scheme source") : null);
   }
 
+  /** The reaches a river's Details need loaded (site: their tiles): a section's with its bridged reaches, a run's, or
+   *  for a reach its named river (walked on the region's network, tiles/<id>.net.bin.gz). */
+  async function needed(f) {
+    if (f.kind === "section") { const sec = f.sec; return sec ? [...sec.m, ...(sec.gap || [])] : []; }
+    if (f.kind === "run") return f.members || [];
+    if (!RF.data.tiled || RF.data.loaded(f.region)) return [f.seg];
+    const N = await RF.data.net(f.region);
+    return stretch({ u: N.u, d: N.d, r: N.r }, f.seg);
+  }
+
   async function riverDetail(f, ctx) {
-    const R = await RF.data.region(f.region), S = R.segments;
+    const R = await RF.data.ensure(f.region, await needed(f).catch(() => [f.seg ?? -1])), S = R.segments;
     let ms, sec = null, highlight;
-    if (f.kind === "section") { sec = f.sec || R.sections.find((x) => x.id === f.id); ms = sec.m.slice(); }
-    else if (f.kind === "run") ms = f.members.slice();
-    else { ms = stretch(S, f.seg); highlight = f.seg; }
+    if (f.kind === "section") { sec = f.sec || R.sections.find((x) => x.id === f.id); ms = sec.m.filter((m) => M.has(R, m)); }
+    else if (f.kind === "run") ms = f.members.filter((m) => M.has(R, m));
+    else { ms = stretch(S, f.seg).filter((m) => M.has(R, m)); highlight = f.seg; }
     // scored like the predicted runs on the map: the current model's best reach
     const sc = RF.state.model ? await RF.data.scores(R.id, RF.state.model) : null;
     const st = stats(R, ms, sc?.pct?.length ? sc : null, sec?.gap || []);
-    if (!st) return { title: f.name, subtitle: R.title, body: el("p", { class: "rf-muted", text: "No modelled reaches here." }) };
+    const subtitle = RF.data.entry(R.id)?.title || R.title;
+    if (!st) return { title: f.name, subtitle, body: el("p", { class: "rf-muted", text: "No modelled reaches here." }) };
     const many = st.n > 1, gapped = !many && st.gapKm > 0, approx = sec ? M.approxText(sec) : "";
     const score = sc?.pct?.length ? { pct: st.score,
       model: sc.fallback ? "Pooled regression (this build has no per-model scores)" : RF.models.get(RF.state.model)?.title || RF.state.model } : null;
@@ -269,7 +280,7 @@
     body.push(el("p", { class: "rf-note det-foot", text: [
       sec ? `Placed on the river network by: ${sec.how}.` : "",
       f.kind === "run" ? "A run is a stretch of consecutive reaches that pass the run-finder settings (see Models)." : ""].filter(Boolean).join(" ") }));
-    return { eyebrow, title, subtitle: R.title, body };
+    return { eyebrow, title, subtitle, body };
   }
 
   ["section", "run", "reach"].forEach((k) => RF.detail.register(k, riverDetail));

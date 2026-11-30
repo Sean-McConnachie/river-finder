@@ -29,7 +29,7 @@
   if (M.prefs.rain.mode !== "next") M.prefs.rain.mode = "past";
   const P = () => M.prefs.rain;
   const key = () => `${P().mode === "next" ? "f" : "o"}${P().x}`;
-  let drawn = null, drawnInto = null; // the RF.rain data written into M.netData, and that M.netData
+  let drawn = "", drawnInto = null; // the RF.rain data written into M.netData (their regions and versions), and that M.netData
 
   // ---------- helpers ----------
   /** The reach whose rain describes a selection: the reach itself, or the bottom of a run or section (of its
@@ -37,7 +37,7 @@
   function outlet(f, R) {
     const S = R?.segments; if (!S) return null;
     if (f.kind === "reach") return f.seg >= 0 && f.seg < S.d.length ? { reach: f.seg, pieces: 1 } : null;
-    const ms = (f.kind === "section" && f.sec && M.sectionLine ? M.sectionLine(S, f.sec).line : f.members || f.sec?.m || []).filter((m) => m >= 0 && m < S.d.length);
+    const ms = (f.kind === "section" && f.sec && M.sectionLine ? M.sectionLine(S, f.sec).line : f.members || f.sec?.m || []).filter((m) => m >= 0 && m < S.d.length && (!S.has || S.has[m]));
     if (!ms.length) return null;
     const parts = RF.runs.pieces(S, ms);
     return { reach: parts[0].bottom, pieces: parts.length };
@@ -62,7 +62,14 @@
     return kind === "past" ? `Past ${x} h${t ? ` to ${Rn.time(t.end)}` : ""}` : `Next ${x} h${t ? ` from ${Rn.time(t.start)}` : ""}`;
   }
   const ageSpan = (data) => el("span", { dataset: { rainAge: data.head.generated || "" }, text: Rn.age(data.generated) });
-  const stateHere = () => (M.R ? Rn.state(M.R.id) : { status: "idle" });
+  /** The rain state of the regions on the map, together: ok when any has rain (its data give the times: every region
+   *  comes from the same run), else loading, else the first error. */
+  function stateHere() {
+    const ids = M.view.regions.map((R) => R.id);
+    if (!ids.length) return { status: "idle", data: null, none: true };
+    const st = ids.map((id) => Rn.state(id));
+    return st.find((x) => x.status === "ok") || st.find((x) => x.status === "loading") || st.find((x) => x.status === "error") || st[0];
+  }
   function request(id) { const s = Rn.state(id); if (s.status === "idle" || s.status === "error") Rn.region(id).catch(() => {}); }
 
   // ---------- layer tree, legend ----------
@@ -78,6 +85,7 @@
     if (!M.isOn("rain")) return "Off · rain map and rain on the rivers, ECMWF model, past or next 1 to 24 h";
     if (!M.isOn("rain-net")) return M.rainMap && M.isOn("rain-map") ? M.rainMap.note(true) : "Both rain layers are off"; // the rain map alone
     const st = stateHere();
+    if (st.none) return M.tiled ? "Rain on the rivers: zoom in to load the rivers here" : "Loading live rain…";
     if (st.status === "ok") return `${label(st.data)} · updated ${Rn.age(st.data.generated)}`;
     if (st.status === "error") {
       if (st.code !== "reference") return st.message;
@@ -117,7 +125,7 @@
       return el("div", { class: "map-legend-block map-rain-legend" }, title(`Rain, ${label(st.data).replace(/^P|^N/, (c) => c.toLowerCase())}, mm over the catchment`), scale(),
         el("p", { class: "map-rain-note" }, "ECMWF model, not gauged · updated ", ageSpan(st.data)));
     }
-    const msg = st.status === "error" ? st.message : "Loading live rain…";
+    const msg = st.none && M.tiled ? "Zoom in to see the rain on the rivers here." : st.status === "error" ? st.message : "Loading live rain…";
     return el("div", { class: "map-legend-block map-rain-legend" }, title("Rain"), el("p", { class: "map-rain-note", text: msg }),
       st.code === "reference" ? el("div", { class: "rf-row" }, ...refButtons(M.R)) : null);
   }
@@ -150,7 +158,7 @@
     // a tap on a coloured reach selects it (dry reaches are drawn transparent: not a target)
     M.clickable({ layers: LINES, priority: 44, feature: (f, e, hits) => {
       const k = key(), h = (hits || [f]).find((x) => (x.properties[k] ?? -1) >= TENTHS[0]);
-      return h ? M.reachFeature(h.properties.i) : null;
+      return h ? M.reachFeature(h.properties.i, M.ridOf(h.properties.rk)) : null;
     } });
     M.onBasemap(paint);
   });
@@ -168,39 +176,41 @@
     });
   }
 
-  /** Write a region's rain into the modelled-channel features (one per reach, same order; the zoomed-out source shares
-   *  the larger ones) and redraw them. */
-  function write(data) {
-    const fc = M.netData;
-    if (!fc || !M.R || data.id !== M.R.id || fc.features.length !== data.n) return false;
-    const c = data.cols, cols = WINDOWS.flatMap((x) => [[`o${x}`, c[`obs_mm_${x}h`]], [`f${x}`, c[`fc_mm_${x}h`]]]);
-    for (let i = 0; i < data.n; i++) {
-      const p = fc.features[i].properties;
-      for (const [k, col] of cols) {
-        const v = col == null ? NaN : typeof col === "number" ? col : col[i];
+  /** Write the rain of each region on the map into the modelled-channel features (one per loaded reach; the zoomed-out
+   *  source shares the larger ones) and redraw them. sig: the regions' rain versions written. */
+  const sigOf = () => M.view.regions.map((R) => { const st = Rn.state(R.id); return `${R.id}:${st.status === "ok" ? st.data.sha || st.data.generated : st.status}`; }).join("|");
+  function write() {
+    const fc = M.netData; if (!fc) return false;
+    const data = new Map();
+    M.view.regions.forEach((R) => { const st = Rn.state(R.id); if (st.status === "ok" && st.data.n === R.segments.g.length) data.set(M.rk(R.id), st.data); });
+    const keys = WINDOWS.flatMap((x) => [[`o${x}`, `obs_mm_${x}h`], [`f${x}`, `fc_mm_${x}h`]]);
+    for (const f of fc.features) {
+      const p = f.properties, d = data.get(p.rk);
+      for (const [k, c] of keys) {
+        const col = d ? d.cols[c] : null, v = col == null ? NaN : typeof col === "number" ? col : col[p.i];
         p[k] = isFinite(v) ? Math.round(v * 10) : -1;
       }
     }
     M.map.getSource("src-net")?.setData(fc);
     M.map.getSource("src-rain-lo")?.setData({ type: "FeatureCollection", features: fc.features.filter((f) => f.properties.w >= W_LO) });
-    drawn = data; drawnInto = fc;
+    drawn = sigOf(); drawnInto = fc;
     return true;
   }
 
-  /** Show the layer when it is on and this region's rain is loaded (asks for it otherwise). */
+  /** Show the layer when it is on and the rain of a region on the map is loaded (asks for each region's otherwise). */
   function sync() {
     if (!M.ready || !M.map.getLayer("rain-line")) return;
     const on = M.isVisible("rain-net");
-    if (on && M.R) request(M.R.id);
+    if (on) M.view.regions.forEach((R) => request(R.id));
     const st = stateHere();
-    if (on && st.status === "ok" && (drawn !== st.data || drawnInto !== M.netData)) write(st.data);
-    const show = on && st.status === "ok" && drawn === st.data && drawnInto === M.netData;
+    if (on && st.status === "ok" && (drawn !== sigOf() || drawnInto !== M.netData)) write();
+    const show = on && st.status === "ok" && drawnInto === M.netData;
     LAYERS.forEach((id) => M.vis(id, show));
     if (show) paint();
   }
 
   RF.on("rain", ({ region, tick }) => {
-    if (!M.R || region !== M.R.id) return;
+    if (!M.view.regions.some((R) => R.id === region)) return;
     if (tick) { // ages moved on
       document.querySelectorAll("[data-rain-age]").forEach((e) => { if (e.dataset.rainAge) e.textContent = Rn.age(e.dataset.rainAge); });
       M.updateNote("rain");
@@ -208,17 +218,18 @@
     }
     sync(); M.updateNote("rain"); M.renderLegend(); M.refreshCard();
   });
-  M.onRegion(() => { drawn = null; drawnInto = null; M.map?.getSource("src-rain-lo")?.setData(EMPTY); });
+  M.onData(() => { drawn = ""; drawnInto = null; M.map?.getSource("src-rain-lo")?.setData(EMPTY); if (M.isVisible("rain-net")) sync(); });
 
   // ---------- river card ----------
   const dot = (mm) => { const k = classOf(mm); return el("span", { class: `map-rain-dot${k < 0 ? " map-rain-dot--dry" : k === 0 ? " map-rain-sw--trace" : ""}`, style: k >= 0 ? `--c:${ramp()[k]}` : null, "aria-hidden": "true" }); };
   /** Card lines for a river selection: past and next x h at its outlet, mm and m³, the times and the source. */
   function lines(f) {
-    if (!Rn.enabled || !f || !KINDS.includes(f.kind) || !M.R || (f.region && f.region !== M.R.id)) return [];
-    const st = Rn.state(M.R.id);
-    if (st.status === "error") return M.isVisible("rain") ? [el("span", { class: "rf-note", text: st.code === "reference" ? `${st.message}${refHint(M.R)}` : st.message })] : [];
-    if (st.status !== "ok") { request(M.R.id); return [el("span", { class: "rf-note", text: "Live rain: loading…" })]; }
-    const o = outlet(f, M.R), a = o && Rn.at(st.data, o.reach);
+    const R = f ? M.Rof(f.region) : null;
+    if (!Rn.enabled || !f || !KINDS.includes(f.kind) || !R) return [];
+    const st = Rn.state(R.id);
+    if (st.status === "error") return M.isVisible("rain") ? [el("span", { class: "rf-note", text: st.code === "reference" ? `${st.message}${refHint(R)}` : st.message })] : [];
+    if (st.status !== "ok") { request(R.id); return [el("span", { class: "rf-note", text: "Live rain: loading…" })]; }
+    const o = outlet(f, R), a = o && Rn.at(st.data, o.reach);
     if (!a) return [];
     const x = P().x, part = (kind, w) => el("span", { class: "map-rain-part" }, dot(w.mm),
       el("span", { class: "num", text: `${kind} ${x} h ${Rn.fmt.mm(w.mm)} mm · ${Rn.fmt.m3(w.m3)} m³` }));

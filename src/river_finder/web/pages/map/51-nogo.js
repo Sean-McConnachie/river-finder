@@ -25,7 +25,8 @@
     : `Placed from the source: ${rec.method || (rec.src === "osm" ? "the OpenStreetMap feature" : "the guide's marker")}.`);
 
   M.nogo = {
-    data: null, // the file of the region on the map
+    data: null, // the file of the region open on the map (artifact)
+    region: null,
     /** <id>_nogo.json, fetched once; null when the region has none. Never rejects. */
     file(id) {
       if (!files.has(id)) {
@@ -63,7 +64,20 @@
   M.defineLayer({ id: "nogo", parent: "rivers", after: "known-src-local", label: "Known no-go stretches",
     note: "Portages and spots nobody runs, from the guides and OpenStreetMap", defaultOn: true,
     colors: [{ key: "c", token: "--crit" }], legend: "Known portage or unrunnable stretch",
-    count: () => (M.nogo.data?.r || []).filter((r) => fits(r, M.R?.segments?.d.length || 0)).length, apply: applyNogo });
+    count: () => drawnRecs().length, apply: applyNogo });
+
+  /** The no-go records drawn: [{rid, i, rec}]: every region's on the site (the tile index), the open region's on the
+   *  artifact (its file, records whose reaches fit it). */
+  function drawnRecs() {
+    if (M.tiled) {
+      const ix = RF.data.tiles.info(); if (!ix) return [];
+      return Object.entries(ix.nogo || {}).flatMap(([rid, N]) => (N?.r || []).map((rec, i) => ({ rid, i, rec }))
+        .filter(({ rec }) => Array.isArray(rec.m) && rec.m.length && (rec.l?.length || rec.spot)));
+    }
+    const n = M.R?.segments?.d.length || 0;
+    return (M.nogo.data?.r || []).map((rec, i) => ({ rid: M.R?.id, i, rec })).filter(({ rec }) => fits(rec, n));
+  }
+  const recOf = (rid, i) => (M.tiled ? RF.data.tiles.info()?.nogo?.[rid]?.r?.[i] : M.R?.id === rid ? M.nogo.data?.r?.[i] : null) || null;
 
   // ---------- map layers ----------
   const width = (base, add = 0) => ["interpolate", ["linear"], ["zoom"], 7, base * 0.45 + add, 10, base * 0.8 + add, 13, base * 1.3 + add, 16, base * 2.2 + add];
@@ -82,30 +96,32 @@
         "circle-stroke-color": "#c53030", "circle-stroke-width": 2.5 } }, "points");
     M.onTheme(() => { if (map.getLayer("nogo-casing")) map.setPaintProperty("nogo-casing", "line-color", M.casing ? M.casing() : "#fff"); });
     M.clickable({ layers: ["nogo-line", "nogo-casing", "nogo-dot"], priority: 92,
-      feature: (f) => { const rec = M.nogo.data?.r?.[f.properties.i]; return rec && M.R ? feature(rec, M.R) : null; } });
+      feature: (f) => { const rid = M.ridOf(f.properties.rk), rec = recOf(rid, f.properties.i); return rec ? feature(rec, { id: rid }) : null; } });
   });
 
-  function build(R, N) {
-    const S = R.segments; if (!S || !N?.r) return EMPTY;
-    const n = S.d.length, feats = [];
-    N.r.forEach((rec, i) => {
-      if (!fits(rec, n)) return;
-      feats.push({ type: "Feature", properties: { i }, geometry: { type: "MultiLineString", coordinates: RF.runs.chains(S, rec.m) } });
-      if (rec.spot) feats.push({ type: "Feature", properties: { i }, geometry: { type: "Point", coordinates: [rec.spot[1], rec.spot[0]] } });
+  const smoothAll = (ls) => ls.map((c) => RF.runs.smooth(c));
+  function build() {
+    const feats = [];
+    drawnRecs().forEach(({ rid, i, rec }) => {
+      const props = { rk: M.rk(rid), i };
+      let lines = null;
+      if (rec.l) lines = smoothAll(RF.data.tiles.lines(rec, "l"));
+      else { const S = M.Rof(rid)?.segments; if (S) lines = RF.runs.chains(S, rec.m); }
+      if (lines?.length) feats.push({ type: "Feature", properties: props, geometry: { type: "MultiLineString", coordinates: lines } });
+      if (rec.spot) feats.push({ type: "Feature", properties: props, geometry: { type: "Point", coordinates: [rec.spot[1], rec.spot[0]] } });
     });
     return { type: "FeatureCollection", features: feats };
   }
+  const draw = () => { M.map?.getSource("src-nogo")?.setData(build()); applyNogo(); M.renderTree?.(); };
 
-  M.onRegion((R) => {
-    M.nogo.data = null;
-    const src = M.map?.getSource("src-nogo"); if (!src) return;
-    src.setData(EMPTY);
-    M.nogo.file(R.id).then((N) => {
-      if (M.R !== R) return;
-      M.nogo.data = N;
-      M.map.getSource("src-nogo")?.setData(build(R, N));
-      applyNogo(); M.renderTree?.();
-    });
+  // site: every region's stretches from the tile index, once; artifact: the open region's file
+  M.onIndex(draw);
+  M.onData(() => {
+    if (M.tiled) return;
+    const R = M.R; if (!R || M.nogo.region === R.id) return;
+    M.nogo.data = null; M.nogo.region = R.id;
+    M.map?.getSource("src-nogo")?.setData(EMPTY);
+    M.nogo.file(R.id).then((N) => { if (M.R !== R) return; M.nogo.data = N; draw(); });
   });
 
   function applyNogo() {
@@ -118,10 +134,14 @@
   }
 
   // ---------- card and details ----------
-  M.geometry.nogo = (f) => { const S = M.R?.segments; return S && f.members ? { type: "MultiLineString", coordinates: RF.runs.chains(S, f.members) } : null; };
+  M.geometry.nogo = (f) => {
+    if (f.rec?.l?.length) return { type: "MultiLineString", coordinates: smoothAll(RF.data.tiles.lines(f.rec, "l")) };
+    const S = M.Rof(f.region)?.segments;
+    return S && f.members?.every((m) => !S.has || S.has[m]) ? { type: "MultiLineString", coordinates: RF.runs.chains(S, f.members) } : null;
+  };
   const km = (S, ms) => ms.reduce((t, i) => t + S.len[i], 0) / 1000;
   M.card.nogo = (f) => {
-    const rec = f.rec, S = M.R?.segments;
+    const rec = f.rec, R = M.Rof(f.region), S = R && rec.m.every((m) => M.has(R, m)) ? R.segments : null;
     return { eyebrow: `Known no-go stretch · ${rec.srcName}`, title: f.name,
       lines: [el("span", { class: "rf-row" }, el("span", { class: "rf-pill rf-pill--crit", text: kindLabel(rec) }),
         rec.coords === "inferred" ? el("span", { class: "rf-pill rf-pill--warn", text: "Approximate place" }) : null),
@@ -130,10 +150,10 @@
   };
 
   async function nogoDetail(f, ctx) {
-    const R = await RF.data.region(f.region), S = R.segments, rec = f.rec;
+    const rec = f.rec, R = await RF.data.ensure(f.region, rec.m || []), S = R.segments;
     ctx.actions.append(el("button", { type: "button", class: "rf-btn det-show", "aria-label": "Show on map", onclick: () => { ctx.close(); RF.go("map", { select: f }); } },
       el("span", { html: icon("pin"), "aria-hidden": "true" }), el("span", { class: "det-show-label", text: "Show on map" })));
-    const ms = (rec.m || []).filter((i) => S && i >= 0 && i < S.d.length);
+    const ms = (rec.m || []).filter((i) => M.has(R, i));
     const top = ms[0], bot = ms[ms.length - 1];
     const rows = [["What", kindLabel(rec)], ["River", rec.river]];
     if (rec.section) rows.push(["Guide section", rec.section]);
@@ -157,7 +177,7 @@
       river ? el("div", { class: "rf-row" }, el("button", { type: "button", class: "rf-btn", onclick: () => RF.detail.open(river) }, `Open the river (${river.name})`)) : null,
       el("p", { class: "rf-note det-foot", text: "A portage or a spot that is not run: carry round it. The river above and below can still be a run, and conditions change: check the guide. River Finder uses these stretches to measure how often a model ranks a spot nobody runs as highly as a run." }),
     ].filter(Boolean);
-    return { eyebrow: "Known no-go stretch", title: f.name, subtitle: R.title, body };
+    return { eyebrow: "Known no-go stretch", title: f.name, subtitle: RF.data.entry(R.id)?.title || R.title, body };
   }
   RF.detail.register("nogo", nogoDetail);
 })();

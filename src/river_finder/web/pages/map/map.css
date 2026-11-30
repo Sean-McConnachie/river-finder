@@ -157,6 +157,14 @@
   position: absolute; z-index: 6; top: 12px; left: 50%; transform: translateX(-50%); padding: 6px 14px; border-radius: 999px;
   background: var(--fg); color: var(--bg); font-size: var(--fs-sm); box-shadow: var(--shadow); pointer-events: none;
 }
+/* zoomed out (site): what the overview shows and how to get every river (15-view.js) */
+.map-hint {
+  position: absolute; z-index: 5; top: 12px; left: 50%; transform: translateX(-50%); max-width: min(460px, calc(100% - 140px));
+  padding: 5px 12px; border-radius: 999px; background: var(--surface); color: var(--muted); border: 1px solid var(--line);
+  font-size: var(--fs-xs); line-height: 1.35; text-align: center; box-shadow: var(--shadow); pointer-events: none;
+}
+.map-root:has(.map-panel:not([data-collapsed])) .map-hint { left: calc(352px + (100% - 352px) / 2); max-width: min(460px, calc(100% - 480px)); }
+.map-root:has(.map-status:not([hidden])) .map-hint { display: none; }
 .map-minilegend { position: absolute; z-index: 3; left: max(12px, env(safe-area-inset-left, 0px)); bottom: 28px; width: 220px; padding: var(--sp-2) var(--sp-3); background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); }
 .map-minilegend .rf-note { display: none; }
 .map-root:has(.map-panel:not([data-collapsed])) .map-minilegend { display: none; }
@@ -225,6 +233,8 @@
   .map-chip svg { width: 18px; height: 18px; }
   .map-chip-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block !important; }
   .map-fit-btn { top: calc(82px + env(safe-area-inset-top, 0px)); }
+  .map-hint, .map-root:has(.map-panel:not([data-collapsed])) .map-hint { top: calc(62px + env(safe-area-inset-top, 0px)); left: 10px; right: 54px; transform: none; max-width: none; }
+  .map-root:has(.map-card:not([hidden])) .map-hint { display: none; }
   .map-card, .map-root:has(.map-panel:not([data-collapsed])) .map-card { left: 8px; right: 8px; bottom: 8px; transform: none; width: auto; }
   /* Details, Zoom to and Show catchment stay on one row down to 360 px, with room for wider system fonts */
   .map-card-actions { gap: 6px; }

@@ -459,11 +459,12 @@ def main(argv: list[str] | None = None) -> None:
     pq.add_argument("--ref8m", type=Path, default=None,
                     help="finish sections: the 8 m scan to compare with, read only (default data/nz)")
     pw = sub.add_parser("web", help="web app (Map, Top rivers, Models, Info): build | serve (see web/README.md)")
-    pw.add_argument("step", choices=["data", "build", "serve", "pages"],
+    pw.add_argument("step", choices=["data", "tiles", "build", "serve", "pages"],
                     help="data: per-region extras (sections, roads, tracks, gauges, LINZ rivers, satellite, hydro, "
                          "aerial photo coverage, rock type) into "
-                         "--data; build: the pages; serve: localhost; pages: stage the site for GitHub Pages "
-                         "(--push to publish)")
+                         "--data; tiles: cut the viewport tiles the site's map loads (<data>/tiles/, ~2 min; build "
+                         "does it when they are stale); build: the pages; serve: localhost; pages: stage the site for "
+                         "GitHub Pages (--push to publish)")
     pw.add_argument("--push", action="store_true", help="pages: force-push the staged site to the gh-pages branch")
     pw.add_argument("--only", nargs="+",
                     choices=["sections", "access", "gauges", "linz", "satellite", "hydro", "aerial", "geology", "nogo"],
@@ -724,6 +725,11 @@ def main(argv: list[str] | None = None) -> None:
             for k, step in steps.items():
                 if not args.only or k in args.only:
                     step(args.data)
+        elif args.step == "tiles":
+            from . import webtiles
+
+            out = webtiles.build(args.data)
+            print(json.dumps(out))
         elif args.step == "build":
             out = webapp.build(args.out, args.data if args.data.exists() else None, args.basemaps_key, args.rain_base)
             print(f"web -> {out['site']} and {out['artifact'].name} ({out['regions']} regions, "

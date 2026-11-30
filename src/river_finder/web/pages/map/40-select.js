@@ -17,15 +17,25 @@
 
   // ---------- geometry of feature references ----------
   // Lines follow each connected downstream chain of reaches (never joined out of order), smoothed.
-  M.geometry.run = (f) => { const S = M.R?.segments; return S ? { type: "MultiLineString", coordinates: RF.runs.chains(S, f.members) } : null; };
-  M.geometry.section = M.geometry.run;
+  // A feature's reaches come from its region as the map has it (M.Rof: the loaded tiles' partial region on the site);
+  // known sections and no-go stretches carry their own lines on the site (the tile index), so they draw anywhere.
+  const segsOf = (f) => M.Rof(f.region)?.segments || null;
+  const allIn = (S, ms) => !!S && (ms || []).every((m) => !S.has || S.has[m]);
+  const smoothAll = (ls) => ls.map((c) => RF.runs.smooth(c));
+  M.geometry.run = (f) => { const S = segsOf(f); return S && allIn(S, f.members) ? { type: "MultiLineString", coordinates: RF.runs.chains(S, f.members) } : null; };
+  M.geometry.section = (f) => {
+    if (f.sec?.l) return { type: "MultiLineString", coordinates: smoothAll(RF.data.tiles.lines(f.sec, "l")) };
+    return M.geometry.run(f);
+  };
   /** The reaches bridged between a section's pieces (sec.gap, 50-rivers.js M.sectionLine), drawn dashed; null if none. */
   M.gapGeometry = (f) => {
-    const S = M.R?.segments; if (f?.kind !== "section" || !f.sec?.gap?.length || !S) return null;
+    if (f?.kind !== "section" || !f.sec?.gap?.length) return null;
+    if (f.sec.gl) { const ls = RF.data.tiles.lines(f.sec, "gl"); return ls.length ? { type: "MultiLineString", coordinates: smoothAll(ls) } : null; }
+    const S = segsOf(f); if (!S) return null;
     const { gap } = M.sectionLine(S, f.sec);
-    return gap.length ? { type: "MultiLineString", coordinates: RF.runs.chains(S, gap) } : null;
+    return gap.length && allIn(S, gap) ? { type: "MultiLineString", coordinates: RF.runs.chains(S, gap) } : null;
   };
-  M.geometry.reach = (f) => { if (f.geometry) return f.geometry; const S = M.R?.segments; return S ? { type: "LineString", coordinates: RF.runs.smooth(S.c[f.seg]) } : null; };
+  M.geometry.reach = (f) => { if (f.geometry) return f.geometry; const S = segsOf(f); return S && S.c[f.seg] ? { type: "LineString", coordinates: RF.runs.smooth(S.c[f.seg]) } : null; };
   M.geometry["linz-river"] = (f) => f.geometry || null;
   M.card["linz-river"] = (f) => ({ eyebrow: `LINZ ${f.linz.type}`, title: f.name,
     lines: [f.km2 ? el("span", { class: "num", text: `Catchment area here: ${M.fmtArea(f.km2)}` }) : null,
@@ -107,11 +117,12 @@
       const f = await c.feature(hits[0], e, hits);
       if (f) { M.select(f, { fit: false }); return; }
     }
-    // nothing drawn here: another region's outline when zoomed out, else the catchment area at this land point
+    // nothing drawn here: zoomed out, the region under the tap (artifact: another region opens; site: zoom to it),
+    // else the catchment area at this land point
     const reg = M.map.queryRenderedFeatures(e.point, { layers: ["regions-fill"] }).find((r) => r.properties.id !== M.R?.id);
-    if (reg && M.map.getZoom() < 10) { M.openRegion(reg.properties.id, { fit: true }); return; }
-    const a = M.areaAt(e.lngLat);
-    if (a) { M.select(Object.assign({ kind: "point", region: M.R?.id, id: `pt:${e.lngLat.lng},${e.lngLat.lat}`, name: "This point", lon: e.lngLat.lng, lat: e.lngLat.lat }, a), { fit: false }); return; }
+    if (reg && M.map.getZoom() < (M.tiled ? 7 : 10)) { M.openRegion(reg.properties.id, { fit: true }); return; }
+    const a = await M.areaAtAsync(e.lngLat);
+    if (a) { M.select(Object.assign({ kind: "point", id: `pt:${e.lngLat.lng},${e.lngLat.lat}`, name: "This point", lon: e.lngLat.lng, lat: e.lngLat.lat }, a), { fit: false }); return; }
     M.clearSelection();
   }
 
@@ -168,6 +179,7 @@
     if (!shown || !cardEl || cardEl.hidden || (kind && shown.kind !== kind)) return;
     // a predicted run found again (new model or ranking): the same run's new numbers
     if (shown.kind === "run") { const again = M.runs?.().find((r) => r.id === shown.id); if (again) shown = again; }
+    if (shown.kind === "section") { const again = M.sectionFeatureById?.(shown.region, shown.id); if (again) shown = again; }
     const btns = () => [...cardEl.querySelectorAll("button")], at = btns().indexOf(document.activeElement);
     renderCard(shown);
     if (at >= 0) btns()[at]?.focus(); // keep keyboard focus on the same button
@@ -197,5 +209,4 @@
     shown = null;
     RF.select(null);
   };
-  M.onRegion(() => M.clearSelection());
 })();

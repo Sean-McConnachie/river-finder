@@ -11,7 +11,8 @@ Pages are independent folders, so several people (or agents) can work on differe
 the shared contract is ``window.RF`` (see ``web/README.md``).
 
 ``build`` writes two pages next to the region data files (from ``river-finder nz viewer``,
-``models viewer`` and ``external attach``, default ``data/viewer_nz``):
+``models viewer`` and ``external attach``, default ``data/viewer_nz``), and cuts the viewport tiles (``webtiles``) the
+site's map loads for whatever is in view when they are missing or stale:
 
 - ``index.html``: standalone document for GitHub Pages or local serving (LINZ Basemaps and live rain enabled);
 - ``artifact.html``: body-only fragment for a claude.ai artifact, whose host adds the document
@@ -54,6 +55,10 @@ RAIN_ENV = "RIVER_FINDER_RAIN_BASE"
 # Files only the artifact uses: page fragments (the ML page's) and the per-region satellite images
 # (the site streams satellite tiles instead).
 ARTIFACT_ONLY = ("_sat.jpg", "_fragment.html")
+# Per-region files the site's map takes from the viewport tiles instead (tiles/, river_finder.webtiles): left out of the
+# Pages site when it has tiles; the artifact (no tiles: one region at a time) still reads them.
+TILED_ONLY_ARTIFACT = ("_linz.json", "_access.json")
+TILES_DIR = "tiles"
 
 
 def web_root():
@@ -115,8 +120,9 @@ def rain_base(value: str | None = None) -> str:
     return v if not v or v.endswith("/") else v + "/"
 
 
-def payload(index: list[dict], target: str, basemaps_key: str = "", rain: str = "") -> dict:
-    """Everything the page embeds as ``#rf-data``. ``rain``: live-rain base URL (site only)."""
+def payload(index: list[dict], target: str, basemaps_key: str = "", rain: str = "", tiles: bool = False) -> dict:
+    """Everything the page embeds as ``#rf-data``. ``rain``: live-rain base URL (site only); ``tiles``: the site loads
+    rivers by viewport tile from ``tiles/`` (``river_finder.webtiles``; the artifact keeps one region at a time)."""
     from .models import list_cards, viewer_models
 
     return {
@@ -124,6 +130,7 @@ def payload(index: list[dict], target: str, basemaps_key: str = "", rain: str = 
                 "basemapsKey": basemaps_key if target == "site" else "",
                 "rainBase": rain if target == "site" else ""},
         "regions": index,
+        "tiles": {"base": f"{TILES_DIR}/"} if tiles and target == "site" else None,
         "model": model_summary(),
         "registry": viewer_models() if list_cards() else None,
     }
@@ -188,38 +195,65 @@ def _link_data(src: Path, dst: Path) -> int:
     for p in sorted(src.iterdir()):
         if not p.is_file() or p.name in PAGE_FILES:
             continue
-        q = dst / p.name
-        if q.exists() and q.stat().st_ino == p.stat().st_ino:
-            n += 1
-            continue
-        q.unlink(missing_ok=True)
-        try:
-            os.link(p, q)
-        except OSError:
-            shutil.copy2(p, q)
-        n += 1
+        n += _link(p, dst / p.name)
+    # the viewport tiles (tiles/): linked the same way; tiles of an earlier build are removed
+    st, dt = src / TILES_DIR, dst / TILES_DIR
+    if st.is_dir():
+        dt.mkdir(exist_ok=True)
+        names = {p.name for p in st.iterdir() if p.is_file()}
+        for q in dt.iterdir():
+            if q.is_file() and q.name not in names:
+                q.unlink()
+        for p in sorted(st.iterdir()):
+            if p.is_file():
+                n += _link(p, dt / p.name)
+    elif dt.is_dir():
+        shutil.rmtree(dt)
     return n
 
 
+def _link(p: Path, q: Path) -> int:
+    """Hard-link (or copy) one file; 1."""
+    if q.exists() and q.stat().st_ino == p.stat().st_ino:
+        return 1
+    q.unlink(missing_ok=True)
+    try:
+        os.link(p, q)
+    except OSError:
+        shutil.copy2(p, q)
+    return 1
+
+
 def build(out_dir: Path, data_dir: Path | None = None, basemaps_key: str | None = None,
-          rain: str | None = None) -> dict:
+          rain: str | None = None, tiles: bool = True, log=print) -> dict:
     """Write ``index.html`` and ``artifact.html`` into ``out_dir`` with the data files of ``data_dir``.
-    ``rain``: live-rain base URL for the site (default: ``rain_base()``; "" leaves it out)."""
+    ``rain``: live-rain base URL for the site (default: ``rain_base()``; "" leaves it out). ``tiles``: cut the viewport
+    tiles (``<data>/tiles/``, ``river_finder.webtiles``) when they are missing or older than the region files (about
+    2 min nationally), so the site loads rivers by viewport; False leaves the site in the per-region mode."""
     out_dir.mkdir(parents=True, exist_ok=True)
     index: list[dict] = []
     files = 0
+    tiled = False
     if data_dir is not None and (data_dir / "regions_index.json").exists():
         index = json.loads((data_dir / "regions_index.json").read_text())
+        if tiles and any(e.get("src") for e in index):
+            from . import webtiles
+
+            if webtiles.stale(data_dir):
+                log(f"web: cutting the viewport tiles into {data_dir / TILES_DIR} (river_finder.webtiles)")
+                webtiles.build(data_dir, log=log)
+            tiled = (data_dir / TILES_DIR / "index.json.gz").exists()
         if data_dir.resolve() != out_dir.resolve():
             files = _link_data(data_dir, out_dir)
+    tiled = tiled and (out_dir / TILES_DIR / "index.json.gz").exists()
     write_static(out_dir)
     write_icons(out_dir)
     key = basemaps_key if basemaps_key is not None else os.environ.get("LINZ_BASEMAPS_KEY", "")
     site = out_dir / "index.html"
-    site.write_text(document(render(payload(index, "site", key, rain_base(rain)))), encoding="utf-8")
+    site.write_text(document(render(payload(index, "site", key, rain_base(rain), tiles=tiled))), encoding="utf-8")
     art = out_dir / "artifact.html"
     art.write_text(render(payload(index, "artifact")), encoding="utf-8")
-    return {"site": site, "artifact": art, "regions": len(index), "data_files": files}
+    return {"site": site, "artifact": art, "regions": len(index), "data_files": files, "tiled": tiled}
 
 
 def serve(out_dir: Path, port: int = 8000) -> None:
@@ -234,14 +268,16 @@ def serve(out_dir: Path, port: int = 8000) -> None:
 
 
 def stage_pages(out_dir: Path, stage: Path) -> Path:
-    """Copy the standalone site (``index.html``, data files, glyphs; not ``artifact.html`` or the
-    artifact's satellite images) into ``stage`` as a GitHub Pages tree (with ``.nojekyll``)."""
+    """Copy the standalone site (``index.html``, data files, glyphs, the viewport tiles; not ``artifact.html``, the
+    artifact's satellite images or, when the site has tiles, the per-region LINZ and road files the tiles replace) into
+    ``stage`` as a GitHub Pages tree (with ``.nojekyll``)."""
     if stage.exists():
         shutil.rmtree(stage)
     stage.mkdir(parents=True)
+    skip = ARTIFACT_ONLY + (TILED_ONLY_ARTIFACT if (out_dir / TILES_DIR / "index.json.gz").exists() else ())
     for p in out_dir.rglob("*"):
         rel = p.relative_to(out_dir)
-        if p.is_dir() or rel.name in ("artifact.html", "index_fragment.html") or rel.name.endswith(ARTIFACT_ONLY):
+        if p.is_dir() or rel.name in ("artifact.html", "index_fragment.html") or rel.name.endswith(skip):
             continue
         q = stage / rel
         q.parent.mkdir(parents=True, exist_ok=True)

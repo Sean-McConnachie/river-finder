@@ -474,9 +474,9 @@ def _hillshade(data_dir: Path, regions: list[RegionData], max_px: int = 2048) ->
     buf = io.BytesIO()
     Image.fromarray(out, "L").save(buf, format="JPEG", quality=80, optimize=True)
     to_ll = lambda x, y: (x / E * 180 / math.pi, math.degrees(math.atan(math.sinh(y / E))))  # noqa: E731
-    (lo0, la0), (lo1, la1) = to_ll(mx0, mx1 * 0 + my1 - h * px), to_ll(mx0 + w * px, my1)
-    return {"file": name, "bytes": buf.getvalue(), "merc": [mx0, my1 - h * px, mx0 + w * px, my1], "width": w, "height": h,
-            "bounds": [[la0, lo0], [la1, lo1]]}
+    (lo0, la0), (lo1, la1) = to_ll(mx0, my1 - h * px), to_ll(mx0 + w * px, my1)
+    return {"file": name, "bytes": buf.getvalue(), "merc": [mx0, my1 - h * px, mx0 + w * px, my1], "width": w,
+            "height": h, "bounds": [[la0, lo0], [la1, lo1]]}
 
 
 def inputs(data_dir: Path) -> dict:
@@ -580,7 +580,7 @@ def build(data_dir: Path, out_dir: Path | None = None, z: int = TILE_Z, overview
                 pts = lines[i][::-1] if dirs[i] < 0 else lines[i]
                 name = L["names"][ln[1]] if ln[1] >= 0 else ""
                 tname = (L.get("types") or ["river_cl"])[ln[0]] if ln[0] < len(L.get("types") or []) else "river_cl"
-                for key, piece in clip_into_tiles(pts, z, lambda x, y: owner(x, y) == k):
+                for key, piece in clip_into_tiles(pts, z, lambda x, y, k=k: owner(x, y) == k):
                     linz_parts.setdefault(key, []).append((tname, name, ln[2], [k, i], 1 if dirs[i] else 0, piece))
                     stats["linz_lines"] += 1
             del mids, mx, my
@@ -594,7 +594,7 @@ def build(data_dir: Path, out_dir: Path | None = None, z: int = TILE_Z, overview
                     continue
                 rec = (classes[kk] if kk < len(classes) else "road", A["names"][nm] if nm >= 0 else "", int(major),
                        A["osm"][o] if o >= 0 else "")
-                for key, piece in clip_into_tiles(pts, z, lambda x, y: owner(x, y) == k):
+                for key, piece in clip_into_tiles(pts, z, lambda x, y, k=k: owner(x, y) == k):
                     acc_parts.setdefault(key, []).append(rec + (piece,))
                     stats["road_lines"] += 1
 
@@ -602,14 +602,17 @@ def build(data_dir: Path, out_dir: Path | None = None, z: int = TILE_Z, overview
         sel = np.flatnonzero(R.a >= overview_km2)
         order = _overview_order(R, sel)
         tol = overview_tol_m / 111320.0
-        geoms = shapely.simplify(shapely.linestrings([R.coords(i) if R.cnt[i] > 1 else np.repeat(R.coords(i), 2, 0)
-                                                      for i in order]), tol, preserve_topology=False)
+        lines = np.array([shapely.LineString(R.coords(i) if R.cnt[i] > 1 else np.repeat(R.coords(i), 2, 0))
+                          for i in order] or [], dtype=object)
+        geoms = shapely.simplify(lines, tol, preserve_topology=False) if len(lines) else []
         simp = [np.round(shapely.get_coordinates(g) / Q).astype(np.int64) for g in geoms]
         ov_parts.append((k, order, simp))
         log(f"tiles: {e['id']} {R.n} reaches, {len(order)} in the overview")
 
     if not regions:
-        raise ValueError("no region with packed reaches in regions_index.json")
+        log("tiles: no region with packed reaches (5 m reference areas only): no tiles; the site keeps one region "
+            "at a time")
+        return {"tiles": 0, "reaches": 0}
     keys = sorted(set(reach_parts) | set(linz_parts) | set(acc_parts), key=lambda t: (t[1], t[0]))
     tid = {key: i for i, key in enumerate(keys)}
 
@@ -639,7 +642,8 @@ def build(data_dir: Path, out_dir: Path | None = None, z: int = TILE_Z, overview
         fa = f["a"]
         hdr = {"v": 1, "format": FORMAT, "kind": "net", "region": R.id, "n": R.n,
                "fields": [{"k": "d", "kind": "i32"}, {"k": "u", "kind": "i32"}, {"k": "r", "kind": "i32"},
-                          {"k": "a", "kind": "u16log", "scale": fa["scale"], "add": fa["add"]}, {"k": "t", "kind": "u16"}]}
+                          {"k": "a", "kind": "u16log", "scale": fa["scale"], "add": fa["add"]},
+                          {"k": "t", "kind": "u16"}]}
         data, _ = pack_file(MAGIC["net"], hdr, [("d", R.raw["d"]), ("u", R.raw["u"]), ("r", R.raw["r"]),
                                                 ("a", R.raw["a"]), ("t", t)])
         b = gz(data)
@@ -661,7 +665,8 @@ def build(data_dir: Path, out_dir: Path | None = None, z: int = TILE_Z, overview
     seen_falls: dict[str, tuple] = {}
     for k, R in regions.items():
         tx, ty = reach_tile[k]
-        tile_of = lambda ms: sorted({tid[(int(tx[m]), int(ty[m]))] for m in ms if 0 <= m < R.n})  # noqa: E731
+        def tile_of(ms, tx=tx, ty=ty, n=R.n):
+            return sorted({tid[(int(tx[m]), int(ty[m]))] for m in ms if 0 <= m < n})
         recs = R.json(data_dir, "_sections.json", []) or []
         for s in recs:
             own = [m for m in s.get("m", []) if 0 <= m < R.n]
@@ -785,7 +790,8 @@ def _tile_file(key, z, regions, entries, parts, linz, acc, models, fields0):
                 mcols[m][0].append(np.frombuffer(b, "<u2", nn, 0)[idx])
                 mcols[m][1].append(np.frombuffer(b, "u1", nn, 2 * nn)[idx])
         c = np.concatenate([R.pts[R.pstart[i]:R.pstart[i + 1]] for i in idx]) * Q
-        box = [min(box[0], c[:, 0].min()), min(box[1], c[:, 1].min()), max(box[2], c[:, 0].max()), max(box[3], c[:, 1].max())]
+        box = [min(box[0], c[:, 0].min()), min(box[1], c[:, 1].min()),
+               max(box[2], c[:, 0].max()), max(box[3], c[:, 1].max())]
     cat = lambda v, dt: np.concatenate(v).astype(dt) if v else np.zeros(0, dt)  # noqa: E731
     nreach = int(sum(len(i) for _, i in parts))
     nf = max((regions[k].nf for k in rids), default=0)

@@ -17,7 +17,17 @@
   // Colour by the section's stated grade (gnum), not its hardest rapid.
   M.gradeBin = (sec) => { const g = sec.gnum ?? sec.gmin ?? sec.gmax; return g == null ? 0 : Math.max(2, Math.min(6, Math.floor(g + 1e-6))); };
   M.gradeColor = (bin) => bin ? M.colorOf(`known-g${bin}`) : M.colorOf("known-g0");
-  let runs = [], runToken = 0, scored = null; // scored: {R, model} the predicted runs were found with
+  let runs = [], runToken = 0, scored = null; // scored: {models: Map(region id -> scores)} the predicted runs were found with
+  /** Every known section drawn: [{R (region id), i (index in its region's list), sec}]: all of them on the site (the
+   *  tile index), the open region's on the artifact. */
+  M.sectionsDrawn = () => {
+    if (M.tiled) {
+      const ix = RF.data.tiles.info(); if (!ix) return [];
+      return Object.entries(ix.sections || {}).flatMap(([rid, list]) => list.map((sec, i) => ({ rid, i, sec })));
+    }
+    return (M.R?.sections || []).map((sec, i) => ({ rid: M.R.id, i, sec }));
+  };
+  const secCount = (fn) => M.sectionsDrawn().filter(({ sec }) => fn(sec)).length;
 
   /**
    * A known section's reaches (sec.m) and the reaches bridged between its pieces (sec.gap: flatter or smaller
@@ -45,13 +55,13 @@
   M.defineGroup({ id: "known-grade", parent: "known", label: "By grade" });
   GRADES.forEach((g) => M.defineLayer({ id: `known-g${g}`, parent: "known-grade", label: `Grade ${ROMAN[g]}`, defaultOn: true,
     colors: [{ key: "c", token: `--grade-${g}` }], legend: `Known river, grade ${ROMAN[g]}`,
-    count: () => (M.R?.sections || []).filter((s) => M.gradeBin(s) === g).length, apply: applyKnown }));
+    count: () => secCount((s) => M.gradeBin(s) === g), apply: applyKnown }));
   M.defineLayer({ id: "known-g0", parent: "known-grade", label: "Grade not recorded", defaultOn: true,
     colors: [{ key: "c", token: "--muted" }], legend: "Known river, grade not recorded",
-    count: () => (M.R?.sections || []).filter((s) => !M.gradeBin(s)).length, apply: applyKnown });
+    count: () => secCount((s) => !M.gradeBin(s)), apply: applyKnown });
   M.defineGroup({ id: "known-src", parent: "known", label: "By source" });
   SOURCES.forEach(([k, label, link]) => M.defineLayer({ id: `known-src-${k}`, parent: "known-src", label, link, defaultOn: true, swatch: "none",
-    count: () => (M.R?.sections || []).filter((s) => s.src === k).length, apply: applyKnown }));
+    count: () => secCount((s) => s.src === k), apply: applyKnown }));
 
   // the ranking in use (Models page: RF.runs.rankOf), for the note and the legend
   const ranking = () => RF.runs.rankOf(RF.state.runParams, !!RF.state.model);
@@ -71,9 +81,9 @@
 
   M.defineLayer({ id: "linz", parent: "rivers", label: "LINZ rivers", note: "NZ Topo50 river lines with LINZ names (not unnamed headwaters under 2 km²)", defaultOn: true,
     link: "https://data.linz.govt.nz/layer/103632-nz-river-name-lines-pilot/",
-    colors: [{ key: "c", token: "--river-linz" }], legend: "LINZ river (NZ River Name Lines)", count: () => M.linz?.lines.length ?? null, apply: applyLinz });
+    colors: [{ key: "c", token: "--river-linz" }], legend: "LINZ river (NZ River Name Lines)", count: () => M.linzFeats?.length ?? null, apply: applyLinz });
   M.defineLayer({ id: "net", parent: "rivers", label: "Modelled channels", note: "From the LINZ elevation model (shown when LINZ lines are missing)", defaultOn: false,
-    colors: [{ key: "c", token: "--muted" }], legend: "Modelled channel (LINZ DEM)", count: () => M.R?.segments?.g.length ?? null, apply: applyNet });
+    colors: [{ key: "c", token: "--muted" }], legend: "Modelled channel (LINZ DEM)", count: () => (M.netData ? M.netData.features.length : null), apply: applyNet });
   M.defineLayer({ id: "names", parent: "rivers", label: "River names", note: "From zoom 11", defaultOn: true, swatch: "none", apply: applyNames });
 
   // ---------- map layers ----------
@@ -129,33 +139,47 @@
     M.onBasemap(fade);
     fade(document.querySelector(".map-root")?.dataset.basemap);
 
-    M.clickable({ layers: ["known-line", "known-casing", "known-gap", "known-gap-casing"], priority: 90, feature: (f) => sectionFeature(f.properties.i) });
+    M.clickable({ layers: ["known-line", "known-casing", "known-gap", "known-gap-casing"], priority: 90, feature: (f) => sectionFeature(M.ridOf(f.properties.rk), f.properties.i) });
     M.clickable({ layers: ["pred-line", "pred-casing", "pred-front"], priority: 80, feature: (f) => runs[f.properties.i] || null });
-    M.clickable({ layers: ["net-line"], priority: 40, feature: (f) => reachFeature(f.properties.i) });
+    M.clickable({ layers: ["net-line"], priority: 40, feature: (f) => reachFeature(f.properties.i, M.ridOf(f.properties.rk)) });
     M.clickable({ layers: ["linz-line"], priority: 45, feature: (f, e) => linzFeature(f, e) });
   });
 
-  // ---------- data per region ----------
+  // ---------- data: the regions on the map (M.view.regions; M.onData) ----------
   const multi = (S, members) => ({ type: "MultiLineString", coordinates: RF.runs.chains(S, members) });
+  const smoothAll = (ls) => ls.map((c) => RF.runs.smooth(c));
 
-  // Each section's reaches (gap 0), then the reaches bridged between its pieces (gap 1, drawn dashed).
-  function buildKnown(R) {
-    const S = R.segments; if (!S) return EMPTY;
+  // Each section's reaches (gap 0), then the reaches bridged between its pieces (gap 1, drawn dashed). Site: every
+  // section of the country from its own lines (the tile index); artifact: the open region's, from its reaches.
+  function buildKnown() {
     const feats = [];
-    (R.sections || []).forEach((sec, i) => {
-      const props = { i, g: M.gradeBin(sec), src: sec.src }, { members, gap } = M.sectionLine(S, sec);
-      feats.push({ type: "Feature", properties: Object.assign({ gap: 0 }, props), geometry: multi(S, members) });
-      if (gap.length) feats.push({ type: "Feature", properties: Object.assign({ gap: 1 }, props), geometry: multi(S, gap) });
+    M.sectionsDrawn().forEach(({ rid, i, sec }) => {
+      const props = { rk: M.rk(rid), i, g: M.gradeBin(sec), src: sec.src };
+      let line, gap;
+      if (sec.l) { line = smoothAll(RF.data.tiles.lines(sec, "l")); gap = smoothAll(RF.data.tiles.lines(sec, "gl")); }
+      else {
+        const S = M.Rof(rid)?.segments; if (!S) return;
+        const L = M.sectionLine(S, sec);
+        line = multi(S, L.members).coordinates; gap = L.gap.length ? multi(S, L.gap).coordinates : [];
+      }
+      if (line.length) feats.push({ type: "Feature", properties: Object.assign({ gap: 0 }, props), geometry: { type: "MultiLineString", coordinates: line } });
+      if (gap.length) feats.push({ type: "Feature", properties: Object.assign({ gap: 1 }, props), geometry: { type: "MultiLineString", coordinates: gap } });
     });
     return { type: "FeatureCollection", features: feats };
   }
 
-  function buildNet(R) {
-    const S = R.segments; if (!S) return EMPTY;
-    // width 0..1 from catchment area on a log scale, 1 km² to about 3000 km²
-    return { type: "FeatureCollection", features: S.c.map((c, i) => ({
-      type: "Feature", properties: { i, w: Math.min(1, Math.max(0, Math.log10(Math.max(S.a[i], 1)) / 3.5)) },
-      geometry: { type: "LineString", coordinates: c } })) };
+  /** One feature per loaded reach of every region on the map: rk (region), i (reach), j (position: the score and rain
+   *  layers index arrays by it), w (width 0..1 from the catchment area on a log scale, 1 km² to about 3000 km²). */
+  function buildNet() {
+    const feats = [];
+    M.view.regions.forEach((R) => {
+      const S = R.segments, rk = M.rk(R.id);
+      for (const i of M.reaches(R)) {
+        feats.push({ type: "Feature", properties: { rk, i, j: feats.length, w: Math.min(1, Math.max(0, Math.log10(Math.max(S.a[i], 1)) / 3.5)) },
+          geometry: { type: "LineString", coordinates: S.c[i] } });
+      }
+    });
+    return { type: "FeatureCollection", features: feats };
   }
 
   // Moving average (half-window k): the D8 staircase bends too sharply for labels to follow it.
@@ -171,7 +195,8 @@
     return out;
   }
 
-  // Named rivers as long lines: chain reaches downstream while the name stays the same, so labels fit.
+  // Named rivers as long lines: chain reaches downstream while the name stays the same, so labels fit (a region with
+  // no LINZ file: the 5 m reference areas on the artifact).
   function buildNames(R) {
     const S = R.segments; if (!S) return EMPTY;
     const n = S.c.length, name = (i) => (S.r[i] >= 0 ? S.rivers[S.r[i]] : ""), feats = [];
@@ -191,20 +216,30 @@
     return { type: "FeatureCollection", features: feats };
   }
 
-  async function buildPred(R) {
-    const my = ++runToken, S = R.segments; if (!S) return;
-    const model = RF.state.model ? await RF.data.scores(R.id, RF.state.model) : null;
-    if (my !== runToken || M.R !== R) return;
-    runs = RF.runs.find(R, { model });
-    scored = { R, model };
+  /** The current model's scores for each region on the map (the partial regions' come with their tiles). */
+  async function modelScores(regions) {
+    const out = new Map();
+    if (!RF.state.model) return out;
+    await Promise.all(regions.map(async (R) => { try { out.set(R.id, await RF.data.scores(R.id, RF.state.model)); } catch (e) { /* none */ } }));
+    return out;
+  }
+
+  async function buildPred() {
+    const my = ++runToken, regions = M.view.regions, version = M.view.version;
+    const models = await modelScores(regions);
+    if (my !== runToken || version !== M.view.version) return;
+    runs = RF.runs.findMany(regions, { models });
+    scored = { models, version };
     // colour (t, 0..1): by Pareto layer when ranking by it (the frontier green), else by score among these runs
     const pareto = ranking() === "pareto", deepest = Math.max(1, ...runs.map((r) => r.layer));
     const sc = runs.map((r) => r.score), lo = Math.min(...sc), hi = Math.max(...sc);
     const t = (r) => (pareto ? (deepest > 1 ? 1 - (r.layer - 1) / (deepest - 1) : 1) : hi > lo ? (r.score - lo) / (hi - lo) : 1);
     M.nodes.get("pred").legend = pareto ? "Predicted run: deepest Pareto layer to the frontier" : "Predicted run: low to high score";
-    M.map.getSource("src-pred")?.setData({ type: "FeatureCollection", features: runs.map((r, i) => ({
-      type: "Feature", properties: { i, t: t(r), listed: r.status === "listed" ? 1 : 0, front: r.layer === 1 ? 1 : 0 },
-      geometry: { type: "LineString", coordinates: RF.runs.path(S, r.members) } })) });
+    M.map.getSource("src-pred")?.setData({ type: "FeatureCollection", features: runs.map((r, i) => {
+      const S = M.Rof(r.region).segments;
+      return { type: "Feature", properties: { i, t: t(r), listed: r.status === "listed" ? 1 : 0, front: r.layer === 1 ? 1 : 0 },
+        geometry: { type: "LineString", coordinates: RF.runs.path(S, r.members) } };
+    }) });
     applyPred(); M.renderTree(); M.renderLegend(); M.refreshCard("section"); M.refreshCard("run");
   }
   M.runs = () => runs;
@@ -212,40 +247,64 @@
   // LINZ river lines (river_finder.linz): <id>_linz.json = {names, types, q, lines: [[type, name | -1, section id, flat]]}.
   // flat: integer lon/lat steps of q degrees, each point relative to the one before (the first to 0, 0);
   // files without q hold plain lon/lat. Unnamed headwater lines under 2 km² are left out of the file.
-  M.linz = null;
+  // Site: the lines come with the tiles (river_finder.webtiles: clipped at the tile edge, already turned downstream,
+  // with [.., lid, dir] where lid = [region, line] joins the pieces of one line); artifact: the open region's file.
+  M.linz = null;      // {types} once LINZ lines are on the map
+  M.linzFeats = null; // the line features drawn
+  const linzLine = (L, ln) => {
+    const [t, n, sid, flat] = ln, q = L.q || 0, c = [];
+    if (q) for (let j = 0, x = 0, y = 0; j < flat.length; j += 2) { x += flat[j]; y += flat[j + 1]; c.push([x * q, y * q]); }
+    else for (let j = 0; j < flat.length; j += 2) c.push([flat[j], flat[j + 1]]);
+    return { t, n: n >= 0 ? L.names[n] : "", sid, c };
+  };
+  function showLinz(feats, types, names) {
+    M.linzFeats = feats;
+    M.linz = feats.length || types ? { types: types || ["river_cl", "canal_cl"] } : null;
+    M.map.getSource("src-linz").setData({ type: "FeatureCollection", features: feats });
+    // labels: LINZ names (their lines are smooth Topo50 centrelines); REC2 chains when there is no LINZ file
+    M.map.getSource("src-names").setData(names || { type: "FeatureCollection", features: feats.filter((f) => f.properties.named).map((f) => ({ type: "Feature", properties: { n: f.properties.n }, geometry: f.geometry })) });
+    applyLinz(); applyNet(M.isVisible("net"), (k) => M.colorOf("net", k)); M.renderTree();
+  }
+  function tileLinz() {
+    const feats = [];
+    RF.data.tiles.loaded().forEach((rec) => {
+      const L = rec.linz; if (!L?.lines) return;
+      L.lines.forEach((ln) => {
+        const { t, n, sid, c } = linzLine(L, ln);
+        if (c.length < 2) return;
+        feats.push({ type: "Feature", properties: { i: feats.length, t, n, named: !!n, sid, lid: (ln[4] || []).join(":"), dir: ln[5] ? 1 : 0 },
+          geometry: { type: "LineString", coordinates: c } });
+      });
+    });
+    showLinz(feats, ["river_cl", "canal_cl"]);
+  }
   async function loadLinz(R) {
     let L = null;
     try { const r = await fetch(`${R.id}_linz.json`); if (r.ok) L = await r.json(); } catch (e) { L = null; }
     if (M.R !== R) return;
-    M.linz = L;
-    const q = L?.q || 0;
-    const feats = (L?.lines || []).map(([t, n, sid, flat], i) => {
-      const c = [];
-      if (q) for (let j = 0, x = 0, y = 0; j < flat.length; j += 2) { x += flat[j]; y += flat[j + 1]; c.push([x * q, y * q]); }
-      else for (let j = 0; j < flat.length; j += 2) c.push([flat[j], flat[j + 1]]);
-      return { type: "Feature", properties: { i, t, n: n >= 0 ? L.names[n] : "", named: n >= 0, sid }, geometry: { type: "LineString", coordinates: c } };
+    const feats = (L?.lines || []).map((ln, i) => {
+      const { t, n, sid, c } = linzLine(L, ln);
+      return { type: "Feature", properties: { i, t, n, named: !!n, sid, lid: String(i) }, geometry: { type: "LineString", coordinates: c } };
     });
-    M.linzFeats = feats;
-    M.map.getSource("src-linz").setData({ type: "FeatureCollection", features: feats });
-    // labels: LINZ names (their lines are smooth Topo50 centrelines); REC2 chains when there is no LINZ file
-    M.map.getSource("src-names").setData(L ? { type: "FeatureCollection", features: feats.filter((f) => f.properties.named).map((f) => ({ type: "Feature", properties: { n: f.properties.n }, geometry: f.geometry })) } : buildNames(R));
-    applyLinz(); applyNet(M.isVisible("net"), (k) => M.colorOf("net", k)); M.renderTree();
+    showLinz(feats, L?.types, L ? null : buildNames(R));
+    if (!L) M.linz = null;
+    M.linzFile = L;
     M.flow?.orientLinz(); // 55-flow.js: turn the lines to run downstream
   }
 
-  M.onRegion((R) => {
-    M.linzFeats = null;
+  let linzOf = null; // the artifact region whose LINZ file is drawn
+  M.onData(() => {
     if (!M.map.getSource("src-known")) return;
-    M.map.getSource("src-known").setData(buildKnown(R));
-    M.netData = buildNet(R); // 57-rain.js adds the rain of each reach to these features
+    if (!M.tiled) M.map.getSource("src-known").setData(buildKnown()); // the site's are national, drawn once
+    M.netData = buildNet(); // 57-rain.js adds the rain of each reach to these features
     M.map.getSource("src-net").setData(M.netData);
-    M.linz = null; M.map.getSource("src-linz").setData(EMPTY); M.map.getSource("src-names").setData(EMPTY);
-    loadLinz(R);
-    runs = []; scored = null; M.map.getSource("src-pred").setData(EMPTY);
-    buildPred(R);
+    if (M.tiled) tileLinz();
+    else if (M.R && linzOf !== M.R) { linzOf = M.R; M.linzFeats = null; M.linz = null; showLinz([], null, EMPTY); loadLinz(M.R); }
+    buildPred();
   });
-  RF.on("model", () => { if (M.R && M.ready) buildPred(M.R); });
-  RF.on("runs", () => { if (M.R && M.ready) buildPred(M.R); });
+  M.onIndex(() => { M.map.getSource("src-known")?.setData(buildKnown()); applyKnown(); M.renderTree(); });
+  RF.on("model", () => { if (M.ready) buildPred(); });
+  RF.on("runs", () => { if (M.ready) buildPred(); });
 
   // ---------- styling (visibility, colours, filters) ----------
   function applyKnown() {
@@ -275,7 +334,7 @@
   function applyNet(on, colorOf) {
     if (!M.ready || !M.map.getLayer("net-line")) return;
     // stand in for the LINZ lines where a region has none (no LDS key at build time)
-    M.vis("net-line", on || (M.isVisible("linz") && !M.linz));
+    M.vis("net-line", on || (M.isVisible("linz") && !M.linz && !!M.netData?.features.length));
     M.map.setPaintProperty("net-line", "line-color", on ? colorOf("c") : M.colorOf("linz"));
     M.flow?.sync();
   }
@@ -288,41 +347,62 @@
   function applyNames(on) { if (M.ready) M.vis("names-label", on); }
 
   // ---------- feature references, cards ----------
-  function sectionFeature(i) {
-    const sec = M.R?.sections?.[i]; if (!sec) return null;
-    return { kind: "section", region: M.R.id, id: sec.id, name: sec.river, section: sec.section, grade: sec.grade, src: sec.src, members: sec.m, sec };
+  const sectionsOf = (rid) => (M.tiled ? RF.data.tiles.info()?.sections?.[rid] : M.R?.id === rid ? M.R.sections : M.Rof(rid)?.sections) || [];
+  function sectionFeature(rid, i) {
+    const sec = sectionsOf(rid)[i]; if (!sec) return null;
+    return { kind: "section", region: rid, id: sec.id, name: sec.river, section: sec.section, grade: sec.grade, src: sec.src, members: sec.m, sec };
   }
-  /** The modelled reach nearest a point (within maxM metres), or -1. */
-  function nearestReach(S, lon, lat, maxM = 300) {
+  /** The section with this id in a region (a card shown again after the data changed). */
+  M.sectionFeatureById = (rid, id) => { const i = sectionsOf(rid).findIndex((s) => s.id === id); return i >= 0 ? sectionFeature(rid, i) : null; };
+  /** The modelled reach nearest a point (within maxM metres) among the loaded reaches of R, or -1. */
+  function nearestReach(S, lon, lat, maxM = 300, idx = null) {
     const k = Math.cos(lat * Math.PI / 180), lim = (maxM / 111200) ** 2;
     let best = lim, bi = -1;
-    for (let i = 0; i < S.c.length; i++) {
-      const c = S.c[i];
+    const look = (i) => {
+      const c = S.c[i]; if (!c) return;
       for (let j = 0; j < c.length; j++) {
         const dx = (c[j][0] - lon) * k, dy = c[j][1] - lat, d = dx * dx + dy * dy;
         if (d < best) { best = d; bi = i; }
       }
-    }
+    };
+    if (idx) for (const i of idx) look(i); else for (let i = 0; i < S.c.length; i++) look(i);
     return bi;
   }
   M.nearestReach = nearestReach;
+  /** The loaded reach nearest a point over every region on the map: {R, seg} or null. */
+  M.nearestReachAll = (lon, lat, maxM = 300) => {
+    let out = null, bestD = Infinity;
+    M.view.regions.forEach((R) => {
+      const [[la0, lo0], [la1, lo1]] = R.bounds; if (lat < la0 - 0.01 || lat > la1 + 0.01 || lon < lo0 - 0.01 || lon > lo1 + 0.01) return;
+      const seg = nearestReach(R.segments, lon, lat, maxM, M.reaches(R));
+      if (seg < 0) return;
+      const k = Math.cos(lat * Math.PI / 180), d = Math.min(...R.segments.c[seg].map((p) => ((p[0] - lon) * k) ** 2 + (p[1] - lat) ** 2));
+      if (d < bestD) { bestD = d; out = { R, seg }; }
+    });
+    return out;
+  };
   const LINZ_TYPE = { river_cl: "river", canal_cl: "canal" };
   function linzFeature(f, e) {
-    const p = f.properties, S = M.R?.segments, type = LINZ_TYPE[M.linz?.types?.[p.t]] || "river";
-    // the whole LINZ line (rendered features are clipped to map tiles)
-    f = { properties: p, geometry: M.linzFeats?.[p.i]?.geometry || f.geometry };
+    const p = f.properties, type = LINZ_TYPE[M.linz?.types?.[p.t]] || "river";
+    // the whole LINZ line (rendered features are clipped to map tiles; on the site its pieces in every loaded tile)
+    const pieces = (M.linzFeats || []).filter((x) => x.properties.lid === p.lid && p.lid !== "");
+    const geometry = pieces.length > 1 ? { type: "MultiLineString", coordinates: pieces.map((x) => x.geometry.coordinates) }
+      : pieces[0]?.geometry || M.linzFeats?.[p.i]?.geometry || f.geometry;
     const linz = { name: p.n || "", sid: p.sid, type };
-    const seg = S ? nearestReach(S, e.lngLat.lng, e.lngLat.lat) : -1;
-    const name = p.n || (seg >= 0 && S.r[seg] >= 0 ? S.rivers[S.r[seg]] : `Unnamed ${type}`);
-    if (seg >= 0) return { kind: "reach", region: M.R.id, id: `${M.R.id}:reach:${seg}`, seg, name, linz, geometry: f.geometry };
+    const near = M.nearestReachAll(e.lngLat.lng, e.lngLat.lat);
+    if (near) {
+      const S = near.R.segments, seg = near.seg;
+      const name = p.n || (S.r[seg] >= 0 ? S.rivers[S.r[seg]] : `Unnamed ${type}`);
+      return { kind: "reach", region: near.R.id, id: `${near.R.id}:reach:${seg}`, seg, name, linz, geometry };
+    }
     const a = M.areaAt(e.lngLat);
-    return { kind: "linz-river", region: M.R.id, id: `linz:${p.sid}`, name, linz, lat: e.lngLat.lat, lon: e.lngLat.lng, geometry: f.geometry,
-      km2: a ? Math.max(a.km2, a.channel?.km2 || 0) : null };
+    return { kind: "linz-river", region: a?.region || M.R?.id || M.focus?.id || null, id: `linz:${p.sid}`, name: p.n || `Unnamed ${type}`, linz,
+      lat: e.lngLat.lat, lon: e.lngLat.lng, geometry, km2: a ? Math.max(a.km2, a.channel?.km2 || 0) : null };
   }
 
-  function reachFeature(i) {
-    const S = M.R?.segments; if (!S) return null;
-    return { kind: "reach", region: M.R.id, id: `${M.R.id}:reach:${i}`, seg: i, name: S.r[i] >= 0 ? S.rivers[S.r[i]] : "Unnamed stream" };
+  function reachFeature(i, rid = M.R?.id) {
+    const S = M.Rof(rid)?.segments; if (!S) return null;
+    return { kind: "reach", region: rid, id: `${rid}:reach:${i}`, seg: i, name: S.r[i] >= 0 ? S.rivers[S.r[i]] : "Unnamed stream" };
   }
   M.sectionFeature = sectionFeature; M.reachFeature = reachFeature;
 
@@ -330,24 +410,36 @@
   // The numbers a predicted run shows, from the section's reaches and the model the runs were found with
   // (no score until those scores have loaded). A section placed by river name can be separate pieces; the
   // bridged reaches between them (sec.gap) join them into one line but are not counted.
+  const asked = new Map(); // section -> its tiles are in (the card asked for them)
   M.card.section = (f) => {
-    const s = f.sec, ready = scored?.R === M.R, st = RF.runs.measure(M.R, s.m, { model: ready ? scored.model : null });
-    const L = M.R?.segments ? M.sectionLine(M.R.segments, s) : null, apart = st && L ? RF.runs.pieces(M.R.segments, L.line).length : 0;
+    const s = f.sec, R = M.Rof(f.region), L = R?.segments ? M.sectionLine(R.segments, s) : null;
+    // the section's reaches may not all be loaded (site): load their tiles, then draw the card again
+    const missing = L && L.line.some((m) => !M.has(R, m)), key = `${f.region}:${s.id}`;
+    if (M.tiled && (missing || !R) && !asked.has(key)) {
+      asked.set(key, false); // once per section and page; true once its tiles are in
+      RF.data.ensure(f.region, [...(s.m || []), ...(s.gap || [])]).catch(() => {}).finally(() => { asked.set(key, true); M.refreshCard("section"); });
+    }
+    const model = scored?.models?.get(f.region) || null, ready = !!scored && (!RF.state.model || !!model);
+    const st = R && !missing ? RF.runs.measure(R, s.m, { model: ready ? model : null }) : null;
+    const apart = st && L ? RF.runs.pieces(R.segments, L.line).length : 0;
     const approx = M.approxText(s);
     return {
       eyebrow: `Known river · ${SRC_LABEL[s.src] || s.srcName}`, title: s.section ? `${s.river}: ${s.section}` : s.river,
       lines: [el("span", { class: "rf-row" },
         el("span", { class: "rf-pill", style: `background:${M.gradeColor(M.gradeBin(s))};color:#fff;border-color:transparent`, text: s.grade ? `Grade ${s.grade}` : "Grade not recorded" }),
         approx ? el("span", { class: "rf-pill rf-pill--warn", text: "Approximate" }) : null),
-      st ? M.runLine(ready ? st : Object.assign(st, { score: null }), { mapped: true }) : el("span", { class: "rf-note", text: "No modelled reaches here." }),
+      st ? M.runLine(ready ? st : Object.assign(st, { score: null }), { mapped: true })
+        : el("span", { class: "rf-note", text: M.tiled && (missing || !R) && !asked.get(key) ? "Loading the section's numbers…" : "No modelled reaches here." }),
       apart > 1 ? el("span", { class: "rf-note", text: `Mapped as ${apart} separate pieces: length is their total, flow and area are for the largest.` })
         : st?.pieces > 1 && L.gapKm ? el("span", { class: "rf-note", text: `Mapped as ${st.pieces} pieces along one line; the ${L.gapKm.toFixed(1)} km between them (dashed) is not counted.` }) : null,
       approx ? el("span", { class: "rf-note", text: approx }) : null],
     };
   };
   M.card.reach = (f) => {
-    const S = M.R.segments, i = f.seg;
-    return { eyebrow: f.linz ? `LINZ ${f.linz.type} · numbers from the nearest modelled reach` : "Modelled channel · one reach", title: f.name,
+    const R = M.Rof(f.region), S = R?.segments, i = f.seg;
+    const head = f.linz ? `LINZ ${f.linz.type} · numbers from the nearest modelled reach` : "Modelled channel · one reach";
+    if (!M.has(R, i)) return { eyebrow: head, title: f.name, lines: [el("span", { class: "rf-note", text: "Zoom in here to see this reach's numbers." })] };
+    return { eyebrow: head, title: f.name,
       lines: [el("span", { class: "num", text: `${fmt.grad(S.g[i])} m/km · flood ${fmt.flow(S.maf[i])} m³/s · ${fmt.km2(S.a[i])} km² · ${Math.round(S.zt[i])} m` })] };
   };
 })();

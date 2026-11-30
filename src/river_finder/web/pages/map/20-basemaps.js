@@ -96,18 +96,25 @@
       paintHillshade(); redrawCatch();
     });
   }
-  M.onRegion((R) => {
-    if (M.map.getLayer("regions-line")) M.map.setFilter("regions-line", ["!=", ["get", "id"], R.id]);
-  });
-
-  // ---------- per-region terrain and catchment ----------
-  let C = null; // {R, area, trunc, disp, dispTrunc, canvas, ctx, maxLog}
+  // ---------- terrain and catchment images, per region ----------
+  // Each region has a hillshade, an area code and a truncation mask on one Web Mercator grid (<id>_hs.jpg, _area.png,
+  // _trunc.png). Artifact: those of the open region, decoded when it opens. Site: those of the regions in view from
+  // IMG_ZOOM, only what the base map needs (the hillshade for terrain, all three for the catchment maps), at most
+  // KEEP_IMG regions; below IMG_ZOOM the national hillshade (tiles/nz_hs.jpg). The area grid of the region under a
+  // tap is loaded when the tap needs it (M.areaAtAsync). One canvas source per region and kind.
+  const IMG_ZOOM = 8, KEEP_IMG = 3;
+  const imgs = new Map(); // region id -> C {R, hs, area, trunc, disp, dispTrunc, canvas, ctx, hsCanvas, hsCtx, maxLog, p}
+  let NZ = null;          // the national hillshade {meta, hs, canvas, ctx}
+  const metaOf = (id) => (M.tiled ? RF.data.tiles.info()?.regions?.find((r) => r.id === id) : M.R?.id === id ? M.R : null) || null;
+  const imgCorners = (R) => { const [lo0, my0, lo1, my1] = R.merc, E = 20037508.342789244;
+    const lon = (x) => x / E * 180, lat = (y) => Math.atan(Math.sinh(y / E * Math.PI)) * 180 / Math.PI;
+    return [[lon(lo0), lat(my1)], [lon(lo1), lat(my1)], [lon(lo1), lat(my0)], [lon(lo0), lat(my0)]]; };
+  const cornersOf = (R) => (R.merc ? imgCorners(R) : M.corners(R));
 
   // Hillshade drawn on a canvas so the nodata margin is transparent and the tint follows the theme
   // (and lightens under the catchment colours).
   const HS = { light: ["#8c928d", "#f7f8f5"], dark: ["#0d110f", "#545d58"], lightCatch: ["#c3c8c3", "#fafbf9"], darkCatch: ["#0a0d0b", "#323a35"] };
-  function paintHillshade() {
-    if (!C || !C.hs) return;
+  function hsLut() {
     const dark = M.isDark(), catchOn = M.prefs.basemap.startsWith("catch");
     const [lo, hi] = HS[(dark ? "dark" : "light") + (catchOn ? "Catch" : "")].map(M.hexRgb);
     const L = new Uint32Array(256);
@@ -115,63 +122,145 @@
       const t = v / 255, c = [0, 1, 2].map((k) => Math.round(lo[k] + (hi[k] - lo[k]) * t));
       L[v] = (255 << 24) | (c[2] << 16) | (c[1] << 8) | c[0];
     }
-    const img = C.hsCtx.createImageData(C.R.width, C.R.height), px = new Uint32Array(img.data.buffer), h = C.hs;
+    return L;
+  }
+  function paintOne(X, srcId, L) {
+    if (!X?.hs) return;
+    const img = X.hsCtx.createImageData(X.w, X.h), px = new Uint32Array(img.data.buffer), h = X.hs;
     for (let i = 0; i < px.length; i++) px[i] = L[h[i]];
-    C.hsCtx.putImageData(img, 0, 0);
-    const src = M.map.getSource("terrain");
+    X.hsCtx.putImageData(img, 0, 0);
+    const src = M.map.getSource(srcId);
     if (src && src.play) { src.play(); src.pause(); }
-    M.map.triggerRepaint();
+  }
+  function paintHillshade() {
+    if (!NZ?.hs && ![...imgs.values()].some((C) => C.hs)) return;
+    const L = hsLut();
+    if (NZ) paintOne(NZ, "terrain-nz", L);
+    imgs.forEach((C, id) => paintOne(C, `terrain-${id}`, L));
+    M.map?.triggerRepaint();
   }
 
-  async function loadRegionImages(R) {
-    const coords = M.corners(R);
-    C = null;
-    const [hs, area, trunc] = await Promise.all([RF.util.decodeGray(R.hillshade, R.width, R.height),
-      RF.util.decodeGray(R.area, R.width, R.height), RF.util.decodeGray(R.trunc, R.width, R.height)]);
-    if (M.R !== R) return;
-    const W = R.width, H = R.height;
-    let maxCode = 0; for (let i = 0; i < area.length; i++) if (area[i] > maxCode) maxCode = area[i];
-    // Display copy with channels widened by size (1 px; 3 px above 10 km²; 5 px above 100 km²), so
-    // rivers stay visible zoomed out. Point readouts use the unwidened grid.
-    const disp = area.slice(), dispTrunc = trunc.slice();
-    const code = (km2) => Math.round((Math.log10(km2) - R.code.log_min) / R.code.step) + 2;
-    const c10 = code(10), c100 = code(100);
-    for (let i = 0; i < area.length; i++) {
-      const c = area[i]; if (c < c10) continue;
-      const rad = c >= c100 ? 2 : 1, r0 = (i / W) | 0, q0 = i - r0 * W;
-      for (let dr = -rad; dr <= rad; dr++) for (let dq = -rad; dq <= rad; dq++) {
-        const r = r0 + dr, q = q0 + dq; if (r < 0 || q < 0 || r >= H || q >= W) continue;
-        const j = r * W + q; if (area[j] !== 0 && c > disp[j]) { disp[j] = c; dispTrunc[j] = trunc[i]; }
-      }
+  /** Decode a region's images (what is asked: hs, area) once; resolves to its C. */
+  function loadImages(R, want) {
+    let C = imgs.get(R.id);
+    if (!C) { C = { R, w: R.width, h: R.height }; imgs.set(R.id, C); }
+    imgs.delete(R.id); imgs.set(R.id, C); // most recent last
+    const jobs = [];
+    if (want.hs && !C.hsP) {
+      C.hsP = RF.util.decodeGray(R.hillshade, R.width, R.height).then((hs) => {
+        C.hs = hs;
+        C.hsCanvas = document.createElement("canvas"); C.hsCanvas.width = C.w; C.hsCanvas.height = C.h;
+        C.hsCtx = C.hsCanvas.getContext("2d");
+        if (!imgs.has(R.id)) return C;
+        M.setSource(`terrain-${R.id}`, { type: "canvas", canvas: C.hsCanvas, coordinates: cornersOf(R), animate: false });
+        M.addLayer({ id: `terrain-${R.id}`, type: "raster", source: `terrain-${R.id}`, layout: { visibility: "none" }, paint: { "raster-fade-duration": 0 } }, "terrain");
+        paintOne(C, `terrain-${R.id}`, hsLut());
+        applyBasemap();
+        return C;
+      });
+      C.hsP.catch(() => { C.hsP = null; });
+      jobs.push(C.hsP);
     }
-    const canvas = document.createElement("canvas"); canvas.width = W; canvas.height = H;
-    const hsCanvas = document.createElement("canvas"); hsCanvas.width = W; hsCanvas.height = H;
-    C = { R, hs, area, trunc, disp, dispTrunc, canvas, ctx: canvas.getContext("2d"), hsCanvas, hsCtx: hsCanvas.getContext("2d"),
-          maxLog: R.code.log_min + (maxCode - 2) * R.code.step };
-    M.setSource("terrain", { type: "canvas", canvas: hsCanvas, coordinates: coords, animate: false });
-    M.addLayer({ id: "terrain", type: "raster", source: "terrain", layout: { visibility: "none" }, paint: { "raster-fade-duration": 0 } }, "terrain");
-    paintHillshade();
-    drawCatch();
-    M.setSource("catch", { type: "canvas", canvas, coordinates: coords, animate: false });
-    M.addLayer({ id: "catch", type: "raster", source: "catch", layout: { visibility: "none" }, paint: { "raster-fade-duration": 0, "raster-opacity": M.catchSettings().opacity } }, "overlay");
+    if (want.area && !C.areaP) {
+      C.areaP = Promise.all([RF.util.decodeGray(R.area, R.width, R.height), RF.util.decodeGray(R.trunc, R.width, R.height)]).then(([area, trunc]) => {
+        const W = R.width, H = R.height;
+        let maxCode = 0; for (let i = 0; i < area.length; i++) if (area[i] > maxCode) maxCode = area[i];
+        // Display copy with channels widened by size (1 px; 3 px above 10 km²; 5 px above 100 km²), so
+        // rivers stay visible zoomed out. Point readouts use the unwidened grid.
+        const disp = area.slice(), dispTrunc = trunc.slice();
+        const code = (km2) => Math.round((Math.log10(km2) - R.code.log_min) / R.code.step) + 2;
+        const c10 = code(10), c100 = code(100);
+        for (let i = 0; i < area.length; i++) {
+          const c = area[i]; if (c < c10) continue;
+          const rad = c >= c100 ? 2 : 1, r0 = (i / W) | 0, q0 = i - r0 * W;
+          for (let dr = -rad; dr <= rad; dr++) for (let dq = -rad; dq <= rad; dq++) {
+            const r = r0 + dr, q = q0 + dq; if (r < 0 || q < 0 || r >= H || q >= W) continue;
+            const j = r * W + q; if (area[j] !== 0 && c > disp[j]) { disp[j] = c; dispTrunc[j] = trunc[i]; }
+          }
+        }
+        Object.assign(C, { area, trunc, disp, dispTrunc, maxLog: R.code.log_min + (maxCode - 2) * R.code.step });
+        if (!imgs.has(R.id)) return C;
+        if (M.prefs.basemap.startsWith("catch")) showCatch(C);
+        areaHooks.forEach((fn) => { try { fn(R); } catch (e) { console.error(e); } });
+        return C;
+      });
+      C.areaP.catch(() => { C.areaP = null; });
+      jobs.push(C.areaP);
+    }
+    trim();
+    return Promise.all(jobs).then(() => C);
+  }
+  /** The catchment colours of a region (a canvas drawn from its area grid). */
+  function showCatch(C) {
+    if (!C.area) return;
+    if (!C.canvas) { C.canvas = document.createElement("canvas"); C.canvas.width = C.w; C.canvas.height = C.h; C.ctx = C.canvas.getContext("2d"); }
+    drawCatch(C);
+    const id = `catch-${C.R.id}`;
+    if (!M.map.getSource(id)) {
+      M.setSource(id, { type: "canvas", canvas: C.canvas, coordinates: cornersOf(C.R), animate: false });
+      M.addLayer({ id, type: "raster", source: id, layout: { visibility: "none" }, paint: { "raster-fade-duration": 0, "raster-opacity": M.catchSettings().opacity } }, "overlay");
+    }
     applyBasemap();
     M.drawCatchLegend?.();
-    areaHooks.forEach((fn) => { try { fn(R); } catch (e) { console.error(e); } });
+  }
+  /** Keep the images of the KEEP_IMG most recent regions (and the open one on the artifact). */
+  function trim() {
+    for (const id of [...imgs.keys()]) {
+      if (imgs.size <= KEEP_IMG) break;
+      if (M.R && M.R.id === id) continue;
+      imgs.delete(id);
+      [`terrain-${id}`, `catch-${id}`].forEach((l) => { if (M.map.getLayer(l)) M.map.removeLayer(l); if (M.map.getSource(l)) M.map.removeSource(l); });
+    }
   }
   const areaHooks = [];
-  /** Run fn(R) once a region's area grid is decoded (M.areaGrid() is then that region's). */
+  /** Run fn(R) whenever a region's area grid is decoded (M.areaGrid(R.id) is then ready). */
   M.onAreaGrid = (fn) => areaHooks.push(fn);
-  M.onRegion((R) => loadRegionImages(R).catch((e) => { console.error(e); RF.util.toast("Could not draw the terrain for this region."); }));
-  // Artifact host: no tile servers, so the satellite base map is the region's pre-rendered image (webdata.write_satellite).
-  M.onRegion((R) => {
-    if (SITE) return;
+
+  /** The national hillshade (site, zoomed out): tiles/nz_hs.jpg once the terrain base map is used. */
+  function loadNational() {
+    const hs = RF.data.tiles.info()?.hillshade;
+    if (!hs || NZ) return;
+    NZ = { meta: hs, w: hs.width, h: hs.height };
+    RF.util.decodeGray(`tiles/${hs.file}`, hs.width, hs.height).then((g) => {
+      NZ.hs = g;
+      NZ.hsCanvas = document.createElement("canvas"); NZ.hsCanvas.width = NZ.w; NZ.hsCanvas.height = NZ.h; NZ.hsCtx = NZ.hsCanvas.getContext("2d");
+      M.setSource("terrain-nz", { type: "canvas", canvas: NZ.hsCanvas, coordinates: imgCorners(hs), animate: false });
+      // under the regions' own hillshades
+      M.addLayer({ id: "terrain-nz", type: "raster", source: "terrain-nz", layout: { visibility: "none" }, paint: { "raster-fade-duration": 0 } }, "terrain");
+      M.map.moveLayer("terrain-nz", M.map.getStyle().layers.find((l) => l.id.startsWith("terrain-") && l.id !== "terrain-nz")?.id || "slot-terrain");
+      paintOne(NZ, "terrain-nz", hsLut());
+      applyBasemap();
+    }).catch((e) => { NZ = null; console.warn(e); });
+  }
+
+  /** Site: the images the base map needs for the regions in view. */
+  function syncImages() {
+    if (!M.tiled || !M.ready) return;
+    const use = M.prefs.basemap, terrain = use === "terrain" || use.startsWith("catch"), catchOn = use.startsWith("catch");
+    if (terrain) loadNational();
+    if (!terrain || M.map.getZoom() < IMG_ZOOM) return;
+    const b = M.map.getBounds(), c = M.map.getCenter(), ix = RF.data.tiles.info(); if (!ix) return;
+    // region boxes overlap and each region's images cover its whole box (neighbours' land too): the region whose box the
+    // middle of the view lies deepest in, and a second only where the view crosses the edge of the first's box
+    const half = Math.max(b.getEast() - b.getWest(), b.getNorth() - b.getSouth()) / 2;
+    const under = ix.regions.filter((r) => r.n && r.merc).map((r) => [r, inset(r, c)]).filter(([, d]) => d > 0).sort((p, q) => q[1] - p[1]);
+    const pick = under.slice(0, under.length && under[0][1] < half ? 2 : 1).map(([r]) => r);
+    pick.forEach((r) => loadImages(r, { hs: true, area: catchOn }).catch((e) => console.warn(e)));
+  }
+  M.onData(() => {
+    if (M.tiled) return;
+    // artifact: the open region's images, all three, as before
+    const R = M.R; if (!R || imgs.get(R.id)?.R === R) return;
+    for (const id of [...imgs.keys()]) if (id !== R.id) { imgs.delete(id); [`terrain-${id}`, `catch-${id}`].forEach((l) => { if (M.map.getLayer(l)) M.map.removeLayer(l); if (M.map.getSource(l)) M.map.removeSource(l); }); }
+    if (M.map.getLayer("regions-line")) M.map.setFilter("regions-line", ["!=", ["get", "id"], R.id]);
+    loadImages(R, { hs: true, area: true }).catch((e) => { console.error(e); RF.util.toast("Could not draw the terrain for this region."); });
     M.setSource("sat-img", { type: "image", url: `${R.id}_sat.jpg`, coordinates: M.corners(R), attribution: RF.credits.map.satellite });
     M.addLayer({ id: "sat-img", type: "raster", source: "sat-img", layout: { visibility: M.prefs.basemap === "satellite" ? "visible" : "none" }, paint: { "raster-fade-duration": 0 } }, "base");
   });
 
   /** Colour lookup per area code (256 entries, RGBA packed little-endian). */
-  function lut(R, s, mode, dark) {
-    const out = new Uint32Array(256), minLog = Math.max(Math.log10(Math.max(s.minKm2, 1e-9)), R.code.log_min), maxLog = Math.max(C.maxLog, minLog + 0.5);
+  function lut(C, s, mode) {
+    const R = C.R, out = new Uint32Array(256), minLog = Math.max(Math.log10(Math.max(s.minKm2, 1e-9)), R.code.log_min), maxLog = Math.max(C.maxLog, minLog + 0.5);
     const a = Math.round(255);
     for (let c = 2; c < 256; c++) {
       const lg = R.code.log_min + (c - 2) * R.code.step;
@@ -183,10 +272,10 @@
     return out;
   }
 
-  function drawCatch() {
-    if (!C) return;
+  function drawCatch(C) {
+    if (!C?.area || !C.ctx) return;
     const s = M.catchSettings(), mode = M.prefs.basemap === "catch" ? "catch" : "catch-log";
-    const L = lut(C.R, s, mode, M.isDark()), W = C.R.width, H = C.R.height;
+    const L = lut(C, s, mode), W = C.w, H = C.h;
     const img = C.ctx.createImageData(W, H), px = new Uint32Array(img.data.buffer), d = C.disp, tr = C.dispTrunc;
     const fade = s.fadeTrunc;
     for (let i = 0; i < px.length; i++) {
@@ -197,22 +286,35 @@
     C.ctx.putImageData(img, 0, 0);
   }
   function redrawCatch() {
-    if (!C) return;
-    drawCatch();
-    const src = M.map.getSource("catch");
-    if (src && src.play) { src.play(); src.pause(); }
+    imgs.forEach((C, id) => {
+      if (!C.area) return;
+      if (!C.ctx) { showCatch(C); return; }
+      drawCatch(C);
+      const src = M.map.getSource(`catch-${id}`);
+      if (src && src.play) { src.play(); src.pause(); }
+    });
     M.map.triggerRepaint();
     M.drawCatchLegend?.();
   }
   M.redrawCatch = RF.util.debounce(redrawCatch, 60);
   M.setCatch = (patch) => {
     M.prefs.catch = Object.assign({}, M.prefs.catch, patch); M.savePrefs();
-    if ("opacity" in patch && M.map.getLayer("catch")) M.map.setPaintProperty("catch", "raster-opacity", patch.opacity);
+    if ("opacity" in patch) imgs.forEach((C, id) => { if (M.map.getLayer(`catch-${id}`)) M.map.setPaintProperty(`catch-${id}`, "raster-opacity", patch.opacity); });
     if (Object.keys(patch).some((k) => k !== "opacity")) M.redrawCatch();
   };
 
-  /** The region's decoded grids once drawn: {R, area (8-bit log code), trunc (0/255)} on the heat-map grid, or null. */
-  M.areaGrid = () => (C ? { R: C.R, area: C.area, trunc: C.trunc } : null);
+  /** A region's decoded grids once loaded: {R, area (8-bit log code), trunc (0/255)} on its heat-map grid, or null.
+   *  With no id: the open region (artifact) or the first region with a grid. */
+  M.areaGrid = (id) => {
+    const C = id ? imgs.get(id) : (M.R ? imgs.get(M.R.id) : [...imgs.values()].find((x) => x.area));
+    return C?.area ? { R: C.R, area: C.area, trunc: C.trunc } : null;
+  };
+  /** Load a region's area grid (resolves to M.areaGrid(id), null when it has none). */
+  M.loadAreaGrid = (id) => {
+    const R = imgs.get(id)?.R || metaOf(id) || M.Rof(id);
+    if (!R?.area || !R.merc) return Promise.resolve(null);
+    return loadImages(R, { area: true }).then(() => M.areaGrid(id)).catch(() => null);
+  };
   /** Index of the heat-map grid pixel (row * width + column) under a map point, or -1 outside the region. */
   M.pixelOf = (R, lngLat) => {
     const p = window.maplibregl.MercatorCoordinate.fromLngLat(lngLat);
@@ -222,11 +324,30 @@
     return q < 0 || r < 0 || q >= R.width || r >= R.height ? -1 : r * R.width + q;
   };
 
-  /** Catchment area at a map point: {km2, trunc, channel: {km2, lon, lat} | null}, or null off land.
-   *  Every land point has an area (down to one cell); a much larger channel within ~3 px is also given,
-   *  because a finger rarely lands exactly on a 1 px stream. */
+  /** Catchment area at a map point from a loaded grid: {km2, trunc, channel: {km2, lon, lat} | null, region}, or null
+   *  off land or where no grid is loaded. Every land point has an area (down to one cell); a much larger channel within
+   *  ~3 px is also given, because a finger rarely lands exactly on a 1 px stream. */
   M.areaAt = (lngLat) => {
-    if (!C) return null;
+    for (const C of [...imgs.values()].reverse()) {
+      if (!C.area) continue;
+      const a = areaIn(C, lngLat);
+      if (a) return a;
+    }
+    return null;
+  };
+  /** As M.areaAt, loading the area grid of the region under the point first when needed (site). */
+  M.areaAtAsync = async (lngLat) => {
+    const a = M.areaAt(lngLat); if (a || !M.tiled) return a;
+    const ix = RF.data.tiles.info(); if (!ix) return null;
+    const at = ix.regions.filter((r) => r.n && r.merc && lngLat.lat >= r.bounds[0][0] && lngLat.lat <= r.bounds[1][0] && lngLat.lng >= r.bounds[0][1] && lngLat.lng <= r.bounds[1][1])
+      .sort((p, q) => inset(q, lngLat) - inset(p, lngLat))[0];
+    if (!at) return null;
+    await M.loadAreaGrid(at.id);
+    const C = imgs.get(at.id);
+    return C?.area ? areaIn(C, lngLat) : null;
+  };
+  const inset = (r, ll) => { const [[la0, lo0], [la1, lo1]] = r.bounds; return Math.min(ll.lng - lo0, lo1 - ll.lng, ll.lat - la0, la1 - ll.lat); };
+  function areaIn(C, lngLat) {
     const R = C.R, E = 20037508.342789244, i0 = M.pixelOf(R, lngLat);
     if (i0 < 0) return null;
     const pw = (R.merc[2] - R.merc[0]) / R.width, ph = (R.merc[3] - R.merc[1]) / R.height;
@@ -246,8 +367,8 @@
       const ll = new window.maplibregl.MercatorCoordinate((mx + E) / (2 * E), (E - my) / (2 * E)).toLngLat();
       channel = { km2: km2(best), lon: ll.lng, lat: ll.lat, trunc: C.trunc[bi] > 0 };
     }
-    return { km2: here, trunc: C.trunc[i0] > 0, channel, pixelM: Math.round(pw * Math.cos(lngLat.lat * Math.PI / 180)) };
-  };
+    return { km2: here, trunc: C.trunc[i0] > 0, channel, region: R.id, pixelM: Math.round(pw * Math.cos(lngLat.lat * Math.PI / 180)) };
+  }
 
   const basemapHooks = [];
   /** Run fn(id) whenever the base map in use changes (e.g. to adapt an overlay's paint). */
@@ -261,8 +382,9 @@
     M.vis("bm-sat", use === "satellite");
     M.vis("bm-aerial", use === "linz-aerial");
     M.vis("sat-img", use === "satellite");
-    M.vis("terrain", use === "terrain" || use.startsWith("catch"));
-    M.vis("catch", use.startsWith("catch"));
+    const terrain = use === "terrain" || use.startsWith("catch");
+    M.vis("terrain-nz", terrain);
+    imgs.forEach((C, rid) => { M.vis(`terrain-${rid}`, terrain); M.vis(`catch-${rid}`, use.startsWith("catch")); });
     paintHillshade();
     document.querySelector(".map-root")?.setAttribute("data-basemap", use);
     basemapHooks.forEach((fn) => { try { fn(use); } catch (e) { console.error(e); } });
@@ -271,16 +393,21 @@
     const prevCatch = M.prefs.basemap.startsWith("catch");
     M.prefs.basemap = id; M.prefs.basemapChosen = true; M.savePrefs();
     applyBasemap();
+    syncImages();
     if (id.startsWith("catch") && (prevCatch || true)) redrawCatch();
     M.renderLegend?.();
     M.renderBasemapControls?.();
   };
-  M.initBasemaps = () => { initBaseSources(); applyBasemap(); };
+  M.initBasemaps = () => {
+    initBaseSources(); applyBasemap();
+    if (M.tiled) { M.map.on("moveend", syncImages); M.onIndex(syncImages); }
+  };
 
   /** Legend content for the active base map (gradient bar for the catchment maps). */
   M.basemapLegend = () => {
     const id = M.prefs.basemap, { el } = RF.util;
-    if (!id.startsWith("catch") || !C) return null;
+    const C = [...imgs.values()].filter((x) => x.area).sort((a, b) => b.maxLog - a.maxLog)[0];
+    if (!id.startsWith("catch") || !C) return id.startsWith("catch") && M.tiled ? RF.util.el("p", { class: "rf-note", text: "Catchment colours load for the regions in view from zoom 8." }) : null;
     const s = M.catchSettings(), log = id === "catch-log", minLog = Math.max(Math.log10(s.minKm2), C.R.code.log_min), maxLog = Math.max(C.maxLog, minLog + 0.5);
     const cv = el("canvas", { width: 240, height: 10, class: "map-ramp", "aria-hidden": "true" });
     const ctx = cv.getContext("2d");

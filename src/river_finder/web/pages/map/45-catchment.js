@@ -12,17 +12,22 @@
   const E = 20037508.342789244, EMPTY = { type: "FeatureCollection", features: [] };
   const TOKEN = "--map-catch";
   const cache = new Map(); // region id -> Promise<labels>, the last two regions
-  let active = null;       // {id, R, ready, km2, cut, viaReach}
+  let active = null;       // {id, region, ready, km2, cut, viaReach}
   let token = 0;           // bumped by every show/clear, so a slow decode never draws a stale catchment
 
   // ---------- labels: decoded once per region ----------
-  /** {R, lab: Uint32Array (1 + reach per pixel), box: Uint16Array (col0, row0, col1, row1 per reach),
-   *  start/kids: upstream reaches of each reach (CSR)} */
-  function decode(R) {
+  /** {R (the region's grid: width, height, merc, code, catch), n, d, a (its network: downstream reach and catchment
+   *  km² of every reach; on the site from tiles/<id>.net.bin.gz, so whole catchments trace beyond the loaded tiles),
+   *  lab: Uint32Array (1 + reach per pixel), box: Uint16Array (col0, row0, col1, row1 per reach), start/kids: upstream
+   *  reaches of each reach (CSR)} */
+  async function decode(id) {
+    const R = M.Rof(id);
+    if (!R?.catch || !R.width) throw new Error("No catchments for this region.");
+    const N = M.tiled && R.partial ? await RF.data.net(id) : { n: R.segments.d.length, d: R.segments.d, a: R.segments.a };
     return new Promise((resolve, reject) => {
       const img = new Image();
       img.onload = () => {
-        const W = R.width, H = R.height, S = R.segments, n = S.d.length;
+        const W = R.width, H = R.height, n = N.n;
         const cv = document.createElement("canvas"); cv.width = W; cv.height = H;
         const ctx = cv.getContext("2d", { willReadFrequently: true }); ctx.drawImage(img, 0, 0);
         const px = ctx.getImageData(0, 0, W, H).data, lab = new Uint32Array(W * H), box = new Uint16Array(4 * n);
@@ -39,21 +44,21 @@
             if (r > box[b + 3]) box[b + 3] = r;
           }
         }
-        const start = new Int32Array(n + 1), kids = new Int32Array(n);
-        for (let i = 0; i < n; i++) if (S.d[i] >= 0) start[S.d[i] + 1]++;
+        const d = N.d, start = new Int32Array(n + 1), kids = new Int32Array(n);
+        for (let i = 0; i < n; i++) if (d[i] >= 0) start[d[i] + 1]++;
         for (let i = 0; i < n; i++) start[i + 1] += start[i];
         const fill = start.slice(0, n);
-        for (let i = 0; i < n; i++) if (S.d[i] >= 0) kids[fill[S.d[i]]++] = i;
-        resolve({ R, lab, box, start, kids });
+        for (let i = 0; i < n; i++) if (d[i] >= 0) kids[fill[d[i]]++] = i;
+        resolve({ R, id, n, d, a: N.a, lab, box, start, kids });
       };
       img.onerror = () => reject(new Error("Could not load the catchments for this region."));
       img.src = R.catch;
     });
   }
-  function labels(R) {
-    let p = cache.get(R.id);
-    if (!p) { p = decode(R); p.catch(() => cache.delete(R.id)); }
-    cache.delete(R.id); cache.set(R.id, p); // most recent last
+  function labels(id) {
+    let p = cache.get(id);
+    if (!p) { p = decode(id); p.catch(() => cache.delete(id)); }
+    cache.delete(id); cache.set(id, p); // most recent last
     while (cache.size > 2) cache.delete(cache.keys().next().value);
     return p;
   }
@@ -63,16 +68,17 @@
    *  joined across its bridged reaches, sec.gap), the reach itself, or for a LINZ line or a point the modelled
    *  reach its ground first drains into. */
   function outlets(f, L) {
-    const R = L.R, S = R.segments, n = S.d.length;
+    const R = L.R, n = L.n, net = { d: L.d, a: L.a };
     if (f.kind === "run" || f.kind === "section") {
-      const ms = (f.kind === "section" && f.sec && M.sectionLine ? M.sectionLine(S, f.sec).line : f.members || []).filter((m) => m >= 0 && m < n);
-      return ms.length ? RF.runs.pieces(S, ms).map((p) => p.bottom) : [];
+      const S = M.Rof(f.region)?.segments;
+      const ms = (f.kind === "section" && f.sec && M.sectionLine && S ? M.sectionLine(S, f.sec).line : f.members || []).filter((m) => m >= 0 && m < n);
+      return ms.length ? RF.runs.pieces(net, ms).map((p) => p.bottom) : [];
     }
     if (f.kind === "reach") return f.seg >= 0 && f.seg < n ? [f.seg] : [];
     const at = onLine(f), i = M.pixelOf(R, { lng: at[0], lat: at[1] }), v = i >= 0 ? L.lab[i] : 0;
     if (v) return [v - 1];
-    const seg = M.nearestReach(S, at[0], at[1], 1000);
-    return seg >= 0 ? [seg] : [];
+    const near = M.nearestReachAll(at[0], at[1], 1000);
+    return near && near.R.id === L.id ? [near.seg] : [];
   }
   /** Where a LINZ line was tapped, snapped onto the line (the tap may land a few metres off it). */
   function onLine(f) {
@@ -86,8 +92,8 @@
 
   /** Every reach upstream of the outlets: own[reach] = 1 + index into top (the outermost outlet holding it). */
   function upstreamOf(L, seeds) {
-    const S = L.R.segments, own = new Uint16Array(S.d.length), top = [], inner = new Set();
-    [...new Set(seeds)].sort((a, b) => S.a[b] - S.a[a]).forEach((s) => {
+    const own = new Uint16Array(L.n), top = [], inner = new Set();
+    [...new Set(seeds)].sort((a, b) => L.a[b] - L.a[a]).forEach((s) => {
       if (own[s]) return; // inside a larger outlet's catchment
       top.push(s);
       const k = top.length, stack = [s];
@@ -104,7 +110,7 @@
 
   // ---------- shading: mask, holes filled, traced along pixel edges ----------
   function shade(L, seeds) {
-    const R = L.R, S = R.segments, W = R.width, { own, top, outer } = upstreamOf(L, seeds);
+    const R = L.R, S = { a: L.a }, W = R.width, { own, top, outer } = upstreamOf(L, seeds);
     let c0 = 65535, r0 = 65535, c1 = -1, r1 = -1;
     for (let k = 0; k < own.length; k++) {
       if (!own[k]) continue;
@@ -115,7 +121,7 @@
     if (c1 < 0) return { km2, cut: false, n: 0, geojson: EMPTY, bounds: null };
     // Cut off by the region edge: the outlet channel is flagged truncated. Only pixels whose area is close
     // to the outlet's count, so a truncated neighbour stream along the divide does not.
-    const G = M.areaGrid(), grid = G && G.R === R ? G : null, code = (km2) => Math.round((Math.log10(km2) - R.code.log_min) / R.code.step) + 2;
+    const G = M.areaGrid(L.id), grid = G && G.R.width === R.width && G.R.height === R.height ? G : null, code = (km2) => Math.round((Math.log10(km2) - R.code.log_min) / R.code.step) + 2;
     const lo = top.map((s) => code(S.a[s] / 2)), hi = top.map((s) => code(S.a[s] * 1.5));
     // padded mask: 1 = in the catchment, 0 = not (a ring of 0 all round)
     const w2 = c1 - c0 + 3, h2 = r1 - r0 + 3, m = new Uint8Array(w2 * h2);
@@ -241,22 +247,25 @@
   // ---------- state ----------
   const refresh = () => M.refreshCard(); // keeps keyboard focus on the toggle
   async function show(f) {
-    const R = M.R, my = ++token;
-    active = { id: f.id, R, ready: false };
+    const id = f.region, my = ++token;
+    active = { id: f.id, region: id, ready: false };
     refresh();
     let L = null;
-    try { L = await labels(R); } catch (e) {
+    // the area grid only tells whether the region edge cuts the catchment off: shade first, flag when it is in
+    const grid = M.areaGrid(id) ? null : M.loadAreaGrid?.(id);
+    try { L = await labels(id); } catch (e) {
       if (my === token) { active = null; refresh(); RF.util.toast(e.message); }
       return;
     }
-    if (my !== token || M.R !== R) return;
+    if (my !== token) return;
     const seeds = outlets(f, L);
     if (!seeds.length) { active = null; refresh(); RF.util.toast("No modelled catchment here."); return; }
     const res = shade(L, seeds);
     M.map.getSource("catchsel")?.setData(res.geojson);
-    active = { id: f.id, R, ready: true, km2: res.km2, cut: res.cut, viaReach: f.kind === "linz-river" || f.kind === "point" };
+    active = { id: f.id, region: id, ready: true, km2: res.km2, cut: res.cut, viaReach: f.kind === "linz-river" || f.kind === "point" };
     refresh();
     if (res.bounds) reveal(res.bounds);
+    if (grid) grid.then(() => { if (my === token && active?.id === f.id) { active.cut = shade(L, seeds).cut; refresh(); } });
   }
   function clear() {
     token++;
@@ -264,24 +273,19 @@
     active = null;
     M.map?.getSource("catchsel")?.setData(EMPTY);
   }
-  const shown = (f) => !!(active && f && active.id === f.id && active.R === M.R);
-  let minArea = null; // smallest modelled reach in the region (km²)
-  M.onRegion((R) => {
-    clear();
-    minArea = null;
-    const a = R.segments?.a; if (a) { minArea = Infinity; for (let i = 0; i < a.length; i++) if (a[i] < minArea) minArea = a[i]; }
-  });
+  const shown = (f) => !!(active && f && active.id === f.id && active.region === f.region);
+  const MIN_AREA = 2; // km²: the viewer's reaches start at 2 km²
 
   M.catchment = {
     /** Whether the card offers "Show catchment": a river with modelled reaches, in a region with labels,
      *  or a point on a modelled channel. */
     offers(f) {
-      const R = M.R;
-      if (!f || !R?.catch || !R.segments || (f.region && f.region !== R.id)) return false;
+      const R = f ? M.Rof(f.region) : null;
+      if (!f || !R?.catch || !R.segments) return false;
       if (f.kind === "run" || f.kind === "section") return (f.members || []).length > 0;
       if (f.kind === "reach") return f.seg >= 0;
       if (f.kind === "linz-river") return isFinite(f.lat) && isFinite(f.lon);
-      if (f.kind === "point") return minArea != null && f.km2 >= minArea * 0.9;
+      if (f.kind === "point") return f.km2 >= MIN_AREA * 0.9;
       return false;
     },
     shown,

@@ -131,9 +131,13 @@
     return h > STALE_HOURS ? failure("stale", `${UNAVAILABLE}: the last update was ${age(data.generated)}.`) : null;
   }
 
+  // regions the page shows now (the map's view: RF.rain.use), kept and refreshed; others are dropped first
+  let inUse = new Set();
+  const used = (k) => inUse.has(k) || k === RF.state.region;
   function setState(id, st) {
     regions.delete(id); regions.set(id, st); // most recent last
-    for (const k of regions.keys()) { if (regions.size <= KEEP) break; if (k !== id && k !== RF.state.region) regions.delete(k); }
+    const keep = Math.max(KEEP, inUse.size + 1);
+    for (const k of regions.keys()) { if (regions.size <= keep) break; if (k !== id && !used(k)) regions.delete(k); }
     RF.emit("rain", { region: id });
   }
 
@@ -218,7 +222,7 @@
       ids.forEach((id) => {
         const cur = regions.get(id);
         if (!cur || cur.promise) return;
-        if (id !== RF.state.region) { if (changed || cur.status === "error") regions.delete(id); return; } // reloads when next asked for
+        if (!used(id)) { if (changed || cur.status === "error") regions.delete(id); return; } // reloads when next asked for
         if (changed || cur.status === "error") load(id);
         else if (cur.status === "ok" && stale(cur.data)) setState(id, { status: "error", error: stale(cur.data), at: Date.now(), data: null });
         else RF.emit("rain", { region: id }); // ages moved on
@@ -273,6 +277,8 @@
     unavailable: UNAVAILABLE,
     index: () => loadIndex(),
     region, state, at, span, decode,
+    /** The regions the page shows now (the map's view): kept in memory and refreshed while visible. */
+    use(ids) { inUse = new Set(ids || []); },
     time: nzTime, age, parseTime, fmt,
   };
   if (BASE && !canGunzip) RF.rain.state = () => ({ status: "error", code: "browser", message: MSG.browser, data: null });

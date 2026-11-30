@@ -50,15 +50,27 @@
   // ---------- DOM ----------
   let panel, body, treeEl, baseEl, legendEl, regionSel, tabs = {};
 
+  // On the site the picker is a shortcut: it zooms to a region (rivers load for whatever is in view) and shows the
+  // region under the middle of the map; on the artifact it opens one region at a time.
   function regionPicker() {
     const groups = {};
     RF.data.regions().forEach((r) => { (groups[r.group] ||= []).push(r); });
-    regionSel = el("select", { class: "rf-select map-region", id: "map-region", "aria-label": "Region" },
+    regionSel = el("select", { class: "rf-select map-region", id: "map-region", "aria-label": M.tiled ? "Zoom to a region" : "Region" },
+      M.tiled ? el("option", { value: "", text: "New Zealand: zoom to a region…" }) : null,
       ...Object.entries(groups).map(([g, rs]) => el("optgroup", { label: g }, ...rs.map((r) => el("option", { value: r.id, text: r.title })))));
-    regionSel.addEventListener("change", () => M.openRegion(regionSel.value, { fit: true }));
+    regionSel.addEventListener("change", () => {
+      const id = regionSel.value;
+      if (!id) { M.map?.fitBounds(M.NZ_BOUNDS, { padding: 20, duration: 600 }); return; }
+      M.openRegion(id, { fit: true, pick: true });
+      if (M.tiled) { try { history.replaceState(history.state, "", `#map/${id}`); } catch (e) { /* sandboxed */ } }
+    });
     return regionSel;
   }
-  M.syncRegionPicker = () => { if (regionSel && M.R) regionSel.value = M.R.id; const chip = document.querySelector(".map-chip-label"); if (chip && M.R) chip.textContent = M.R.title; };
+  M.syncRegionPicker = () => {
+    const R = M.tiled ? M.focus : M.R, chip = document.querySelector(".map-chip-label");
+    if (regionSel && (R || M.tiled)) regionSel.value = R ? R.id : "";
+    if (chip) chip.textContent = R ? R.title : M.tiled ? "New Zealand" : "Layers";
+  };
 
   function slider({ id, label, min, max, step, value, fmtv, oninput }) {
     const out = el("output", { class: "num", for: id, text: fmtv(value) });

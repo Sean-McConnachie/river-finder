@@ -64,26 +64,50 @@
     return cache.get(R.id);
   }
 
+  /** Line features of an access file ({classes, names, osm, q?, lines: [[class, name, major, osm, flat]]}; flat: lon/lat,
+   *  or with q integer steps of q degrees from the point before, as the site's tiles hold them). */
+  function featuresOf(A, feats) {
+    const q = A.q || 0;
+    A.lines.forEach(([k, n, m, o, flat]) => {
+      const c = [];
+      if (q) for (let j = 0, x = 0, y = 0; j < flat.length; j += 2) { x += flat[j]; y += flat[j + 1]; c.push([x * q, y * q]); }
+      else for (let j = 0; j < flat.length; j += 2) c.push([flat[j], flat[j + 1]]);
+      if (c.length < 2 || !KIND[k]) return;
+      counts[KIND[k]]++;
+      feats.push({ type: "Feature", properties: { i: feats.length, k, m, n: n >= 0 ? A.names[n] : "", o: o >= 0 ? A.osm[o] : "" }, geometry: { type: "LineString", coordinates: c } });
+    });
+  }
+
   async function show(R) {
     const anyOn = LAYERS.some(([id]) => M.isVisible(id));
-    if (!anyOn || shown === R.id) return;
+    if (M.tiled) {
+      // the site: the roads of the loaded tiles
+      if (!anyOn || shown === M.view.version) return;
+      shown = M.view.version;
+      const feats = [];
+      counts = { road: 0, restricted: 0, track: 0, foot: 0 };
+      RF.data.tiles.loaded().forEach((rec) => { if (rec.access?.lines) featuresOf(rec.access, feats); });
+      M.map.getSource("src-access").setData({ type: "FeatureCollection", features: feats });
+      M.renderTree();
+      return;
+    }
+    if (!R || !anyOn || shown === R.id) return;
     const A = await load(R);
     if (M.R !== R) return;
     shown = R.id;
     if (!A) { M.map.getSource("src-access").setData(EMPTY); counts = { road: 0, restricted: 0, track: 0, foot: 0 }; M.renderTree(); return; }
     const feats = [];
     counts = { road: 0, restricted: 0, track: 0, foot: 0 };
-    A.lines.forEach(([k, n, m, o, flat], i) => {
-      const c = []; for (let j = 0; j < flat.length; j += 2) c.push([flat[j], flat[j + 1]]);
-      if (c.length < 2 || !KIND[k]) return;
-      counts[KIND[k]]++;
-      feats.push({ type: "Feature", properties: { i, k, m, n: n >= 0 ? A.names[n] : "", o: o >= 0 ? A.osm[o] : "" }, geometry: { type: "LineString", coordinates: c } });
-    });
+    featuresOf(A, feats);
     M.map.getSource("src-access").setData({ type: "FeatureCollection", features: feats });
     M.renderTree();
   }
 
-  M.onRegion((R) => { shown = null; counts = none(); M.map.getSource("src-access")?.setData(EMPTY); show(R); });
+  M.onData(() => {
+    if (!M.tiled && shown === M.R?.id) return;
+    if (!M.tiled) { shown = null; counts = none(); M.map.getSource("src-access")?.setData(EMPTY); }
+    show(M.R);
+  });
 
   function applyAccess() {
     if (!M.ready || !M.map.getLayer("acc-road-line")) return;
@@ -91,12 +115,13 @@
     const kinds = LAYERS.filter(([id]) => M.isVisible(id)).map(([, , k]) => k);
     M.vis("acc-label", M.isVisible("acc-names") && kinds.length > 0);
     M.map.setFilter("acc-label", ["all", ["!=", ["get", "n"], ""], ["in", ["get", "k"], ["literal", kinds]]]);
-    if (M.R) show(M.R);
+    show(M.R);
   }
 
   function accessFeature(f, e) {
     const p = f.properties, kind = KIND[p.k];
-    return { kind, region: M.R.id, id: `${M.R.id}:${kind}:${p.i}`, name: p.n || `Unnamed ${LABEL[kind][0].toLowerCase()}${LABEL[kind].slice(1)}`, named: !!p.n,
+    const rid = M.R?.id || M.focus?.id || null;
+    return { kind, region: rid, id: `${p.o || `${rid}:${p.i}`}:${kind}:${e.lngLat.lng.toFixed(4)},${e.lngLat.lat.toFixed(4)}`, name: p.n || `Unnamed ${LABEL[kind][0].toLowerCase()}${LABEL[kind].slice(1)}`, named: !!p.n,
       osm: p.o || "", lat: e.lngLat.lat, lon: e.lngLat.lng, geometry: f.geometry };
   }
   KIND.forEach((k) => {

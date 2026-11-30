@@ -22,7 +22,7 @@
   let G = null;
 
   M.defineGroup({ id: "gauges", label: "Gauges", link: "https://niwa.co.nz/" });
-  M.defineLayer({ id: "g-flow", parent: "gauges", label: "River gauges", note: "Flow sites (NIWA flood statistics)", defaultOn: true, swatch: "dot",
+  M.defineLayer({ id: "g-flow", parent: "gauges", label: "River gauges", note: M.tiled ? "Flow sites (NIWA flood statistics), from zoom 7" : "Flow sites (NIWA flood statistics)", defaultOn: true, swatch: "dot",
     colors: [{ key: "c", token: "--gauge-flow" }], legend: "River-flow gauge", count: () => G?.flow.length ?? null, apply: applyGauges });
   M.defineLayer({ id: "g-rain", parent: "gauges", label: "Rain gauges", note: "NIWA CliFlo stations (© NIWA)", defaultOn: false, swatch: "dot",
     colors: [{ key: "c", token: "--gauge-rain" }], legend: "Rain gauge (square)", count: () => G?.rain.length ?? null, apply: applyGauges });
@@ -31,9 +31,11 @@
     const map = M.map;
     map.addSource("src-gauges", { type: "geojson", data: EMPTY, attribution: RF.credits.map.gauges });
     const r = ["interpolate", ["linear"], ["zoom"], 6, 2.5, 10, 4.5, 14, 6.5];
-    M.addLayer({ id: "g-flow-ring", type: "circle", source: "src-gauges", filter: ["==", ["get", "k"], "f"],
+    // the site opens on all of New Zealand: gauges from region scale (zoom 7), so they do not hide the rivers
+    const from = M.tiled ? { minzoom: 7 } : {};
+    M.addLayer({ id: "g-flow-ring", type: "circle", source: "src-gauges", ...from, filter: ["==", ["get", "k"], "f"],
       paint: { "circle-radius": r, "circle-color": "#ffffff", "circle-stroke-color": "#0f8a8a", "circle-stroke-width": 3 } }, "points");
-    M.addLayer({ id: "g-rain-dot", type: "symbol", source: "src-gauges", filter: ["==", ["get", "k"], "r"],
+    M.addLayer({ id: "g-rain-dot", type: "symbol", source: "src-gauges", ...from, filter: ["==", ["get", "k"], "r"],
       layout: { "icon-image": "rf-square", "icon-size": ["interpolate", ["linear"], ["zoom"], 6, 0.5, 12, 0.9], "icon-allow-overlap": true } ,
       paint: { "icon-color": "#3b6fb6", "icon-halo-color": "#ffffff", "icon-halo-width": 1.5 } }, "points");
     M.addLayer({ id: "g-label", type: "symbol", source: "src-gauges", minzoom: 11,
@@ -76,8 +78,8 @@
   function gaugeFeature(k, i) {
     const g = (k === "f" ? G?.flow : G?.rain)?.[i]; if (!g) return null;
     return k === "f"
-      ? { kind: "gauge-flow", region: M.R?.id || null, id: `gauge-flow:${g[0]}`, name: g[1], lat: g[2], lon: g[3], g }
-      : { kind: "gauge-rain", region: M.R?.id || null, id: `gauge-rain:${g[0]}`, name: titleCase(g[1]), lat: g[2], lon: g[3], g };
+      ? { kind: "gauge-flow", region: M.R?.id || M.focus?.id || null, id: `gauge-flow:${g[0]}`, name: g[1], lat: g[2], lon: g[3], g }
+      : { kind: "gauge-rain", region: M.R?.id || M.focus?.id || null, id: `gauge-rain:${g[0]}`, name: titleCase(g[1]), lat: g[2], lon: g[3], g };
   }
   M.gaugeFeature = gaugeFeature;
 

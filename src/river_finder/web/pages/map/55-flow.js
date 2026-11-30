@@ -4,7 +4,8 @@
    to labels and are not tap targets (taps reach the line under them).
    Direction: modelled reaches run upstream to downstream (S.c), and so do the lines of known sections and
    predicted runs built from them (RF.runs.chains / path). LINZ lines are digitised either way, so each is
-   oriented once per region (lineDirections) and gets no arrows when its direction is unclear.
+   oriented once per region (lineDirections; on the site at build time by its port, river_finder.webtiles) and gets no
+   arrows when its direction is unclear.
    Used by 50-rivers.js: M.flow.{sync, orientLinz}. Owner: map agent. */
 (() => {
   "use strict";
@@ -90,8 +91,10 @@
   /** Turn each LINZ line to run downstream (in place) and mark it dir 1, or dir 0 when unclear. Runs once both
    *  the lines and the area grid of the region are loaded (called by 50-rivers.js and on the area grid). */
   function orientLinz() {
-    const R = M.R, L = M.linz, F = M.linzFeats, G = M.areaGrid(), src = M.map?.getSource("src-linz");
-    if (!R || !L || !F || !G || G.R !== R || !src || oriented === L) return;
+    // the site's lines come turned downstream with the tiles (river_finder.webtiles.line_directions, this port)
+    if (M.tiled) return;
+    const R = M.R, L = M.linz, F = M.linzFeats, G = R ? M.areaGrid(R.id) : null, src = M.map?.getSource("src-linz");
+    if (!R || !L || !F || !G || G.R.id !== R.id || !src || oriented === L) return;
     oriented = L;
     const dirs = lineDirections(R, G.area, F.map((f) => f.geometry.coordinates), F.map((f) => L.types?.[f.properties.t] === "canal_cl"));
     let reversed = 0, unknown = 0;

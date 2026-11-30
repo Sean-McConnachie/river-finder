@@ -2,8 +2,8 @@
    model's national percentile from the per-model score files the predicted runs use, by default; or the weighted
    score, the similarity to known runs or the user's feature weights: RF.runs.scores), red (low) through amber to
    green (high) from the score tokens. Off by default; "From" hides the lower reaches and stretches the ramp over the rest.
-   Drawn from the modelled-channel features (M.netData, source src-net: one per reach, property i = reach index) with
-   the scores handed to MapLibre as one literal array read by ["at", ["get", "i"], …]: a model or ranking switch only
+   Drawn from the modelled-channel features (M.netData, source src-net: one per loaded reach, property j = its position)
+   with the scores handed to MapLibre as one literal array read by ["at", ["get", "j"], …]: a model or ranking switch only
    repaints, and no feature is built or re-sent per reach. Below zoom 8 a source of the larger rivers (from 30 km², as
    the rain layer) stands in, because the tiler drops reaches shorter than its tolerance at region scale.
    Owner: map agent. */
@@ -18,14 +18,14 @@
   if (!CUTS.includes(M.prefs.score.min)) M.prefs.score.min = 0;
   const cut = () => M.prefs.score.min;
 
-  // cur: {R, mid, p (run params), rank, fallback, src (the score array it came from), q: per-reach score 0-100
-  // (integers), shown: reaches at or above the cut}
+  // cur: {version (M.view.version), mid, p (run params), rank, fallback, srcs (the score arrays it came from, per region),
+  // q: per-feature score 0-100 (integers, in the order of M.netData), shown: reaches at or above the cut}
   let cur = null;
-  let token = 0, want = null;  // the (region, model, params) being loaded
+  let token = 0, want = null;  // the (view, model, params) being loaded
   let loInto = null;           // the M.netData written into the zoomed-out source
   let painted = { q: null, sig: "" };
 
-  const fresh = () => !!cur && cur.R === M.R && cur.mid === RF.state.model && cur.p === RF.state.runParams;
+  const fresh = () => !!cur && cur.version === M.view.version && cur.net === M.netData && cur.mid === RF.state.model && cur.p === RF.state.runParams;
   const short = (id) => (RF.models.get(id)?.title || id || "").split(":")[0];
   const rank = () => (fresh() ? cur.rank : RF.runs.rankOf(RF.state.runParams, !!RF.state.model));
   /** What the colours show: "Model v4" / "Pooled regression" / "Weighted score" / ... */
@@ -90,30 +90,36 @@
     M.addLayer(def("score-line", false), "network");
     // a tap on a coloured reach selects it, before the LINZ line under it (reaches below the cut are transparent: not a target)
     M.clickable({ layers: LINES, priority: 46, feature: (f, e, hits) => {
-      const h = fresh() && (hits || [f]).find((x) => (cur.q[x.properties.i] ?? -1) >= cut());
-      return h ? M.reachFeature(h.properties.i) : null;
+      const h = fresh() && (hits || [f]).find((x) => (cur.q[x.properties.j] ?? -1) >= cut());
+      return h ? M.reachFeature(h.properties.i, M.ridOf(h.properties.rk)) : null;
     } });
   });
 
   const countFrom = (q, lo) => { let n = 0; for (let i = 0; i < q.length; i++) if (q[i] >= lo) n++; return n; };
 
-  /** Each reach's score for the region on the map, the current model and the run-finder settings (with them the
-   *  ranking): fetched once per region and model, recomputed when the settings change. */
+  /** Each drawn reach's score for the regions on the map, the current model and the run-finder settings (with them
+   *  the ranking): the model's scores fetched once per region and model, recomputed when the settings change. */
   async function load() {
-    const R = M.R, mid = RF.state.model, p = RF.state.runParams, key = { R, mid, p };
-    if (!R?.segments || (want && want.R === R && want.mid === mid && want.p === p)) return;
-    want = key;
-    const my = ++token;
-    let sc = null;
-    try { sc = mid ? await RF.data.scores(R.id, mid) : null; } catch (e) { sc = null; }
-    if (my !== token || M.R !== R || mid !== RF.state.model || p !== RF.state.runParams) return;
+    const version = M.view.version, net = M.netData, mid = RF.state.model, p = RF.state.runParams;
+    if (!net || (want && want.version === version && want.net === net && want.mid === mid && want.p === p)) return;
+    want = { version, net, mid, p };
+    const my = ++token, regions = M.view.regions;
+    const models = new Map();
+    if (mid) await Promise.all(regions.map(async (R) => { try { models.set(R.id, await RF.data.scores(R.id, mid)); } catch (e) { /* none */ } }));
+    if (my !== token || version !== M.view.version || net !== M.netData || mid !== RF.state.model || p !== RF.state.runParams) return;
     want = null;
-    const model = sc?.pct?.length === R.segments.g.length ? sc : null, rk = RF.runs.rankOf(p, !!mid);
-    const src = RF.runs.scores(R, { params: p, model, rankBy: rk });
+    const rk = RF.runs.rankOf(p, !!mid), srcs = new Map();
+    let fallback = !mid;
+    regions.forEach((R) => {
+      const sc = models.get(R.id), model = sc?.pct?.length === R.segments.g.length ? sc : null;
+      if (!model || model.fallback) fallback = true;
+      srcs.set(M.rk(R.id), RF.runs.scores(R, { params: p, model, rankBy: rk }));
+    });
     // the same scores as before (a settings change that leaves the model's percentiles as they were): keep the array,
     // so nothing is repainted
-    const q = cur && cur.R === R && cur.src === src ? cur.q : Array.from(src, (v) => Math.max(0, Math.min(100, Math.round(v))));
-    cur = { R, mid, p, rank: rk, fallback: !model || !!model.fallback, src, q, shown: countFrom(q, cut()) };
+    const same = cur && cur.net === net && cur.srcs.size === srcs.size && [...srcs].every(([k, a]) => cur.srcs.get(k) === a);
+    const q = same ? cur.q : net.features.map((f) => { const a = srcs.get(f.properties.rk); const v = a ? a[f.properties.i] : 0; return Math.max(0, Math.min(100, Math.round(v || 0))); });
+    cur = { version, net, mid, p, rank: rk, fallback, srcs, q, shown: countFrom(q, cut()) };
     sync(); M.renderTree(); M.renderLegend();
   }
 
@@ -129,7 +135,7 @@
     const c = colors(), lo = cut(), sig = `${lo}|${c.join()}`;
     if (painted.q === cur.q && painted.sig === sig) return;
     const ramp = ["interpolate", ["linear"], ["var", "v"], lo, c[0], (lo + 100) / 2, c[1], 100, c[2]];
-    const color = ["let", "v", ["at", ["get", "i"], ["literal", cur.q]], lo > 0 ? ["case", ["<", ["var", "v"], lo], "rgba(0,0,0,0)", ramp] : ramp];
+    const color = ["let", "v", ["at", ["get", "j"], ["literal", cur.q]], lo > 0 ? ["case", ["<", ["var", "v"], lo], "rgba(0,0,0,0)", ramp] : ramp];
     LINES.forEach((id) => M.map.setPaintProperty(id, "line-color", color));
     painted = { q: cur.q, sig };
   }
@@ -138,7 +144,7 @@
   function sync() {
     if (!M.ready || !M.map.getLayer("score-line")) return;
     const on = M.isVisible("score");
-    if (on && M.R && !fresh()) load();
+    if (on && M.view.regions.length && !fresh()) load();
     const show = on && fresh() && !!M.netData;
     if (show && loInto !== M.netData) writeLo();
     LINES.forEach((id) => M.vis(id, show));
@@ -146,8 +152,8 @@
     M.updateNote("score");
   }
 
-  M.onRegion(() => { cur = null; want = null; loInto = null; painted = { q: null, sig: "" }; M.map?.getSource("src-score-lo")?.setData(EMPTY); });
-  const follow = () => { if (M.ready && M.R && M.isVisible("score")) { sync(); M.renderLegend(); } };
+  M.onData(() => { want = null; if (M.isVisible("score")) sync(); });
+  const follow = () => { if (M.ready && M.isVisible("score")) { sync(); M.renderLegend(); } };
   RF.on("model", follow);
   RF.on("runs", follow);
 
@@ -155,8 +161,9 @@
   const reachCard = M.card.reach;
   M.card.reach = (f) => {
     const d = reachCard(f);
-    if (M.isVisible("score") && fresh() && f.region === M.R.id && cur.q[f.seg] != null) {
-      d.lines.push(el("span", { class: "num", text: `${source()}${rank() === "model" ? " score" : ""} ${fmt.int(cur.q[f.seg])} (${KIND[rank()]})` }));
+    const a = M.isVisible("score") && fresh() ? cur.srcs.get(M.rk(f.region)) : null, v = a ? a[f.seg] : null;
+    if (v != null && M.has(M.Rof(f.region), f.seg)) {
+      d.lines.push(el("span", { class: "num", text: `${source()}${rank() === "model" ? " score" : ""} ${fmt.int(Math.round(v))} (${KIND[rank()]})` }));
     }
     return d;
   };

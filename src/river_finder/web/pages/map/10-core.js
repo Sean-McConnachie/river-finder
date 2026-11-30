@@ -6,8 +6,9 @@
   const M = (RF.mapkit = {});
   M.NZ_BOUNDS = [[166.3, -47.4], [178.7, -34.3]];
   M.map = null;           // the maplibregl.Map, once mounted
-  M.R = null;             // the region on the map
+  M.R = null;             // the region open on the map (artifact host, one region at a time); null on the site
   M.ready = false;
+  M.tiled = !!RF.data.tiled; // the site: rivers load by tile for whatever is in view (15-view.js)
   M.isPhone = () => window.matchMedia("(max-width: 720px)").matches;
 
   // ---------- layer slots: groups are drawn in this order (bottom to top) ----------
@@ -85,7 +86,29 @@
     return [[x0, y0], [x1, y1]];
   };
 
-  // ---------- hooks: later files register what to do when a region is drawn ----------
-  M.regionHooks = [];
-  M.onRegion = (fn) => M.regionHooks.push(fn);
+  // ---------- the data on the map (15-view.js) ----------
+  // M.view.regions: the regions whose reaches are drawn: the partial regions of the loaded tiles (site), or the one
+  // region open (artifact). Layer files draw from them and redraw on M.onData(fn): fn(view) after every change.
+  M.view = { regions: [], version: 0 };
+  M.regions = () => M.view.regions;
+  M.dataHooks = [];
+  M.onData = (fn) => M.dataHooks.push(fn);
+  /** fn() once the tile index has loaded (site): national sections, waterfalls, the overview can be drawn. */
+  M.indexHooks = [];
+  M.onIndex = (fn) => M.indexHooks.push(fn);
+  /** Index of a region in RF.data.regions() (stable for the page: features carry it as rk), and back. */
+  const RK = new Map(RF.data.regions().map((r, k) => [r.id, k]));
+  M.rk = (id) => RK.get(id) ?? -1;
+  M.ridOf = (rk) => RF.data.regions()[rk]?.id || null;
+  /** The region as the map has it (partial on the site, whole on the artifact and wherever a page loaded it whole). */
+  M.Rof = (id) => (id ? RF.data.regionOf(id) : null);
+  /** The loaded reach indices of a region (all of them for a whole region). */
+  M.reaches = (R) => {
+    if (!R?.segments) return new Int32Array(0);
+    if (R.partial) return R.idx;
+    if (!R._all || R._all.length !== R.segments.g.length) R._all = Int32Array.from({ length: R.segments.g.length }, (_, i) => i);
+    return R._all;
+  };
+  /** Whether reach i of region R is loaded (every reach of a whole region). */
+  M.has = (R, i) => !!R?.segments && i >= 0 && i < R.segments.g.length && (!R.segments.has || R.segments.has[i] === 1);
 })();

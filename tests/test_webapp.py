@@ -202,7 +202,8 @@ def test_aerial_basemap_only_with_a_basemaps_key(tmp_path, target, key):
         "  credits: { map: { satellite: 'SAT' } } };\n"
         "globalThis.window = { RF };\n"
         "globalThis.document = { querySelector: () => null };\n"
-        "const M = RF.mapkit = { prefs: { basemap: 'linz-aerial', catch: {} }, onRegion() {}, onTheme() {},\n"
+        "const M = RF.mapkit = { prefs: { basemap: 'linz-aerial', catch: {} }, onData() {}, onIndex() {},\n"
+        "  onTheme() {},\n"
         "  token: () => '#888', isDark: () => false,\n"
         "  addLayer: (def) => { out.layers[def.id] = def; }, vis: (id, on) => { out.vis[id] = on; },\n"
         "  map: { addSource: (id, s) => { out.sources[id] = s; }, on() {}, getLayer: () => null,\n"
@@ -217,7 +218,7 @@ def test_aerial_basemap_only_with_a_basemaps_key(tmp_path, target, key):
     picker = dict(got["picker"])
     if target == "site" and not key:
         assert "linz-aerial" not in picker and "topo" not in picker
-        assert "bm-aerial" not in got["sources"] and got["vis"]["terrain"] and not got["vis"]["bm-aerial"]
+        assert "bm-aerial" not in got["sources"] and got["vis"]["terrain-nz"] and not got["vis"]["bm-aerial"]
     elif target == "site":
         assert picker["linz-aerial"] and picker["topo"]
         src = got["sources"]["bm-aerial"]
@@ -234,8 +235,8 @@ def test_aerial_basemap_only_with_a_basemaps_key(tmp_path, target, key):
     ("site", "DUMMY", {}, "bm-aerial"),                                   # a new visitor: the LINZ aerial photos
     ("site", "DUMMY", {"basemap": "terrain"}, "bm-aerial"),               # an old saved default, never picked
     ("site", "DUMMY", {"basemap": "topo", "basemapChosen": True}, "bm-topo"),   # a picked base map stays
-    ("site", "", {}, "terrain"),                                          # no key: no aerial, terrain
-    ("artifact", "", {}, "terrain"),
+    ("site", "", {}, "terrain-nz"),                                       # no key: no aerial, terrain
+    ("artifact", "", {}, "terrain-nz"),
 ])
 def test_default_basemap_is_linz_aerial_where_the_site_has_it(tmp_path, target, key, prefs, want):
     js = webapp.web_root().joinpath("pages/map/20-basemaps.js").read_text()
@@ -247,7 +248,7 @@ def test_default_basemap_is_linz_aerial_where_the_site_has_it(tmp_path, target, 
         "globalThis.window = { RF };\n"
         "globalThis.document = { querySelector: () => null };\n"
         f"const M = RF.mapkit = {{ prefs: Object.assign({{ basemap: 'terrain', catch: {{}} }}, {json.dumps(prefs)}),\n"
-        "  onRegion() {}, onTheme() {}, token: () => '#888', isDark: () => false, savePrefs() {},\n"
+        "  onData() {}, onIndex() {}, onTheme() {}, token: () => '#888', isDark: () => false, savePrefs() {},\n"
         "  addLayer() {}, vis: (id, on) => { out.vis[id] = on; },\n"
         "  map: { addSource() {}, on() {}, getLayer: () => null, getSource: () => null } };\n"
         f"(0, eval)({json.dumps(js)});\n"
@@ -264,7 +265,8 @@ def test_default_basemap_is_linz_aerial_where_the_site_has_it(tmp_path, target, 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
 def test_score_layer_colours_every_reach_from_one_expression(tmp_path):
     """pages/map/52-score.js: off by default, placed after Predicted runs; on, the model's percentiles go to MapLibre
-    once as a literal array indexed by the reach (no per-reach features); "From" makes lower reaches transparent and
+    once as a literal array indexed by the drawn reach (j; no per-reach features); "From" makes lower reaches
+    transparent and
     a tap on one is declined; a model switch repaints with that model's scores."""
     panel = webapp.web_root().joinpath("pages/map/30-panel.js").read_text()
     js = webapp.web_root().joinpath("pages/map/52-score.js").read_text()
@@ -279,11 +281,13 @@ def test_score_layer_colours_every_reach_from_one_expression(tmp_path):
         "  on: (e, f) => { handlers[e] = f; }, models: { get: (id) => ({ title: `${id}: test` }) },\n"
         "  data: { scores: async (r, m) => ({ pct: scores[m], role: null }) } };\n"
         "globalThis.window = { RF };\n"
-        "const feats = [0, 1, 2, 3].map((i) => ({ type: 'Feature', properties: { i, w: i / 3 }, geometry: null }));\n"
+        "const feats = [0, 1, 2, 3].map((i) => ({ type: 'Feature', properties: { rk: 0, i, j: i, w: i / 3 },\n"
+        "  geometry: null }));\n"
         "const layers = {};\n"
         "const M = RF.mapkit = { prefs: { layers: {}, colors: {} }, savePrefs() {}, layerInits: [],\n"
         "  card: { reach: () => ({ lines: [] }) },\n"
-        "  onRegion() {}, onTheme() {}, renderTree() {}, renderLegend() {}, updateNote() {},\n"
+        "  onData() {}, onTheme() {}, renderTree() {}, renderLegend() {}, updateNote() {},\n"
+        "  rk: () => 0, ridOf: () => 'r', has: () => true,\n"
         "  addLayer: (def) => { layers[def.id] = def; }, vis: (id, on) => { out.vis[id] = on; },\n"
         "  clickable: (c) => { out.clicks.push(c); }, reachFeature: (i) => ({ kind: 'reach', seg: i }),\n"
         "  map: { addSource: (id, s) => { out.sources[id] = s; }, getLayer: (id) => layers[id],\n"
@@ -297,7 +301,8 @@ def test_score_layer_colours_every_reach_from_one_expression(tmp_path):
         f"(0, eval)({json.dumps(js)});\n"
         "out.order = M.order.slice(); out.defaultOn = M.nodes.get('score').defaultOn;\n"
         "M.layerInits.forEach((f) => f());\n"
-        "M.ready = true; M.R = { id: 'r', segments: { g: [1, 1, 1, 1], reg: [1, 2, 3, 4] } };\n"
+        "M.ready = true; const R = { id: 'r', segments: { g: [1, 1, 1, 1], reg: [1, 2, 3, 4] } };\n"
+        "M.view = { regions: [R], version: 1 }; M.Rof = () => R;\n"
         "M.netData = { features: feats };\n"
         "const tick = () => new Promise((r) => setTimeout(r, 0));\n"
         "M.nodes.get('score').apply(); out.offVis = out.vis['score-line'];\n"
@@ -306,7 +311,8 @@ def test_score_layer_colours_every_reach_from_one_expression(tmp_path):
         "out.first = last(); out.lo = out.sources['src-score-lo'].n; out.onVis = out.vis['score-line'];\n"
         "const n0 = out.paint.length; M.nodes.get('score').apply(); out.repaints = out.paint.length - n0;\n"
         "M.prefs.score.min = 70; M.nodes.get('score').apply(); out.cut = last();\n"
-        "const c = out.clicks[0], hit = (i) => c.feature({ properties: { i } }, null, [{ properties: { i } }]);\n"
+        "const c = out.clicks[0], pr = (i) => ({ properties: { i, j: i, rk: 0 } });\n"
+        "const hit = (i) => c.feature(pr(i), null, [pr(i)]);\n"
         "out.tap = [hit(0), hit(3)];\n"
         "RF.state.model = 'v2'; handlers.model(); await tick(); out.v2 = last();\n"
         "const n1 = out.paint.length; RF.state.runParams = {}; handlers.runs(); await tick();\n"
@@ -320,15 +326,15 @@ def test_score_layer_colours_every_reach_from_one_expression(tmp_path):
     assert got["offVis"] is False and got["onVis"] is True
     assert got["lo"] == 2  # the zoomed-out source: reaches with w >= 0.422 (30 km²)
     let, var, value, ramp = got["first"]
-    assert let == "let" and var == "v" and value == ["at", ["get", "i"], ["literal", [10, 56, 71, 100]]]
+    assert let == "let" and var == "v" and value == ["at", ["get", "j"], ["literal", [10, 56, 71, 100]]]
     assert ramp == ["interpolate", ["linear"], ["var", "v"], 0, "#lo", 50, "#mid", 100, "#hi"]
     assert got["repaints"] == 0  # another layer toggled: same scores, same colours, nothing re-sent
     case = got["cut"][3]
     assert case[:3] == ["case", ["<", ["var", "v"], 70], "rgba(0,0,0,0)"] and case[3][3:5] == [70, "#lo"]
     assert got["tap"] == [None, {"kind": "reach", "seg": 3}]
-    assert got["v2"][2] == ["at", ["get", "i"], ["literal", [90, 80, 20, 0]]]
+    assert got["v2"][2] == ["at", ["get", "j"], ["literal", [90, 80, 20, 0]]]
     assert got["sameScores"] == 0  # new run-finder settings, same model percentiles: nothing repainted
-    assert got["wsum"][2] == ["at", ["get", "i"], ["literal", [5, 6, 7, 8]]]  # follows the ranking in use
+    assert got["wsum"][2] == ["at", ["get", "j"], ["literal", [5, 6, 7, 8]]]  # follows the ranking in use
 
 
 # Three rivers of six 250 m reaches: A big and steep, B smaller, C small and flat-sided (core/runs.js ranking test).
@@ -638,7 +644,7 @@ def test_access_layer_draws_restricted_roads_with_a_note(tmp_path):
         "  defineGroup() {}, defineLayer: (d) => { nodes[d.id] = d; }, isVisible: () => true, colorOf: () => '#000',\n"
         "  vis: (id, on) => { out.vis[id] = on; }, renderTree() {}, onTheme() {}, isDark: () => false,\n"
         "  clickable() {},\n"
-        "  onRegion() {}, addLayer: (d) => { out.layers[d.id] = d; },\n"
+        "  onData() {}, addLayer: (d) => { out.layers[d.id] = d; },\n"
         "  map: { addSource() {}, getLayer: (id) => out.layers[id], setPaintProperty() {},\n"
         "    setFilter: (id, f) => { out.filters[id] = f; },\n"
         "    getSource: () => ({ setData: (d) => { out.data = d; } }) } };\n"
