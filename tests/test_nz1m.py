@@ -224,6 +224,31 @@ def test_seam_fill_is_continuous_like_seam_correct():
     assert np.abs(z[:, 232:] - z8_2[:, 232:]).max() < 1e-4    # past the taper: the 8 m DEM
 
 
+def test_seam_fill_agrees_on_overlapping_boxes():
+    """rf-lxa.14: two tile boxes that overlap put the same fallback ground in their overlap, except within the
+    correction's reach (taper, band and smoothing: ~160 m here, ~1.2 km with the tile job's defaults) of either box's
+    own edge. A tile's core edge lies 3 km inside both boxes, so the two tiles' gap ground there is the same; where
+    they route a river differently across it, the cause is elsewhere in the boxes (their outlets), not the fallback."""
+    Hg, W, top_b = 1000, 200, 300                       # global grid (2 m); box A rows 0-700, box B rows 300-1000
+    r, c = np.mgrid[0:Hg, 0:W]
+    truth = (100 + 0.02 * r + 0.03 * c + 0.4 * np.sin(r / 7.0) + 0.3 * np.cos(c / 5.0)).astype(np.float32)
+    off = (2.0 + 1.5 * np.sin(r / 40.0) + 0.5 * np.cos(c / 13.0)).astype(np.float32)
+    z8 = (truth + off).reshape(Hg // 4, 4, W // 4, 4).mean(axis=(1, 3)).astype(np.float32)
+    gap = (c >= 60) & (c < 160) & (r >= 100) & (r < 900) & ((r // 60 + c // 50) % 3 != 0)   # LiDAR islands
+    fine = np.where(gap, np.nan, truth).astype(np.float32)
+    kw = dict(band_m=60, sigma_m=20, taper_m=120, work_m=10, edge_m=10, edge_band_m=40, chunk=64)
+    out = {}
+    for name, (a, b) in {"A": (0, 700), "B": (top_b, Hg)}.items():
+        z = fine[a:b].copy()
+        wc = np.where(np.isnan(z), 0, 100).astype(np.uint8)
+        st = N.seam_fill(z, wc, z8[a // 4:b // 4].copy(), **kw)
+        assert st["corrected"] and np.isfinite(z).all()
+        out[name] = z
+    d = np.abs(out["A"][top_b:] - out["B"][:700 - top_b])   # the overlap, global rows 300-700
+    assert d[100:300].max() < 1e-3                       # rows 400-600: 200 m or more from both box edges
+    assert d[:40].max() > 0.01 or d[-40:].max() > 0.01   # near a box edge the two boxes see different LiDAR
+
+
 @pytest.fixture(scope="module")
 def synth_tile(tmp_path_factory):
     z1, truth, z8, level = SY.terrain()
