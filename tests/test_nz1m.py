@@ -371,6 +371,10 @@ def test_outlet_check_drops_a_small_exit_that_takes_a_dammed_valley():
     unfit, log = N.outlet_check(z8, rec2, BOX4, no1m_share=lambda s: 0.25, **kw)
     assert unfit == [] and log[0]["takes"][0]["no1m_share"] == 0.25
     assert np.all(z8 == _valley8(dammed))                              # z8 is read only
+    # a 5 km2 stream there: the 2.8 km2 of core it takes may be its own catchment, so it is no capture
+    big = _rec2(VALLEY_REC2[:3] + [(4, -1, (1100, 3900), (1100, 4100), 5.0, 5.0)])
+    unfit, log = N.outlet_check(z8, big, BOX4, **kw)
+    assert unfit == [] and 2.0 < log[0]["takes"][0]["core_km2"] < 10.0
     # the same capture with the core south of the sill's crest: it takes nothing of the core, nothing to drop
     unfit, log = N.outlet_check(z8, rec2, BOX4, core=(1000.0, 1000.0, 3000.0, 1500.0), far_m=1000.0, core_km2=0.05)
     assert unfit == [] and log[0]["takes"][0]["core_km2"] == 0

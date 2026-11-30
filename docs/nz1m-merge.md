@@ -351,6 +351,59 @@ on 99,104 of them; `maf_m3s` of 40,715 by rounding). The shore rivers now end at
 288, 245, 217, 201 and 123 km2 outlets. Cells that drain into the lagoon or Okarito's holes without reaching a reach
 of 0.5 km2 add to `lost_km2` (e.g. `q15y12` 14.2 -> 49.7 km2).
 
+## The Pomahaka and the q08 flats (rf-lxa.15, rf-lxa.16, 2026-11-30)
+
+The last five unresolved exits, at two places, each with its own general rule:
+
+- **The Pomahaka (`q07y05` -> `q07y04`, 1,270 km2; rf-lxa.15): a tile rule, the outlet check.** A REC2 border outlet
+  is dropped when, on the 8 m DEM, it takes a big REC2 inflow out of the box far from where REC2 takes it, together
+  with part of the core beyond its own catchment, and lies on the fallback ([`nz1m-tile-job.md`](nz1m-tile-job.md),
+  "The outlet check"). In `q07y04` the 0.39 km2 stream's outlet on the north halo edge goes; the depression then
+  spills over the sill to the south, as in `q07y05`. The rule's national dry run (`nz1m outlets`, from the 8 m DEM,
+  REC2 and the 1 m border cells: 34 min) names **4 tiles**: `q07y04`, `q07y10` (the Makarora and Wilkin at the head
+  of Lake Wanaka), `q09y07` (the upper Taieri on the Maniototo), `q22y25` (the Turakina). All four had made the same
+  capture at 2 m: the captured inflow's path ran 155-4,975 cells before it left the box (the Pomahaka 485), now
+  965-19,158. The other two options would have changed far more tiles: REC2-guided conditioning of the fallback
+  every tile with fallback under a REC2 river (82 tiles have more than 100 km2 of fallback), a REC2-only rule for
+  streams that leave the box and come straight back 157-349 tiles.
+- **`q08y04` <-> `q08y03` (12.9 and 2.4 km2; rf-lxa.16): a merge rule, the tidal-flat stitch** (above, "The merge"
+  step 2). Both exits end on LiDAR flats at -0.8 to +0.5 m beside the lower Puerua, each tile box resolving the flat
+  towards its own outlets. `q08y04`'s exit (end -0.11 m) now links to `q08y03`'s Puerua about 1 km south-west (bottom -0.05 m), and
+  `q08y03`'s (-0.63 m) to `q08y04`'s reach 30 m on, which drains into the Puerua; both reach the sea at the Puerua's
+  outlet (311 km2). A tile rule for flats would have changed every coastal tile. No tile changes for it; nationally
+  the stitch tries exactly these two exits.
+
+**Run**: the four tiles again with the outlet check (247-337 s each, peak 7.19-7.37 GB, 13.5-34.8 MB; each dropped
+exactly the exit the dry run named), then the merge into a scratch folder (244 s, 4.1 GB), linked in by the finish
+([`nz1m-finish.md`](nz1m-finish.md)):
+
+| | before (rf-lxa.14) | after |
+|---|---:|---:|
+| reaches | 1,237,541 | 1,237,584 (the four tiles: 17,505 -> 17,548) |
+| unresolved exits inside the country (1 km2 or more) | 5 (4) | **0 (0)** |
+| links: edge / lake / REC2 relink / none | 10,656 / 143 / 38 / 5 | 10,658 / 143 / 38 / 0 |
+| stitches after the relink: receiving tile's routing / REC2 path / tidal flat | 34 / 5 / - | 32 / 3 / 2 |
+| outlets at a box edge (10 km2 or more) | 5 (2) | 0 (0) |
+| sea outlets (10 km2 or more) | 6,393 (1,049) | 6,393 (1,049) |
+| truncated (10 km2 or more) / open entries | 7 (0) / 4 | 7 (0) / 4 |
+| zero-length reaches dropped | 1,439 | 1,412 (the four tiles make none now) |
+| cycles | 0 | 0 |
+
+- **The Pomahaka** now flows south over the sill in `q07y04`: 1,117 km2 where it crosses the core edge (`q07y05`'s
+  channel, linked on the same cell), 1,254 km2 at the head of the sill (REC2 1,256), 1,277 at the 20 m drop (1,278),
+  1,614 below the Waipahi (1,625) and 2,059 where it joins the Clutha (2,073). Reaches matched to REC2's Pomahaka:
+  377 -> 545 (the lower river carried only its own area before, so REC2 did not name it), their area 0.997 x REC2's
+  (median), 99.3 % within 10 %. The Clutha below the confluence gains 1,275 km2: 20,789 km2 at the Matau branch's
+  mouth (REC2 20,571; it was 19,513).
+- **The Puerua** gains the two flats (+15 km2 below them).
+- **Outside the four tiles** every gid is kept (1,220,036). Areas change only in Otago: the Pomahaka and the Clutha
+  below it, the Puerua, two reaches of `q08y07` where the upper Taieri crosses the `q08y07` / `q09y07` edge back and
+  forth on the scroll plain (487.9 / 647.9 km2 -> 648.0 / 158.9: the same 648 km2 below, REC2 588) and 1,603 reaches
+  by less than 0.5 km2 (local areas of the re-run tiles). `down_gid` changes on 109 reaches (those that drain into a
+  re-run tile, whose reaches are numbered again, and the four links), `outlet_kind` on 4, `truncated` on none; the
+  REC2 match on 10 and the river name on 42; the median specific MAF that fills reaches with no REC1 match moves
+  slightly (`specific_maf` of 105,595 such reaches, `maf_m3s` of 66,666 by rounding).
+
 ## The issues this closes
 
 - **rf-t26.11** (big rivers ending at tile edges): built. One level and one outlet per lake, lakes as single nodes,
@@ -358,7 +411,8 @@ of 0.5 km2 add to `lost_km2` (e.g. `q15y12` 14.2 -> 49.7 km2).
   REC2) and every area of 10 km2 or more matches the single box within 0.33 %. It closes when the national run lands:
   then check the 26 outlets of `unresolved_gt200.csv` (Whanganui, Taupo, Ruamahanga, Hawea, Wakatipu, Te Anau) in
   `merge.json` (`unresolved_edge.inside` must be 0, `lakes.nodes`). Before the run: survey windows around Taupo and
-  Te Anau, whose holes are wider than a tile box.
+  Te Anau, whose holes are wider than a tile box. `unresolved_edge.inside` is 0 since rf-lxa.15 / rf-lxa.16
+  (2026-11-30, above).
 - **rf-33a.4** (REC2 agreement): (a) done: REC2 is matched along the network (`rec2_nzsegment`, `rec2_area_at_km2`),
   not snapped at the outlet: 83 % within 10 % (87 % tolerant) on x12y16, against 76 % (80 %) for today's 8 m with
   the same matcher. (b) Waiomou fixed (-34 % -> +5 %); Mangapapa -11 % (8 m -4 %), where REC2 disagrees with both DEMs
@@ -403,4 +457,8 @@ uv run river-finder nz1m merge q11y15 --out data/nz1m/merge_q11y15
 uv run python data/nz1m/analysis/ref_corner/ref_tile.py data/nz1m/analysis/ref_corner/qref     # reference (~6 min)
 uv run python data/nz1m/analysis/scripts/check_x12y16.py data/nz1m/merge_x12y16 \
     data/nz1m/analysis/ref_corner/qref data/nz1m/analysis/merge_x12y16.json
+# rf-lxa.15 / rf-lxa.16: the outlet check's dry run, the tiles it names, the national merge
+uv run river-finder nz1m outlets                              # every done tile (~35 min) -> analysis/outlets.json
+uv run river-finder nz1m tile q07y04 q07y10 q09y07 q22y25 --force
+uv run river-finder nz1m merge --out <scratch>/merge         # then nz1m finish --merge <scratch>/merge
 ```

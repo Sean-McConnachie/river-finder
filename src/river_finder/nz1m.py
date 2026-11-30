@@ -87,7 +87,7 @@ INFLOW_SNAP_M = 48.0        # REC2 inflows snap to the cell of largest area with
 CAPTURE_MIN_KM2 = 10.0      # outlet check (rf-lxa.15): REC2 inflow area an exit's outlet takes ...
 CAPTURE_RATIO = 2.0         # ... at least this x the exit's own REC2 area ...
 CAPTURE_FAR_M = 3000.0      # ... ending farther than this (the halo) from where the inflows' REC2 path leaves the box
-CAPTURE_CORE_KM2 = 1.0      # ... while it also takes this much of the core ...
+CAPTURE_CORE_KM2 = 1.0      # ... while it also takes this much of the core (and ratio x its own area) ...
 CAPTURE_FALLBACK = 0.5      # ... and this share of its outlet cells is on the 8 m fallback
 CAPTURE_ROUNDS = 4
 
@@ -1220,8 +1220,10 @@ def outlet_check(z8: np.ndarray, rec2, box, core=None, no1m_share=None, cell: fl
     - REC2 inflows of at least ``min_km2`` and ``ratio`` x the exit's own REC2 area that REC2 takes out of the box (or
       to the sea) more than ``far_m`` from there: a small stream that leaves the box takes a big river out of it, far
       from the river's own way out (two streams that leave side by side are no capture), and
-    - at least ``core_km2`` of the core: the capture reaches into the tile's own cells (an inflow that a stream
-      takes straight back out where it enters, in the halo, changes nothing the tile keeps), and
+    - at least ``core_km2`` of the core, and ``ratio`` x the exit's own REC2 area: the capture reaches into the
+      tile's own cells, beyond what the stream's own catchment can hold (an inflow that a stream takes straight back
+      out where it enters, in the halo, changes nothing the tile keeps; a stream whose own catchment reaches into
+      the core takes that part of the core by right), and
     - when ``no1m_share`` is given (``nzsegment -> share``): at least ``fallback`` of the exit's 2 m outlet cells
       have no 1 m LiDAR and are land in the 8 m DEM (the 8 m fallback). The check works on the contour DEM, which is
       the tile's ground only there; where the outlet is on LiDAR the tile's own 2 m routing decides (the 8 m DEM
@@ -1303,7 +1305,7 @@ def outlet_check(z8: np.ndarray, rec2, box, core=None, no1m_share=None, cell: fl
                           "inflows": [{"nzsegment": s, "km2": round(a, 2),
                                        "rec2_exit_m": round(dd) if math.isfinite(dd) else None}
                                       for s, a, dd in took[k] if dd > far_m and a >= 1.0]})
-            if far[k] >= min_km2 and far[k] >= ratio * ex[k][1] and kc >= core_km2:
+            if far[k] >= min_km2 and far[k] >= ratio * ex[k][1] and kc >= max(core_km2, ratio * ex[k][1]):
                 fs = 1.0 if no1m_share is None else float(no1m_share(ex[k][0]))
                 takes[-1]["no1m_share"] = round(fs, 3)
                 if fs >= fallback:

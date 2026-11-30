@@ -42,7 +42,8 @@ One tile is a 32 km core on the national grid (`nz.X0`, `nz.Y0`) with a 3 km hal
    (rf-lxa.14, [`nz1m-merge.md`](nz1m-merge.md)).
 4. A **float32 copy** of this DEM is kept: the router fills in place, and gorge depth and the 152-500 m part of the
    sections read the unfilled DEM.
-5. **Route** at 2 m (`lidarpipe.route_lean`, REC2 border outlets), **accumulate** as uint32 cell counts, add the
+5. **Route** at 2 m (`lidarpipe.route_lean`, REC2 border outlets, less the exits the outlet check finds unfit: below
+   and "The outlet check"), **accumulate** as uint32 cell counts, add the
    REC2 inflows at the box edge along their paths (held sparsely), take channels of 0.5 km2 and cut reaches every
    ~250 m of 20 m-smoothed length. A link of 3-6 path cells (its cells and the confluence cell below) takes the
    length of the cell path: the moving average would put all its vertices on one point, a reach of length 0 with no
@@ -230,6 +231,70 @@ Reaches on a filled hole have no 1 m station nearby, so `lidar_share` is low. Si
 `tile.json` now also holds its polygon (`wkt`, the 10 m cells) and `touches_box`; flattened water below 1 m is listed
 under `tidal`, not as a lake. `nz1m lakes survey` gives the polygons of tiles that ran before (rf-lxa.5).
 
+## The outlet check (rf-lxa.15, 2026-11-30)
+
+A box has no outlet but the sea and its REC2 border outlets: the box-edge cells within 96 m of where a REC2 reach
+leaves the box. On the 8 m fallback a small one can take a big river. **The Pomahaka in `q07y04`** (no LiDAR;
+[`nz1m-merge.md`](nz1m-merge.md), rf-lxa.14): the contour DEM spreads the 120 m contour across the valley floor as a
+6.5 km sill (118.6-120.1 m) with a closed depression behind it (109.6 m), and the lowest way out of the depression
+was the outlet of a 0.39 km2 stream (REC2 14293273) that leaves the box through its north halo edge at 118.58 m and
+comes straight back in to join the river. `q07y04` sent the river's 1,105 km2 REC2 inflow, and its own valley floor
+from the core edge to the sill's crest, back out of the box there; `q07y05`, whose box ends on the sill, sent the
+river south. Each tile was right for its own box, so the edge stayed unresolved (1,270 km2).
+
+**The rule** (`nz1m.outlet_check`, run after the fallback, before the route). The box's 8 m DEM is routed with the
+REC2 border outlets (`nz.border_exits`) and every REC2 inflow is followed to where its path ends. An exit is no
+outlet when its outlet cells take
+
+- REC2 inflows of 10 km2 or more, and at least twice the exit's own REC2 area, that REC2 takes out of the box (or to
+  the sea) more than 3 km (the halo) from there: a small stream takes a big river out of the box far from the
+  river's own way out (two streams that leave side by side are no capture);
+- at least 1 km2 of the core, and at least twice the exit's own area: the capture reaches into the tile's own cells
+  beyond what the stream's own catchment can hold (an inflow taken straight back out where it enters changes
+  nothing the tile keeps; a stream whose own catchment reaches into the core takes that part by right);
+- and at least half of its 2 m outlet cells are on the 8 m fallback (no 1 m data after the stream, land in the 8 m
+  DEM): the check works on the contour DEM, which is the tile's ground only there.
+
+The unfit exits are dropped and the 8 m box is routed again (up to 4 rounds); the 2 m route then runs without them
+(`nz.border_outlets(..., exclude=...)`). `tile.json` `outlet_check` holds the unfit exits and, per round, every exit
+that takes a far inflow of 1 km2 or more (inflows, core km2, fallback share). Cost: one 8 m route of 22.6 M cells per
+round, 13-16 s; no memory peak (3.1 GB at that point).
+
+**Every tile's answer without running it.** The check reads only the 8 m DEM, REC2 and (for an exit that passes the
+first two tests) the 1 m mosaic's cells on the box border, so `river-finder nz1m outlets [qid ...]` runs it for every
+done tile (3 workers, < 1 GB each; 378 tiles in 34 min) and lists the tiles whose unfit exits differ from what they
+ran with (`tile.json`; a tile run before the check ran with none) -> `data/nz1m/analysis/outlets.json`.
+
+| stage of the national dry run | tiles | |
+|---|---:|---|
+| an exit passes the inflow test and takes 1 km2 of core | 44 | mostly on LiDAR: the Canterbury braided plains (`q12y12`: 3,482 km2 of core out through an 8 km2 stream on the 8 m DEM), coastal flats (`q08y03`: 707 km2 through a 0.37 km2 stream on the Clutha delta), river flats |
+| ... and the core taken is more than twice its own area | 39 | `q04y08`'s Nurse Creek (19.7 km2) took 18.6 km2 of core: its own catchment; dropping it pushed the capture to the next stream for four rounds |
+| ... and its outlet is on the fallback (the rule) | **4** | every other candidate's outlet is on LiDAR (share 0.0; the four: 1.0) |
+
+| tile | unfit exit (REC2 km2) | REC2 inflows it took (km2) | from REC2's own exit | core taken |
+|---|---|---|---:|---:|
+| `q07y04` | 14293273 (0.39), north halo edge | 1,181: the Pomahaka (1,106) and its side streams | 26 km | 49.3 km2 |
+| `q07y10` | 14176543 (11.9), west edge | 782: the Makarora (449), Wilkin (276), Craigie Burn (46) at the head of Lake Wanaka | 20 km | 86.9 km2 |
+| `q09y07` | 14249789 (3.9), west edge | 576: the upper Taieri on the Maniototo (the Logan Burn's outlet, 147 km2, takes it next: its 61 km2 of core is within its own area, so it stays) | 21 km | 50.5 km2 |
+| `q22y25` | 7226052 (0.52), north edge | 774: the Turakina | 16 km | 5.1 km2 |
+
+Each takes one round (the 8 m box routed twice). **The four tiles were run again** (247-337 s, peak 7.19-7.37 GB,
+13.5-34.8 MB). Each dropped exactly the exit the dry run named, and each had made the same capture at 2 m: the
+captured inflow's path ran 155-4,975 cells before it left the box, and now 965-19,158 (the Pomahaka 485 -> 19,158:
+over the sill, through the core, to the Clutha; the Makarora 4,975 -> 15,128; the Turakina 155 -> 11,044). In
+`q09y07` the Taieri's path now runs about 2 km further before it leaves the box: on the 8 m DEM the Logan Burn's
+outlet takes it next, which the rule keeps (the 61 km2 of core it takes is within its own 147 km2); the merge links
+the Taieri across that edge as before. Core reaches: 4,256 -> 4,272, 3,652 -> 3,653, 4,835 -> 4,834, 4,789 -> 4,789.
+The merge with them: [`nz1m-merge.md`](nz1m-merge.md) ("The Pomahaka and the q08 flats").
+
+**Chosen over** the other two rf-lxa.15 options, by their national dry runs (REC2 and the tiles' records only):
+REC2-guided conditioning of the fallback (a running minimum burnt along larger REC2 reaches) changes the ground of
+every tile with fallback under a REC2 river (105 tiles have more than 1 km2 of fallback, 82 more than 100 km2) and
+cuts trenches along REC2 lines that do not follow the contour DEM's floors; a REC2-only seed rule ("a REC2 exit whose
+path comes straight back into the box is no outlet": the 0.39 km2 stream re-enters 65 m on) changes the outlets of
+349 tiles, and 157 even when narrowed to streams that rejoin a river ten times their size and 100 km2 or more within
+500 m: transit exits are everywhere along box edges and nearly all are harmless.
+
 ## Deviations from the spec, and why
 
 - **`segments_core.gpkg` does not repeat the `x1_*` fields.** The 119 section summaries are in `x1_reach.arrow`
@@ -271,4 +336,5 @@ uv run pytest -q tests/test_nz1m.py
 uv run river-finder nz1m plan
 uv run river-finder nz1m tile q11y15 q24y33 q25y32     # ~6 min and < 8 GB each, ~50 MB each
 uv run river-finder nz1m check q11y15 q24y33 q25y32    # + data/nz1m/analysis/estimate.json
+uv run river-finder nz1m outlets                       # the outlet check of every done tile (rf-lxa.15, ~35 min)
 ```
