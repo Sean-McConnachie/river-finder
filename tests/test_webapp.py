@@ -586,3 +586,85 @@ def test_write_geology_writes_the_national_regions(tmp_path, monkeypatch):
     bed = np.frombuffer(b, "u1", 3, next(x["off"] for x in ot["fields"] if x["k"] == "bed"))
     assert [ot["classes"][i][0] if i < 255 else None for i in bed] == ["U_glacial", "U_alluvial", None]  # viewer order
     assert "granite" not in ot["rocks"] and "pelite" in ot["rocks"] and "Holocene river deposits" in wc["units"]
+
+
+def _access_frame():
+    import geopandas as gpd
+    from shapely.geometry import LineString
+
+    rows = [("road", "primary", "SH 1"), ("restricted", "service", ""), ("restricted", "unclassified", "Farm Road"),
+            ("road", "unclassified", "Farm Road"), ("track", "track", ""), ("foot", "path", "Ridge Track"),
+            ("road", "service", ""), ("foot", "footway", "")]
+    lines = [LineString([(1_800_000 + 100 * i, 5_800_000), (1_800_050 + 100 * i, 5_800_000)]) for i in range(len(rows))]
+    return gpd.GeoDataFrame({"cls": [r[0] for r in rows], "osm_class": [r[1] for r in rows],
+                             "name": [r[2] for r in rows], "osm": [f"w{i}" for i in range(len(rows))]},
+                            geometry=lines, crs=2193)
+
+
+def test_access_lines_keep_restricted_roads_as_their_own_class():
+    """webdata.access_lines: restricted roads (private, permit-only ...) get class index 3, after the three
+    older classes; unnamed restricted service roads are dropped like public ones; a restricted and a public
+    road with the same name are not merged."""
+    from river_finder.webdata import access_lines
+
+    out = access_lines(_access_frame())
+    assert out["classes"] == ["road", "track", "foot", "restricted"]
+    got = sorted((out["classes"][k], out["names"][n] if n >= 0 else "", m) for k, n, m, o, flat in out["lines"])
+    assert got == [("foot", "Ridge Track", 0), ("restricted", "Farm Road", 0), ("road", "Farm Road", 0),
+                   ("road", "SH 1", 1), ("track", "", 0)]
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
+def test_access_layer_draws_restricted_roads_with_a_note(tmp_path):
+    """pages/map/80-access.js reads webdata.access_lines output: class 3 goes to its own layer ("Private or
+    permit-only road", long dashes) with its own count, label filter and details note; unknown classes are skipped."""
+    from river_finder.webdata import access_lines
+
+    data = access_lines(_access_frame())
+    data["lines"].append([7, -1, 0, -1, [175.0, -39.0, 175.1, -39.0]])   # a class this page does not know
+    js = webapp.web_root().joinpath("pages/map/80-access.js").read_text()
+    (tmp_path / "run.mjs").write_text(
+        "const out = { layers: {}, data: null, filters: {}, vis: {} };\n"
+        f"const DATA = {json.dumps(data)};\n"
+        "globalThis.fetch = async () => ({ ok: true, json: async () => DATA });\n"
+        "const det = {}, nodes = {};\n"
+        "const el = (tag, a, ...kids) => ({ tag, ...(a || {}), kids });\n"
+        "const util = { el, fmt: { coord: () => '' }, icon: () => '', copyable: (t) => t, toNZTM: () => [0, 0] };\n"
+        "const RF = { util,\n"
+        "  credits: { map: { osm: '' } }, detail: { register: (k, f) => { det[k] = f; } },\n"
+        "  data: { entry: () => ({ title: 'Region' }) }, go() {} };\n"
+        "globalThis.window = { RF };\n"
+        "const M = RF.mapkit = { layerInits: [], geometry: {}, card: {}, FONT_LABEL: [],\n"
+        "  defineGroup() {}, defineLayer: (d) => { nodes[d.id] = d; }, isVisible: () => true, colorOf: () => '#000',\n"
+        "  vis: (id, on) => { out.vis[id] = on; }, renderTree() {}, onTheme() {}, isDark: () => false,\n"
+        "  clickable() {},\n"
+        "  onRegion() {}, addLayer: (d) => { out.layers[d.id] = d; },\n"
+        "  map: { addSource() {}, getLayer: (id) => out.layers[id], setPaintProperty() {},\n"
+        "    setFilter: (id, f) => { out.filters[id] = f; },\n"
+        "    getSource: () => ({ setData: (d) => { out.data = d; } }) } };\n"
+        f"(0, eval)({json.dumps(js)});\n"
+        "M.layerInits.forEach((f) => f());\n"
+        "M.ready = true; M.R = { id: 'r' };\n"
+        "nodes['acc-road'].apply(); await new Promise((r) => setTimeout(r, 0));\n"
+        "out.kinds = out.data.features.map((f) => f.properties.k).sort();\n"
+        "const counted = Object.entries(nodes).filter(([, n]) => n.count);\n"
+        "out.counts = Object.fromEntries(counted.map(([id, n]) => [id, n.count()]));\n"
+        "out.legend = Object.fromEntries(Object.entries(nodes).map(([id, n]) => [id, n.legend || null]));\n"
+        "out.restrictedFilter = out.layers['acc-restricted-line'].filter;\n"
+        "out.dash = out.layers['acc-restricted-line'].paint['line-dasharray'];\n"
+        "const f = { kind: 'restricted', region: 'r', name: 'Farm Road', named: true, osm: 'w2',\n"
+        "  lat: -39, lon: 175 };\n"
+        "const d = det.restricted(f, { actions: { append() {} }, close() {} });\n"
+        "out.eyebrow = d.eyebrow; out.note = d.body[0].text; out.card = M.card.restricted(f).eyebrow;\n"
+        "console.log(JSON.stringify(out));\n")
+    r = subprocess.run(["node", str(tmp_path / "run.mjs")], capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    got = json.loads(r.stdout)
+    assert got["kinds"] == [0, 0, 1, 2, 3]
+    assert got["counts"] == {"acc-road": 2, "acc-restricted": 1, "acc-track": 1, "acc-foot": 1}
+    assert got["legend"]["acc-restricted"] == "Private or permit-only road (long dashes)"
+    assert got["legend"]["acc-track"] == "4WD track or closed road (dashed)"
+    assert got["restrictedFilter"] == ["==", ["get", "k"], 3] and got["dash"] == [6, 1.5]
+    assert got["filters"]["acc-label"][2] == ["in", ["get", "k"], ["literal", [0, 3, 1, 2]]]
+    assert got["eyebrow"] == got["card"] == "Private or permit-only road"
+    assert "Ask permission" in got["note"]

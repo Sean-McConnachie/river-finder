@@ -19,7 +19,7 @@ what the law says, so that the other country files have a reference to compare a
 | Piece | Where | What it does | Lesson for other countries |
 |---|---|---|---|
 | Access classes | `src/river_finder/external.py:45-49` | Overture `transportation/segment`, subtype `road` only. `road` = motorway … service + unknown; `track` = `track`; `foot` = path, footway, bridleway, steps, cycleway, pedestrian | The classes are OSM highway classes, not legal access. `track` mixes public 4WD roads, forestry roads and farm tracks. |
-| Private rule | `external.py:53`, `:114-121` (`_private`) | A road-class segment becomes `track` when it has an `access_restrictions` entry with `access_type = denied`, no `when.during`, no `when.heading`, and a motor mode (none, `motor_vehicle`, `vehicle`, `car`; `motorcar` is not an Overture mode) | It reads only the `denied` entry. It does not check later `allowed` entries (`using: at_destination`, `to_farm`, `for_forestry`; `recognized: as_permitted`). It also skips conditional (`during`) closures. See section 5. |
+| Private rule | `external.py:53`, `:114-121` (`_private`) | A road-class segment becomes `track` when it has an `access_restrictions` entry with `access_type = denied`, no `when.during`, no `when.heading`, and a motor mode (none, `motor_vehicle`, `vehicle`, `car`; `motorcar` is not an Overture mode) | It reads only the `denied` entry. It does not check later `allowed` entries (`using: at_destination`, `to_farm`, `for_forestry`; `recognized: as_permitted`). It also skips conditional (`during`) closures. See section 5. **Fixed 2026-11-30 (rf-hyg.14):** `external.access_class` reads `allowed` exceptions and adds a `restricted` class (private, permit-only, destination); see docs/data-sources.md, "Road access classes". |
 | Columns read | `external.py:155-156` | `subtype, class, names, access_restrictions, sources, geometry, bbox` | Overture segments have **no `source_tags`**. The schema has no `osmPropertiesContainer` for segments (V: `OvertureMaps/schema` `transportation/segment.yaml`, main branch, 2026-11-29). So OSM `tracktype`, `4wd_only`, `smoothness`, `sac_scale`, `seasonal` and gates on ways are not available. Only `access_restrictions`, `road_surface`, `road_flags` and `subclass` are. |
 | Distances | `external.py:176-187` (`reach_access`) | Nearest line of each class to **any point** of the reach line, capped at `MAX_DIST` 20 km (`:50`) | Distance is "as the crow flies" to the reach. It is not a legal route, it ignores land tenure, and it ignores which bank. |
 | Viewer blob | `external.py:313-326` | 3 × uint16 (10 m units) + uint8 falls count + uint8 tallest fall | Easy to extend with a status byte per reach (see main report section 1). |
@@ -119,6 +119,12 @@ other countries reverse this: liability is higher and paddling itself can be ill
    plus `allowed` with `using: at_destination`, and it then becomes `track`. That is wrong legally, though
    rare in NZ (U: the encoding needs a check on real Overture rows).
 4. Conditional and seasonal closures (`when.during`) are skipped, so the segment stays `road`.
+
+   *Update 2026-11-30 (rf-hyg.14):* items 3 and 4 are fixed. Overture writes `access=private` as a lone
+   `allowed` rule with `recognized: [as_private]` (45,796 NZ road segments) and `access=destination` as
+   `allowed` with `using: [at_destination]`, with no `denied` before them, so the old rule called them
+   public roads; they are now `restricted`. The 188 main-road "tracks" were mostly height and weight limits
+   (`when.vehicle`). Time-window rules stay `road` on purpose. Numbers: docs/data-sources.md, "Road access classes".
 5. All `highway=track` lines are shown as "4WD or private road". Many are public gravel roads or forest
    roads, and many forestry roads are private with no tag at all.
 6. Foot distances include urban footways and sidewalks, so a reach in town looks well served.
@@ -136,6 +142,7 @@ other countries reverse this: liability is higher and paddling itself can be ill
 4. Should the NZ disclaimer mention rāhui and DOC alerts explicitly?
 5. Fix the two classification gaps (`allowed` overrides; conditional closures) in NZ before porting, so
    that every country shares one rule?
+   *Done 2026-11-30 (rf-hyg.14): `external.access_class` is the shared rule; conditional closures stay `road`.*
 
 ## 7. Sources (accessed 2026-11-29)
 

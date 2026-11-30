@@ -434,7 +434,8 @@ the Overture Maps GeoParquet release on S3 (no key; ~30 s). `river-finder extern
 gives every reach (1.1 M national + the three 5 m areas):
 
 - `d_road_m`: distance to the nearest public road (OSM motorway to service; capped at 20 km);
-- `d_track_m`: nearest 4WD track or road closed to motor vehicles (`access=private`/`no`);
+- `d_track_m`: nearest 4WD track, road closed to motor vehicles (`access=no`) or private / permit-only road
+  (`access=private`/`permit`/`destination` ...; the rule since 2026-11-30 is in `docs/data-sources.md`, "Road access classes");
 - `d_foot_m`: nearest path, footway, bridleway or cycleway (most DOC tracks);
 - `falls_n`, `falls_max_h_m`: waterfalls within 100 m of the reach line, tallest mapped height.
 

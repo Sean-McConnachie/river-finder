@@ -6,18 +6,24 @@ Overture passes OSM tags through (``source_tags``), and most NZ waterfalls in OS
 LINZ Topo50 import (``ref:linz:place_id``, ``height``). Licence: ODbL, "© OpenStreetMap
 contributors" (Overture Maps Foundation).
 
-Files in ``data/nz/``:
+Files in the national root (``nz_dir()``):
 
 | file | contents |
 |---|---|
 | ``waterfalls.gpkg`` | waterfall points and rapids (``kind``), name, height in m where mapped |
-| ``access.gpkg`` | road, 4WD/private and foot-track lines (``cls``) |
+| ``access.gpkg`` | road, restricted, track and foot lines (``cls``; ``rules``: the Overture access rules as JSON) |
 | ``external.pkl`` | per reach, in ``national_table`` row order: distance to each access class, falls |
 | ``waterfall_check.json`` | do the terrain features find the mapped waterfalls? |
 
+Line classes (``access_class``): ``road`` (open to the public by car), ``restricted`` (a road-class line that
+cars may use only for some people or purposes: private, permit, destination, customers, deliveries, farm or
+forestry), ``track`` (OSM ``highway=track``, and road-class lines closed to the public's motor vehicles) and
+``foot``. Access never enters a ranking: the distances are information for the person reading the map.
+
 Viewer files, per region (reach order = the viewer's): ``<id>_x.txt`` (base64 of three uint16
-distances in 10 m units: road, 4WD or private road, foot track; then uint8 waterfall count and
-uint8 tallest mapped height in m) and ``<id>_falls.json`` (points for the map: ``[lon, lat, name,
+distances in 10 m units: public road, 4WD track or closed / private road (``track`` and ``restricted``
+lines), foot track; then uint8 waterfall count and uint8 tallest mapped height in m) and
+``<id>_falls.json`` (points for the map: ``[lon, lat, name,
 height m | null, reach | -1, "w" | "r", osm id ("n123"), height from LINZ Topo50 (0/1), rapid grade,
 {c: wikimedia_commons, i: image, w: wikidata, p: wikipedia}]``).
 """
@@ -48,11 +54,18 @@ ROAD = {"motorway", "trunk", "primary", "secondary", "tertiary", "unclassified",
         "living_street", "service", "unknown"}
 TRACK = {"track"}
 FOOT = {"path", "footway", "bridleway", "steps", "cycleway", "pedestrian"}
-CLASSES = ("road", "track", "foot")      # track = 4WD tracks and roads closed to the public
+CLASSES = ("road", "track", "foot")      # distance classes (d_<class>_m); track = 4WD tracks, closed and private roads
+LINE_CLASSES = ("road", "restricted", "track", "foot")   # cls in access.gpkg
+DIST_LINES = {"road": ("road",), "track": ("track", "restricted"), "foot": ("foot",)}   # line classes per distance
+MAJOR = {"motorway", "trunk", "primary", "secondary"}    # never a track unless closed to every motor vehicle
 MAX_DIST = 20_000.0                       # m; further than this is stored as MAX_DIST
 SNAP_M = 100.0                            # waterfall to reach centreline
 NEAR_M = 2000.0                           # falls and rapids this close to a region's reaches go on its map
-_MOTOR = {None, "motor_vehicle", "vehicle", "car", "motorcar"}
+# Overture travel modes that cover a member of the public in a car, by how specific they are (as in OSM, where
+# motorcar=* beats motor_vehicle=*, which beats vehicle=*, which beats access=*; a rule with no mode is access=*)
+_CAR = {"vehicle": 1, "motor_vehicle": 2, "car": 3}
+_OTHER_MOTOR = {"truck", "motorcycle", "bus", "hgv", "hov", "emergency"}
+MIN_RANGE = 0.5                           # a rule on part of a segment (``between``) counts if it covers half of it
 
 
 def _read(typ: str, columns: list[str], log=print):
@@ -113,18 +126,81 @@ def falls_frame(t) -> gpd.GeoDataFrame:
     return gpd.GeoDataFrame(rows, geometry=geom.to_numpy(), crs=EPSG)
 
 
-def _private(restr) -> bool:
+def _clean(restr) -> list[dict]:
+    """Overture access rules without the null fields (``when`` keeps only the scopes that are set)."""
+    out = []
     for a in restr or []:
-        w = a.get("when") or {}
-        modes = w.get("mode") or [None]
-        if (a.get("access_type") == "denied" and not w.get("during") and not w.get("heading")
-                and any(m in _MOTOR for m in modes)):
-            return True
-    return False
+        r = {k: v for k, v in a.items() if v is not None and k != "when"}
+        w = {k: v for k, v in (a.get("when") or {}).items() if v is not None}
+        out.append(r | ({"when": w} if w else {}))
+    return out
+
+
+def motor_access(restr) -> str:
+    """Motor access for the public on a road segment, from its Overture ``access_restrictions``.
+
+    Returns ``"open"`` (nothing closes the road to a member of the public in a car), ``"restricted"`` (cars only
+    for some people or purposes: private, permit, destination, customers, deliveries, farm, forestry, employees
+    ...), ``"no_public"`` (cars denied, but another motor mode such as buses, HOV or trucks allowed) or
+    ``"closed"`` (motor vehicles denied with no exception at all).
+
+    Rules are read like the OSM tags they come from: each rule that covers a car sets the state of its mode
+    level (``car`` > ``motor_vehicle`` > ``vehicle`` > no mode), a later rule replaces an earlier one at the same
+    level, and the most specific level set decides. An ``allowed`` / ``designated`` rule with ``using`` or
+    ``recognized`` is a group exception: the public is not allowed. It counts at the most specific level that a
+    rule before it denies, since the last matching rule wins in Overture (``denied`` for ``motor_vehicle``, then
+    ``allowed`` for ``at_destination``, is "no motor vehicles except to destination"). Overture writes OSM
+    ``access=private`` as a lone ``allowed`` rule with ``recognized: [as_private]`` and ``access=destination``
+    as ``allowed`` with ``using: [at_destination]``, with no denial before them; both are ``restricted``.
+
+    Not counted: denials with a time window (``during``) or for one direction (``heading``: one-way roads),
+    rules for vehicles over a size or weight (``vehicle``), rules for other modes only (``hgv``, ``motorcycle``,
+    ``bus``, ``foot`` ...), denials for a group, and rules on less than ``MIN_RANGE`` of the segment
+    (``between``). An ``allowed`` rule with a time window counts (the road is open at those times).
+    """
+    state: dict[int, str] = {}
+    other = False
+    for a in _clean(restr):
+        w = a.get("when", {})
+        rng = a.get("between")
+        if (rng is not None and rng[1] - rng[0] < MIN_RANGE) or w.get("vehicle"):
+            continue
+        allow = a.get("access_type") in ("allowed", "designated")
+        group = bool(w.get("using") or w.get("recognized"))
+        if not allow and (group or w.get("during") or w.get("heading")):
+            continue
+        modes = w.get("mode")
+        level = max((_CAR[m] for m in modes if m in _CAR), default=None) if modes else 0
+        if level is None:   # other modes only: an exception for buses, trucks ... is not one for the public
+            other |= allow and not group and bool(_OTHER_MOTOR.intersection(modes))
+        elif not allow:
+            state[level] = "deny"
+        elif not group:
+            state[level] = "allow"
+        else:
+            state[max([level] + [k for k, v in state.items() if v == "deny"])] = "group"
+    top = state[max(state)] if state else "allow"
+    if top == "allow":
+        return "open"
+    if top == "group":
+        return "restricted"
+    return "no_public" if other else "closed"
+
+
+def access_class(osm_class: str, restr) -> str:
+    """``road``, ``restricted`` or ``track`` for a road-class segment (``motor_access``). A main road
+    (``MAJOR``) becomes a track only when it is closed to every motor vehicle."""
+    m = motor_access(restr)
+    if m == "restricted":
+        return "restricted"
+    if m == "closed" or (m == "no_public" and osm_class not in MAJOR):
+        return "track"
+    return "road"
 
 
 def access_frame(t) -> gpd.GeoDataFrame:
-    """Road / track / foot lines from an Overture ``transportation/segment`` table."""
+    """Road / restricted / track / foot lines from an Overture ``transportation/segment`` table, with the
+    access rules as compact JSON (``rules``, "" when there are none)."""
     cls = t["class"].to_pylist()
     sub = t["subtype"].to_pylist()
     restr = t["access_restrictions"].to_pylist()
@@ -133,7 +209,7 @@ def access_frame(t) -> gpd.GeoDataFrame:
         if s != "road":
             out.append(None)
         elif c in ROAD:
-            out.append("track" if _private(r) else "road")
+            out.append(access_class(c, r))
         elif c in TRACK:
             out.append("track")
         elif c in FOOT:
@@ -143,9 +219,10 @@ def access_frame(t) -> gpd.GeoDataFrame:
     keep = [i for i, c in enumerate(out) if c]
     names = t["names"].to_pylist()
     srcs = t["sources"].to_pylist() if "sources" in t.column_names else [None] * len(cls)
+    rules = [json.dumps(_clean(restr[i]), separators=(",", ":")) if restr[i] else "" for i in keep]
     g = gpd.GeoDataFrame({"cls": [out[i] for i in keep], "osm_class": [cls[i] for i in keep],
                           "name": [(names[i] or {}).get("primary") or "" for i in keep],
-                          "osm": [_record(srcs[i]).split("@")[0] for i in keep]},
+                          "osm": [_record(srcs[i]).split("@")[0] for i in keep], "rules": rules},
                          geometry=_geoms(t.take(keep)).to_numpy(), crs=EPSG)
     return g
 
@@ -176,11 +253,12 @@ def load(name: str) -> gpd.GeoDataFrame:
 
 # ---------------------------------------------------------------------------- per reach
 def reach_access(lines: gpd.GeoSeries, access: gpd.GeoDataFrame) -> pd.DataFrame:
-    """Distance (m) from each reach line to the nearest road, 4WD/private road and foot track."""
+    """Distance (m) from each reach line to the nearest public road, 4WD track or closed / private road
+    (``DIST_LINES``) and foot track."""
     out = {}
     lines = lines.to_numpy()
     for c in CLASSES:
-        tree = shapely.STRtree(access.geometry[access["cls"] == c].to_numpy())
+        tree = shapely.STRtree(access.geometry[access["cls"].isin(DIST_LINES[c])].to_numpy())
         (src, _), dist = tree.query_nearest(lines, max_distance=MAX_DIST, return_distance=True,
                                              all_matches=False)
         d = np.full(len(lines), MAX_DIST)

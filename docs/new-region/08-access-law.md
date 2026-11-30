@@ -39,7 +39,7 @@ fields is new.
 | Field | Type | Why | NZ today |
 |---|---|---|---|
 | Access-line class | enum `road`, `track`, `foot` | Map layer; distances | `external.py:45-49`, `:124-148`; `webdata.py:318-361` |
-| Access restriction per line | compact code: motor public / private / destination / agricultural-forestry / no motor / foot banned | Correct labels (a German farm track is not a "4WD or private road"); correct distances | Collapsed into `track` by `_private()` (`external.py:114-121`); not sent to the map |
+| Access restriction per line | compact code: motor public / private / destination / agricultural-forestry / no motor / foot banned | Correct labels (a German farm track is not a "4WD or private road"); correct distances | Collapsed into `track` by `_private()` (`external.py:114-121`); not sent to the map. Since 2026-11-30: `road` / `restricted` / `track` per line (`external.access_class`), on the map |
 | Conditional access | opening-hours string (Overture `when.during`) | Seasonal road closures (Victorian high country), nesting-season path closures | Skipped (`external.py:118`) |
 | Road surface | Overture `road_surface` enum (`paved`, `unpaved`, `gravel`, `dirt` …) | 2WD vs 4WD access | Not read (`external.py:155-156`) |
 | Gates | point; class (`gate`, `lift_gate`, `swing_gate` …) and access | Locked gates on management trails and in water catchments | None. Overture `base/infrastructure` subtype `barrier` has them (V, schema). |
@@ -81,7 +81,7 @@ Full detail: [`countries/new-zealand/08-access-law.md`](countries/new-zealand/08
 | What | Where | Lesson |
 |---|---|---|
 | Overture `transportation/segment`, subtype `road`, three classes | `external.py:40-53`, `:124-148` | OSM highway class is not legal access. The class sets need per-country labels. |
-| Private rule | `external.py:114-121` | Reads only `denied` entries. Ignores `allowed` overrides (`using: at_destination`, `to_farm`, `for_forestry`; `recognized: as_permitted`) and conditional rules (`during`). In NZ, 3,118 of 480,003 road-class segments (0.65 %) became `track`, including 188 on motorway, trunk and primary roads, which look like false positives (V counts; U cause). |
+| Private rule | `external.py:114-121` | Reads only `denied` entries. Ignores `allowed` overrides (`using: at_destination`, `to_farm`, `for_forestry`; `recognized: as_permitted`) and conditional rules (`during`). In NZ, 3,118 of 480,003 road-class segments (0.65 %) became `track`, including 188 on motorway, trunk and primary roads, which look like false positives (V counts; U cause). **Fixed 2026-11-30 (rf-hyg.14):** they were height and weight limits (`when.vehicle`); see docs/data-sources.md, "Road access classes". |
 | No OSM tags on segments | `external.py:155-156`; Overture schema | Overture segments have no `source_tags` (V). `tracktype`, `4wd_only`, `sac_scale`, `seasonal` and the gates on ways are lost. Gates and parking come from `base/infrastructure`. |
 | Distances from any point of the reach | `external.py:176-187` | Not a legal route: no bank, no tenure, no gorge walls. Service roads (205,198) and driveways count as public roads, and urban footways as walking tracks. |
 | Map and popups | `webdata.py:325-361`; `80-access.js:8`, `:103-104` | Labels and the "Check DOC" link are NZ-specific. |
@@ -264,7 +264,10 @@ parcels and ZABAGED; DIBAVOD river km; ČHMÚ gauges; Povodí release calendars;
 4. **The NZ private rule reads only `denied`.** Destination traffic (German "Anlieger frei"), farm and
    forestry exceptions and permissive access come as `denied` plus `allowed` with `using` or
    `recognized`. The NZ code turns these into private roads (encoding U; check sample rows).
-5. **Conditional access is skipped.** Seasonal closures in `when.during` stay "road".
+   *Checked and fixed 2026-11-30 (rf-hyg.14):* in NZ data `access=private` and `access=destination` come as a lone
+   `allowed` rule (no `denied` before it), so the old rule called them public roads. `external.access_class` now
+   reads them as `restricted`; see `docs/data-sources.md`, "Road access classes".
+5. **Conditional access is skipped.** Seasonal closures in `when.during` stay "road" (kept on purpose in the 2026-11-30 rule).
 6. **Overture segments carry no OSM tags** (V), so `tracktype`, `4wd_only` and `seasonal` are lost. Gates
    and parking come from `base/infrastructure`.
 7. **A track means different things.** NZ and AU: a 4WD or forestry road. DE and CZ: a farm or forest

@@ -106,6 +106,70 @@ layer 105690. The BOPRC ImageServer also serves the BoP DEM.
 | **In use:** OpenStreetMap via [Overture Maps](https://docs.overturemaps.org/) GeoParquet on public S3 (`s3://overturemaps-us-west-2/release/2026-10-21.0/`, anonymous, bbox row-group pruning; `river-finder external fetch`) | Stands in for Topo50 until we have an LDS key. Waterfalls (`base/water`, class `waterfall`: 2,095 in NZ, 997 with `height`, most from the LINZ Topo50 import), 252 rapids, and 760k road/track/path segments (`transportation/segment`). ODbL: credit "© OpenStreetMap contributors". Geofabrik and Overpass are not reachable from the cloud container. |
 | DOC Public Conservation Land | Access and land-tenure flags. |
 
+### Road access classes (`external.access_class`; rf-hyg.14, 2026-11-30)
+
+Every road-class segment (OSM `motorway` … `service`, `unknown`) gets a class from its Overture
+`access_restrictions` ([schema](https://github.com/OvertureMaps/schema/blob/main/schema/transportation/segment.yaml),
+[rules](https://docs.overturemaps.org/guides/transportation/roads/#access-restrictions)), read for a member of
+the public in a car. `highway=track` lines stay `track`; foot lines are unchanged. Access never enters a ranking.
+
+| Class | When | Map (legend) | Distance |
+|---|---|---|---|
+| `road` | no rule closes the road to a car, or a rule allows everyone | Road | `d_road_m` |
+| `restricted` | cars only for a group: `using` `at_destination`, `as_customer`, `to_deliver`, `to_farm`, `for_forestry`; `recognized` `as_private`, `as_permitted`, `as_employee` … | Private or permit-only road (long dashes; note: ask permission) | `d_track_m` |
+| `track` | cars denied with no exception (`access=no`, `motor_vehicle=no`); on minor roads also bus-, HOV- or truck-only roads | 4WD track or closed road (dashed) | `d_track_m` |
+
+How the rules are read (`motor_access`): each rule that covers a car sets its mode level (`car` >
+`motor_vehicle` > `vehicle` > no mode); a later rule replaces an earlier one at the same level; the most specific
+level decides. A group exception (`allowed` with `using` or `recognized`) counts at the most specific level denied
+before it, because the last matching rule wins in Overture ("`denied` for `motor_vehicle`, then `allowed` for
+`at_destination`" is destination-only). Not counted: denials with a time window (`during`: night or seasonal
+closures) or one direction (`heading`: one-way roads), rules for vehicles over a size or weight (`vehicle`), rules
+for other modes only (`hgv`, `motorcycle`, `bus`, `foot` …), denials for a group, and rules on less than half of the
+segment (`between`). Main roads (motorway, trunk, primary, secondary) become `track` only when closed to every motor
+vehicle. **Encoding found in the NZ data:** Overture writes OSM `access=private` as a lone `allowed` rule with
+`recognized: [as_private]` and `access=destination` as `allowed` with `using: [at_destination]`, with no `denied` before
+them, so the old rule (`denied` entries only) called these public roads. `access.gpkg` now keeps the rules
+(`rules`, compact JSON), so a rule change can be re-measured without a fetch.
+
+Before / after on Overture 2026-10-21.0 (759,076 NZ lines; `data/analysis/access-rule/before_after.json` has 10
+sample segments per change and every main road that changed):
+
+| Lines | road | restricted | track | foot |
+|---|---:|---:|---:|---:|
+| before (only `denied` read) | 476,885 | – | 57,562 | 224,629 |
+| after | 425,291 | 52,694 | 56,462 | 224,629 |
+
+| OSM class | road → road | road → restricted | track → road | track → restricted | track → track |
+|---|---:|---:|---:|---:|---:|
+| motorway | 1,450 | 0 | 51 | 0 | 6 |
+| trunk | 8,239 | 1 | 48 | 0 | 23 |
+| primary | 12,490 | 0 | 60 | 0 | 0 |
+| secondary | 27,393 | 0 | 101 | 0 | 20 |
+| tertiary | 30,570 | 67 | 83 | 0 | 45 |
+| unclassified | 41,004 | 1,254 | 100 | 26 | 103 |
+| residential | 114,784 | 2,977 | 287 | 14 | 247 |
+| living_street | 6,867 | 1,708 | 11 | 3 | 141 |
+| service | 158,667 | 46,531 | 204 | 108 | 1,178 |
+| unknown | 22,878 | 5 | 4 | 0 | 255 |
+| all (480,003) | **424,342** | **52,543** (6,307 km) | **949** (910 km) | **151** | **2,018** |
+
+- `restricted` (52,694 lines, 6,363 km): `as_private` 45,796, `at_destination` 5,978, `as_customer` 565,
+  `as_permitted` 455, `for_forestry` 41, `to_deliver` 14 (a line can have more than one).
+- Of the old 3,118 tracks, 949 are `road` again: 806 had a height, weight or length limit (bridges, tunnels;
+  `when.vehicle`), 110 a closure on less than half of the segment, 33 a denial followed by an `allowed` rule for
+  cars (also at set times). 151 are `restricted` (a denial plus a group exception); 2,018 stay `track`.
+- Main roads: 309 were tracks (188 motorway, trunk or primary; 121 secondary). 260 are `road` again (246 of them
+  were size or weight limits). **49 stay `track`**: the data closes them to every motor vehicle (`access=no` or
+  `motor_vehicle=no`, no exception; some look like roads still being built when mapped, check in OSM): Takitimu
+  Drive and Takitimu North Link (Tauranga, 20 segments), Te Ara o Te Ata / Mount Messenger Bypass (2), Baker Lane (5),
+  Dunns Crossing Road (2), Grand Drive West (2), Queens Drive, Railway Esplanade, Takapau Road, and 15 unnamed segments.
+  One unnamed trunk segment is `restricted` (`access=private`). Seven main-road bus, HOV or truck lanes stay `road`.
+- Per reach (1,238,220 national reaches, `external attach`): `d_road_m` changed for 4.8 % (41,518 further, mostly
+  where the nearest "road" was a private driveway or farm road; 11,075 by more than 1 km; 17,824 closer); median
+  797 → 812 m; reaches within 500 m of a public road 40.0 % → 39.6 %. `d_track_m` changed for 13.4 % (median
+  1,916 → 1,767 m). `d_foot_m` and the waterfalls did not change.
+
 ## 5. Known kayaking runs (the "already paddled" set)
 
 | Source | Notes |

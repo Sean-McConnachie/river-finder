@@ -81,8 +81,8 @@
     if (score) rows.push(["Model score", `${score.pct.toFixed(score.pct >= 99 ? 1 : 0)} percentile`, `${score.model}: nationally, higher is more like the known runs`]);
     if (rank) rows.push(rank);
     if (st.acc) {
-      rows.push(many ? ["Road access", fmt.dist(st.acc.road), "Nearest road to any of the pieces (OpenStreetMap)"]
-        : ["Road access", `${fmt.dist(st.acc.putIn)} · ${fmt.dist(st.acc.takeOut)}`, "From the top · from the bottom (OpenStreetMap)"]);
+      rows.push(many ? ["Road access", fmt.dist(st.acc.road), "Nearest public road to any of the pieces (OpenStreetMap; private roads not counted)"]
+        : ["Road access", `${fmt.dist(st.acc.putIn)} · ${fmt.dist(st.acc.takeOut)}`, "Nearest public road from the top · from the bottom (OpenStreetMap; private roads not counted)"]);
       rows.push(["Nearest foot track", fmt.dist(st.acc.foot), "Along the section"]);
       rows.push(["Mapped waterfalls", st.falls ? `${st.falls}${st.fallsH ? `, tallest ${st.fallsH} m` : ""}` : "None mapped", "OpenStreetMap; coverage is patchy"]);
     }

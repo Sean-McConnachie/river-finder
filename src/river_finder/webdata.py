@@ -4,7 +4,7 @@ viewer``, ``external attach``). Written into the viewer data directory (default 
 | file | contents |
 |---|---|
 | ``<vid>_sections.json`` | known whitewater sections placed on the region's viewer reaches |
-| ``<vid>_access.json`` | roads, 4WD/private roads and foot tracks in the region (OpenStreetMap via Overture) |
+| ``<vid>_access.json`` | roads, private / permit-only roads, 4WD tracks and closed roads, foot tracks (OSM) |
 | ``gauges.json`` | national river-flow gauges (NIWA flood-statistics sites) and rain gauges (NIWA CliFlo) |
 | ``<vid>_hydro.json`` | hydro-diverted, regulated and reservoir reaches (``hydro.py``, ``config/hydro.toml``) |
 | ``<vid>_aerial.json`` | LINZ aerial photo survey over each viewer reach (``aerial.py``; ``write_aerial``) |
@@ -491,7 +491,9 @@ def write_geology(data_dir: Path, log=print) -> dict:
 
 
 # ---------------------------------------------------------------------------- roads and tracks
-ACCESS_CLASSES = ("road", "track", "foot")
+# class index in <vid>_access.json; "restricted" (private, permit-only, destination ... roads: external.access_class)
+# comes last so that the first three indices keep their meaning for older readers
+ACCESS_CLASSES = ("road", "track", "foot", "restricted")
 MAJOR = {"motorway", "trunk", "primary", "secondary"}
 
 
@@ -499,9 +501,10 @@ TRAIL = {"path", "bridleway", "track"}   # OSM classes kept for unnamed foot lin
 
 
 def access_lines(g, simplify_m: float = 4.0) -> dict:
-    """Compact JSON for the map. Unnamed service roads and unnamed urban footways are dropped;
-    connected lines with the same class and name are merged (longer lines label better). Layout:
-    ``{"classes", "names", "osm", "lines": [[class, name | -1, major 0/1, osm | -1, [lon, lat, ...]]]}``."""
+    """Compact JSON for the map. Unnamed service roads (public or restricted) and unnamed urban footways are
+    dropped; connected lines with the same class and name are merged (longer lines label better). Layout:
+    ``{"classes", "names", "osm", "lines": [[class, name | -1, major 0/1, osm | -1, [lon, lat, ...]]]}``, class =
+    index into ``classes`` (``ACCESS_CLASSES``: road, track, foot, restricted)."""
     import shapely
     from pyproj import Transformer
 
@@ -512,7 +515,7 @@ def access_lines(g, simplify_m: float = 4.0) -> dict:
     lines = []
     g = g.assign(major=g["osm_class"].isin(MAJOR).astype(int), osm=g.get("osm", ""))
     named = g["name"].astype(bool)
-    service = (g["cls"] == "road") & (g["osm_class"] == "service")
+    service = g["cls"].isin(("road", "restricted")) & (g["osm_class"] == "service")
     footpath = (g["cls"] == "foot") & ~g["osm_class"].isin(TRAIL)
     drop = ~named & (service | footpath)
     g = g[~drop]
