@@ -1,4 +1,4 @@
-# Rain gauge scaling (rf-t26.5, rf-t26.13, rf-t26.16, rf-t26.7, rf-t26.20)
+# Rain gauge scaling (rf-t26.5, rf-t26.13, rf-t26.16, rf-t26.7, rf-t26.20, rf-t26.18, rf-t26.19)
 
 The ECMWF rain the site shows (the observed proxy and the next-24-h forecast, `docs/live-rain.md`)
 comes from a 9 km model. Over steep terrain it misses part of the orographic rain, and elsewhere it can
@@ -7,9 +7,11 @@ much: over the last 30 days, the factor is the gauge rain divided by the ECMWF r
 cells. Local totals are scaled by it. The published files are not scaled yet (see "Publishing").
 
 A scaling zone is a network region, or part of one: Canterbury is split at 15 km from the main
-divide into **Canterbury divide** and **Canterbury east** (rf-t26.16, "Zones" below). Gauges that are
-probably down (dry while their neighbours and ECMWF are wet) are left out ("Likely outages"), and so are
-the hours of a wet event that a gauge badly under-read ("Under-read events").
+divide into **Canterbury divide** and **Canterbury east** (rf-t26.16, "Zones" below). Tasman and the
+West Coast stay one zone each: the splits that looked useful there did not hold on a second, independent
+window (rf-t26.18, rf-t26.19, "Second window" below). Gauges that are probably down (dry while their
+neighbours and ECMWF are wet) are left out ("Likely outages"), and so are the hours of a wet event that
+a gauge badly under-read ("Under-read events").
 
 **Validated on two West Coast storms** (rf-t26.7, `docs/rainfall-validation-westcoast-2026-11.md`):
 raw ECMWF had 94-95 % of the gauge rain. The West Coast factor in use (0.906, version 1) made both storms
@@ -181,7 +183,9 @@ A cell holds both, so a cell factor cannot follow it, and the scores improve by 
 Longford, Motupiko, Motueka Gorge, Matiri: 12 gauges) see 0.73 x (0.75 / 0.71 in the halves), the
 rest 1.12 x; the half-CV score improves by 10 % (0.331 to 0.297). That is a real pattern (the lee of
 the West Coast ranges), but the line would be fitted to this window: to be checked with a second
-window before it gets a zone (one more `[[scaling.zones]]` table, `divide_km = 60`).
+window before it gets a zone (one more `[[scaling.zones]]` table, `divide_km = 60`). Checked on the 30
+days to 2026-10-22 (rf-t26.18, "Second window" below): it does not hold, and neither do the West Coast
+splits (rf-t26.19).
 
 **Zone map.** `rain zones` writes `<rain>/scaling_zones.npz` (+ `.json`, 0.5 MB): the zone of every
 catchment row (`zone_of`), each zone's region, the catchments' distance to the divide in split
@@ -208,6 +212,129 @@ buffers keep their factors per zone, so `rain inputs` copies the zone file. `rai
 ecmwf` (with a factor file) refuse a missing or stale zone file; without factors (the hourly job
 today) a missing one means one zone per region and a note. A saved buffer of other zones is moved to
 the current ones (`HourlyBuffer.rezone`: unscaled until the factors are applied again).
+
+## Second window for Tasman and the West Coast (rf-t26.18, rf-t26.19)
+
+Checked on 2026-11-30. On the window of rf-t26.16, two more splits looked useful: a Tasman inland zone
+(the 12 inland-basin gauges 0.73 x ECMWF, the rest 1.12 x) and a West Coast split by latitude or by
+orographic band (central 1.08, north 0.94, south 0.91, rf-t26.7). Both were to be checked on a second
+window before a zone is added. **Result: neither split holds on an independent window. No zone is
+added**, so `[[scaling.zones]]`, the zone file and the `rain-inputs` branch do not change.
+
+**The rule, fixed before the second window was evaluated.** A split is added only if, on window 2,
+(1) it improves the leave-one-gauge-out (LOGO) score by at least 5 % against one zone, (2) each of its
+zones has at least 3 gauges, and (3) each zone's factor (ratio of sums) is on the same side of 1 in both
+windows and in all four 15-day halves. Eligible: Tasman <= 60 km of the divide / beyond (`divide_km =
+60`), West Coast by latitude north / central / south (42.6° S and 43.3° S, the bands of rf-t26.7), West
+Coast central / north + south, and West Coast <= 12 km of the divide / beyond (the orographic band of
+rf-t26.16). Other thresholds (Tasman 50 and 70 km, West Coast 20 and 30 km) are reported, but they are
+not eligible: they would be chosen on window 2. `wcrc:Taipo Rv @ SHB` is left out of the West Coast
+scores in both windows: WCRC lists it 46 m from Tuke Hut, so its cell, latitude and distance are
+not known ("Duplicates" below). With it, the central band is 1.10 instead of 1.13 in window 1 and 1.13
+instead of 1.14 in window 2, and the scores change by 0.01 at most. No decision changes.
+
+**Windows.**
+
+| | window (hours ending, UTC) | gauges | grid side |
+|---|---|---|---|
+| window 1 (rf-t26.16) | 2026-10-23 04:00 .. 11-22 03:00 | the live cache of 2026-11-22 | the live cell store (GRIB and Open-Meteo) |
+| **window 2** (independent: it ends 24 h before window 1 starts) | 2026-09-22 04:00 .. 10-22 03:00 | WCRC and TDC, fetched 2026-11-30 | Open-Meteo's time-series archive |
+| window 3 (information only: 22 of its 30 days are in window 1) | 2026-10-31 01:00 .. 11-30 00:00 | the same fetch | the same archive |
+
+The halves are the first and last 15 days. Window 2 was drier: 88 mm per Tasman gauge (167 mm in
+window 1) and 240 mm per West Coast gauge (593 mm). Its first half had 22 mm per Tasman gauge, below
+the 30 mm guard of `rain scale` (`min_gauge_mm`), so the Tasman ratios of that half say little.
+
+**Gauges for window 2.** `rain gauges --days 72` (2026-09-19 08:00Z .. 11-30 07:00Z) wrote to a separate
+data root, so the live cache and factor files were not touched: `data/analysis/rain-zones-w2/root`
+(a copy of the live gauge cache, links to the national files and the zone file) with a copy of the
+config (`keep_days = 80`, `inactive_days = 75`, `[scaling] keep_days = 80`, `apply = false`). Hilltop
+keeps the history: 60 WCRC and 81 TDC gauges, with 99.9 % and 100 % of window 2 usable (15.7 min, 27 MB,
+27 TDC retries). ECan's portal has hourly data for the last month only, so window 2 has no Canterbury
+gauges. Tasman and the West Coast do not need them. The under-read rule uses gauges on the same side of
+the divide only, and the outage rule loses the Canterbury neighbours of a few gauges near Arthur's Pass.
+
+**ECMWF for window 2.** The 0.1° GRIB files start with the 2026-10-20 06z run, and Open-Meteo keeps
+its run files for about 8 days, so the readers of `rain scale` do not reach September. Open-Meteo's
+time-series archive does: `s3://openmeteo/data/ecmwf_ifs/precipitation/chunk_<n>.om`, the same O1280
+`precipitation` as hourly series of 504 h per file (~860 MB, stored in chunks of 6 points x 504 h). The
+value at index `i` of chunk `n` is the rain of the hour ending `504 n + i` hours after the epoch. The 522
+O1280 points that the bilinear stencils of the 189 gauge cells need cost 14 MB per file (64 range
+requests, 30 s). Chunks 986-989 (2026-09-10 .. 12-03, 56 MB, 2 min) went into a cell store in the
+separate root. Checks on window 1:
+
+- On the 36,855 cell-hours that the live store has from Open-Meteo, the archive is identical (100 %
+  within 0.05 mm, ratio 1.0000). So the archive holds each hour from the newest run, as the observed
+  proxy does. On the 99,225 GRIB cell-hours, archive / GRIB = 0.996 (the reader mix, "The grid side"
+  below), and the hourly mean of the cells has r 0.99 at lag 0 (0.96 at ±1 h).
+- Window 1 scored on the archive instead of the live store gives the same zone ratios and scores within
+  0.01 (Tasman inland 0.73, rest 1.12; LOGO -17.6 % instead of -17.7 %).
+- Gauges against the archive in window 2: the best lag is 0 h (pooled hourly r 0.69 in Tasman, 0.74 on
+  the West Coast; window 1: 0.67, 0.77).
+
+`rain scale --no-fetch --now 2026102203` in that root: the same 8 stations with two copies as live (the
+kept copy differs for Arthur's Pass EWS, which has no ECan hours in window 2, and for Maruia at
+Shenandoah). Likely outages: Kokatahi and Smyth Hut are dry for the whole window (1315 h, from the start
+of the cache to 13 November), and Colliers Ck has three dry spells in it. All three drop out.
+Under-read: HY Matiri at Lake Outlet on 13-14 October (10 mm in 20 h against 70 mm at its neighbours and
+58 mm in its cell). The current zones on window 2: **West Coast 1.082** (43 gauges, Taipo included),
+**Tasman 1.000** (67 gauges), against 1.017 and 1.037 in window 1.
+
+**Scores.** As in "Candidates compared" above: the RMS of log(gauge / (factor x ECMWF)) over the gauges
+with >= 30 mm in their cell, in sample, half CV (the factors of one half applied to the other half) and
+LOGO (each gauge left out of its zone's factor). A zone with fewer than 3 gauges has factor 1.
+
+Tasman (67 gauges in both windows; inland = <= 60 km of the divide: Matakitaki, Maruia (2), Tiraumea,
+Howard, Gowan, Rotoiti, Murchison, Buller at Longford, Motupiko, Motueka Gorge, Matiri):
+
+| zones | window 1: ratio (1st / 2nd half) | window 2: ratio (1st / 2nd half) | LOGO, window 1 | LOGO, window 2 | half CV, window 1 / 2 |
+|---|---|---|---|---|---|
+| one zone | 1.04 (1.02 / 1.05) | 1.00 (0.64 / 1.23) | 0.253 | 0.358 | 0.331 / 0.728 |
+| **<= 60 km / beyond** | inland 12: 0.73 (0.75 / 0.71); rest 55: 1.11 (1.10 / 1.14) | inland 12: 0.93 (0.76 / **1.06**); rest 55: 1.02 (**0.61** / 1.27) | 0.208 (-17.7 %) | 0.362 (**+1.3 %**) | 0.297 / 0.736 |
+| <= 50 km / beyond (not eligible) | 9: 0.73; 58: 1.09 | 9: 0.99 (0.84 / 1.09); 58: 1.00 | 0.223 (-11.6 %) | 0.361 (+0.9 %) | 0.312 / 0.747 |
+| <= 70 km / beyond (not eligible) | 15: 0.77; 52: 1.12 | 15: 0.97 (0.79 / 1.11); 52: 1.01 | 0.214 (-15.4 %) | 0.362 (+1.3 %) | 0.300 / 0.746 |
+
+West Coast (Taipo left out: 40 gauges in window 1, 42 in window 2):
+
+| zones | window 1: ratio (1st / 2nd half) | window 2: ratio (1st / 2nd half) | LOGO, window 1 | LOGO, window 2 | half CV, window 1 / 2 |
+|---|---|---|---|---|---|
+| one zone | 1.03 (1.03 / 1.03) | 1.08 (0.99 / 1.16) | 0.343 | 0.253 | 0.351 / 0.332 |
+| **latitude N / C / S** | N 21: 0.94 (0.98 / 0.89); C 14: 1.13 (1.12 / 1.16); S 5: 0.91 (0.89 / 0.94) | N 22: **1.07** (1.04 / 1.10); C 14: 1.14 (1.00 / 1.24); S 6: 0.98 (0.81 / **1.17**) | 0.339 (-1.4 %) | 0.261 (**+3.2 %**) | 0.337 / 0.340 |
+| **latitude C / N + S** | C 14: 1.13; N+S 26: 0.93 (0.94 / 0.91) | C 14: 1.14; N+S 28: **1.05** (0.98 / 1.11) | 0.330 (-3.9 %) | 0.255 (**+1.0 %**) | 0.332 / 0.329 |
+| **<= 12 km of the divide / beyond** | near 6: 1.25 (1.24 / 1.27); far 34: 0.95 (0.95 / 0.95) | near 6: 1.23 (1.06 / 1.34); far 36: **1.055** (0.97 / 1.12) | 0.324 (-5.8 %) | 0.251 (**-0.6 %**) | 0.327 / 0.328 |
+| <= 20 km / beyond (not eligible) | 14: 1.09; 26: 0.94 | 15: 1.13; 27: 1.05 | 0.336 (-2.2 %) | 0.255 (+0.9 %) | 0.337 / 0.334 |
+| <= 30 km / beyond (not eligible) | 18: 1.06; 22: 0.96 | 19: 1.08; 23: 1.09 | 0.343 (-0.1 %) | 0.259 (+2.5 %) | 0.346 / 0.337 |
+
+In bold: what fails the rule. The central band's first half in window 2 is 1.003 (103 mm against 103
+mm per gauge), just above 1.
+
+**Decisions.**
+
+- **rf-t26.18, Tasman inland: not added.** On window 2 the split makes LOGO 1.3 % worse (rule: 5 %
+  better), and both zones change side in a half (inland 1.065 in the second half, the rest 0.61 in the
+  dry first half). The direction stays: in every half with enough rain, the inland gauges are lower than
+  the rest. But the size does not stay: inland / rest is 0.65 in window 1 and 0.92 in window 2. In
+  window 2 the upper Buller and Maruia gauges are at or above ECMWF (Matakitaki 1.20, Howard 1.37, Gowan
+  1.15, Maruia at Shenandoah 1.04; in window 1 0.70-0.83). Matiri at Lake Outlet (0.28 in window 2, 19
+  mm against 67 mm) looks partly failed. Without it, the inland zone is 0.97 in window 2, so it does not
+  change the decision. Window 3 (information only) repeats window 1 (inland 0.72, rest 1.21, LOGO -21.9
+  %), because it shares 22 days with it. So the inland contrast belongs to the wet westerlies of late
+  October and November, and the drier weeks before them did not show it.
+- **rf-t26.19, West Coast by latitude or orographic band: not added.** No candidate improves LOGO on
+  window 2 (-0.6 % to +3.2 %; rule: -5 %). In window 2 the whole coast is higher (1.08 against 1.03),
+  and the north and the far-from-divide gauges move above 1 with it. The central band (1.13, 1.14) and
+  the 6 gauges within 12 km of the divide (1.25, 1.23) are the highest in both windows. rf-t26.16 traced
+  the near-divide excess to the high gauges among them ("Zones" above), and a cell factor cannot follow
+  that.
+- **Per gauge, much of the error persists.** Between windows 1 and 2, r of log(gauge / ECMWF) is 0.64
+  over 40 West Coast gauges and 0.49 over 66 Tasman gauges. This points to the site and its place in
+  the cell, not to the zone means. A zone factor stays a regional ratio of sums. A correction
+  per gauge or per cell is a different method (not planned here).
+
+**Reproduce** (local, gitignored): `data/analysis/rain-zones-w2/` holds the root, the config copy, the
+logs (`gauges_run.log`, `scale_w2.log`), the scripts (`scripts/om_archive.py`, the archive reader;
+`scripts/zone_eval.py`, the scores; `scripts/cmp_store.py`, `scripts/lag.py`, the checks) and the
+results (`results/`: one `.json` and `.txt` per window, `rule.txt`).
 
 ## Likely outages (rf-t26.16)
 
@@ -557,6 +684,13 @@ Checked 2026-11-22 by listing the buckets:
 - **ECMWF open data on AWS** (`ecmwf-forecasts`) lists days back to 2023-01-18. The 0.1°
   `ifs/0p1/oper` files start with the 2026-10-20 06z run (only 0.25° before), so since 2026-11-19 a
   whole 30-day window can be backfilled from GRIB.
+- **Open-Meteo's time-series archive** (`s3://openmeteo/data/ecmwf_ifs/precipitation/chunk_<n>.om`,
+  checked 2026-11-30) holds the same hourly O1280 `precipitation` as series, 504 h per file, without a
+  gap from chunk 921 (2022-12-15) to the newest run, and in yearly files for 2017-2022 (not read). It
+  equals the store's Open-Meteo hours exactly, and the gauge cells cost 14 MB per 21 days. rf-t26.18/19
+  used it for a window in September ("Second window" above; the reader is
+  `data/analysis/rain-zones-w2/scripts/om_archive.py`). `rain scale` has no reader for it yet. It would
+  be the third reader of the cell store, for windows that the other two no longer reach.
 
 The first backfill of an empty store (720 h x 189 cells) costs about 380 MB and 10 min. Measured: 672
 hours in 8.8 min and 346 MB in 850 requests, of which 525 hours came from GRIB (two `tp` messages
@@ -591,7 +725,10 @@ about 30 days of daily updates, the window is all Open-Meteo.
 
 ## Not done here
 
-- A Tasman zone for the inland basins (0.73 x vs 1.12 x, "Zones"): to be checked with a second window.
+- A Tasman zone for the inland basins: on the 30 days to 2026-10-22 it did not hold (inland 0.93 x, the
+  rest 1.02 x; LOGO 1.3 % worse; rf-t26.18, "Second window"). The contrast came with the wet westerlies
+  of late October and November. It can be checked again on another wet window (Hilltop and the
+  Open-Meteo archive reach back far enough), with the same rule.
 - The outage and under-read rules mark hours left out of the comparison only (`scaling.find_outages`
   and `scaling.find_underreads` give the masks; `rain validate` applies them too). The gauge cache keeps
   every value. A gauge whose catch is only partly low (30-50 % of its neighbours, e.g. a funnel half
@@ -600,9 +737,11 @@ about 30 days of daily updates, the window is all Open-Meteo.
   which makes their own events less likely to be marked, so the effect is conservative. Taipo at SHB
   (location or catch) is to be checked with WCRC. If the lee-of-the-divide case appears at the current
   thresholds, the next guard is neighbours from the gauge's own scaling zone.
-- The West Coast: a zone factor does not fix its catchment totals (rf-t26.7). A finer unit is a
-  candidate: by latitude or by orographic band (30 days: the central band 1.08, the north 0.94, the south
-  0.91). Check it on a second window before adding it, as for Tasman.
+- The West Coast: a zone factor does not fix its catchment totals (rf-t26.7). A split by latitude or
+  by orographic band did not hold on a second window (rf-t26.19, "Second window"): only the central
+  band and the high gauges near the divide are high in both windows, and the rest of the coast moves
+  with the whole region. The persistent part of the error is per site and cell (r 0.64 between the
+  windows), which a zone factor cannot follow.
 - Satellite rain (IMERG) is deferred. The storm comparison with IMERG Final could not be made: NASA's
   hosts are blocked here, it needs an Earthdata Login, and IMERG Final for November 2026 is out about
   March 2027 (`docs/rainfall-validation-westcoast-2026-11.md`, "IMERG"). The design is per source
