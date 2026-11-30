@@ -80,6 +80,13 @@ W_LAKE = int(P.W2_LAKE)
 W_FALLBACK = int(P.W2_FALLBACK)
 W_SEA = int(P.W2_SEA)
 RIM_TIDAL_M = 20.0          # a flattened rim cell this close to a tidal lake of the national table lies in it
+OUTLET_SEED_M = 96.0        # REC2 border outlets: the box-edge cells within this of where a REC2 reach leaves the box
+INFLOW_SNAP_M = 48.0        # REC2 inflows snap to the cell of largest area within this
+CAPTURE_MIN_KM2 = 10.0      # outlet check (rf-lxa.15): REC2 inflow area an exit's outlet takes ...
+CAPTURE_RATIO = 2.0         # ... at least this x the exit's own REC2 area ...
+CAPTURE_FAR_M = 3000.0      # ... ending farther than this (the halo) from where the inflows' REC2 path leaves the box
+CAPTURE_CORE_KM2 = 1.0      # ... while it also takes this much of the core
+CAPTURE_ROUNDS = 4
 
 
 def root_dir() -> Path:
@@ -1063,6 +1070,191 @@ def inflows_sparse(d: np.ndarray, cnt: np.ndarray, tf, inflows, radius_cells: in
     return u, np.bincount(inv, weights=np.concatenate(vals)), used
 
 
+def rec2_leave_points(rec2, box, segs) -> dict[int, tuple[float, float] | None]:
+    """Where REC2's path down from each reach of ``segs`` (nzsegment) leaves ``box``: the crossing of the box edge
+    nearest the down end of the first reach that ends outside; or the down end of the last reach where the path stops
+    inside (the sea). ``{nzsegment: (x, y)}``, None for a reach not in ``rec2``."""
+    import shapely
+    from shapely.geometry import box as sbox
+
+    x0, y0, x1, y1 = box
+    ring = sbox(*box).boundary
+    row_of_hid = dict(zip(rec2["HydroID"].to_numpy().tolist(), range(len(rec2)), strict=True))
+    row_of_seg = dict(zip(rec2["nzsegment"].to_numpy().tolist(), range(len(rec2)), strict=True))
+    nxt = rec2["NextDownID"].to_numpy().tolist()
+    ux, uy = rec2["upcoordX"].to_numpy(float), rec2["upcoordY"].to_numpy(float)
+    dx, dy = rec2["downcoordX"].to_numpy(float), rec2["downcoordY"].to_numpy(float)
+
+    def down_end(i: int) -> tuple[float, float]:
+        if np.isfinite(dx[i]) and np.isfinite(dy[i]) and (dx[i] != 0 or dy[i] != 0):
+            return float(dx[i]), float(dy[i])
+        # REC2 gives (0, 0) for the down end of some reaches at the coast: the line's end away from its up end
+        c = shapely.get_coordinates(rec2.geometry.iloc[i])
+        e = c[0] if np.hypot(*(c[0] - (ux[i], uy[i]))) > np.hypot(*(c[-1] - (ux[i], uy[i]))) else c[-1]
+        return float(e[0]), float(e[1])
+
+    out: dict[int, tuple[float, float] | None] = {}
+    for s in segs:
+        i, last, pt = row_of_seg.get(int(s)), None, None
+        for _ in range(len(rec2)):
+            if i is None:
+                break
+            last = i
+            ex, ey = down_end(i)
+            if not (x0 < ex < x1 and y0 < ey < y1):
+                g = rec2.geometry.iloc[i]
+                xy = shapely.get_coordinates(g.intersection(ring)) if g is not None else np.zeros((0, 2))
+                if len(xy):
+                    k = int(np.argmin(np.hypot(xy[:, 0] - ex, xy[:, 1] - ey)))
+                    pt = (float(xy[k, 0]), float(xy[k, 1]))
+                else:
+                    pt = (ex, ey)
+                break
+            i = row_of_hid.get(nxt[i])
+        if pt is None and last is not None:
+            pt = down_end(last)
+        out[int(s)] = pt
+    return out
+
+
+@njit(cache=True)
+def _accumulate_mask(d, m):
+    """Upstream counts of the cells where ``m`` is set (uint32), as ``_accumulate_u32``."""
+    nr, nc = d.shape
+    n = nr * nc
+    df = d.ravel()
+    mf = m.ravel()
+    off = np.empty(8, np.int64)
+    for k in range(8):
+        off[k] = DR[k] * nc + DC[k]
+    indeg = np.zeros(n, np.uint8)
+    acc = np.zeros(n, np.uint32)
+    for i in range(n):
+        k = df[i]
+        if k == 9:
+            continue
+        acc[i] = mf[i]
+        if k < 8:
+            indeg[i + off[k]] += 1
+    for i in range(n):
+        if indeg[i] != 0:
+            continue
+        v = i
+        while True:
+            indeg[v] = 255
+            k = df[v]
+            if k >= 8:
+                break
+            rcv = v + off[k]
+            acc[rcv] += acc[v]
+            indeg[rcv] -= 1
+            if indeg[rcv] != 0:
+                break
+            v = rcv
+    return acc.reshape(nr, nc)
+
+
+def outlet_check(z8: np.ndarray, rec2, box, core=None, cell: float = CELL * F8, min_km2: float = CAPTURE_MIN_KM2,
+                 ratio: float = CAPTURE_RATIO, far_m: float = CAPTURE_FAR_M, core_km2: float = CAPTURE_CORE_KM2,
+                 rounds: int = CAPTURE_ROUNDS) -> tuple[list[int], list[dict]]:
+    """The REC2 border exits that must not be outlets (rf-lxa.15), decided on the box's 8 m contour DEM ``z8`` (NaN:
+    sea; read only) and REC2 alone. The box is routed at ``cell`` with the REC2 border outlets (``nz.border_exits``)
+    and every REC2 inflow (``nz.inflow_points``) is followed down to where its path ends. An exit is unfit when its
+    outlet cells take
+
+    - REC2 inflows of at least ``min_km2`` and ``ratio`` x the exit's own REC2 area that REC2 takes out of the box (or
+      to the sea) more than ``far_m`` from there: a small stream that leaves the box takes a big river out of it, far
+      from the river's own way out (two streams that leave side by side are no capture), and
+    - at least ``core_km2`` of the core: the capture reaches into the tile's own cells (an inflow that a stream
+      takes straight back out where it enters, in the halo, changes nothing the tile keeps).
+
+    On the contour DEM a valley floor can be terraced, and the lowest way out of a closed depression on a big river
+    can be the outlet of a small stream at the box edge: the Pomahaka in ``q07y04``, where a 0.39 km2 stream took the
+    1,105 km2 valley and the head of the core's valley floor back out over the halo, 26 km from where REC2 takes it.
+    The unfit exits are dropped and the box routed again, up to ``rounds`` times. ``core``: the tile's core (default:
+    the box less ``nz1m.HALO_M``). Deterministic in the 8 m DEM and REC2, so ``nz1m outlets`` gives every tile's
+    answer without the 1 m data. Returns the unfit exits' nzsegments and a log: per round, every exit that takes a
+    far inflow of 1 km2 or more (``takes``) and the unfit ones."""
+    from rasterio.transform import from_origin, rowcol
+
+    from .nz import border_exits, inflow_points
+
+    if rec2 is None or not len(rec2) or not np.isfinite(z8).any():
+        return [], []
+    tf8 = from_origin(box[0], box[3], cell, cell)
+    nr, nc = z8.shape
+    ex = border_exits(rec2, box, tf8, z8.shape, half_cells=max(1, round(OUTLET_SEED_M / cell)))
+    infl = inflow_points(rec2, box)
+    if not ex or not infl:
+        return [], []
+    owner: dict[int, list[int]] = {}
+    for k, (_, _, cells) in enumerate(ex):
+        for c in cells.tolist():
+            owner.setdefault(c, []).append(k)
+    leave = rec2_leave_points(rec2, box, [s for *_, s in infl])
+    rad = max(1, round(INFLOW_SNAP_M / cell))
+    core = tuple(core) if core is not None else (box[0] + HALO_M, box[1] + HALO_M, box[2] - HALO_M, box[3] - HALO_M)
+    incore = np.zeros(z8.shape, np.uint8)
+    incore[int(round((box[3] - core[3]) / cell)):int(round((box[3] - core[1]) / cell)),
+           int(round((core[0] - box[0]) / cell)):int(round((core[2] - box[0]) / cell))] = 1
+    ca = cell * cell / 1e6
+    dropped: set[int] = set()
+    log: list[dict] = []
+    for rnd in range(rounds):
+        seed = np.zeros(z8.shape, bool)
+        flat = seed.ravel()
+        for k, (_, _, cells) in enumerate(ex):
+            if k not in dropped:
+                flat[cells] = True
+        if not seed.any() and np.isfinite(z8).all():
+            seed = None
+        z = np.array(z8, np.float32, order="C")
+        d = P.route_lean(z, cell, border_seed=seed)
+        del z
+        cnt, _ = _accumulate_u32(d)
+        took: dict[int, list] = {}
+        for x, y, a, sid in infl:
+            r, c = rowcol(tf8, x, y)
+            r0, r1, c0, c1 = max(0, r - rad), min(nr, r + rad + 1), max(0, c - rad), min(nc, c + rad + 1)
+            if r0 >= r1 or c0 >= c1:
+                continue
+            win = cnt[r0:r1, c0:c1]
+            j = int(np.argmax(win))
+            if win.flat[j] == 0:
+                continue
+            end = int(_walk(d, (r0 + j // win.shape[1]) * nc + c0 + j % win.shape[1], d.size)[-1])
+            if end not in owner:
+                continue
+            er, ec = divmod(end, nc)
+            lp = leave.get(int(sid))
+            dist = math.inf if lp is None else math.hypot(box[0] + (ec + 0.5) * cell - lp[0],
+                                                          box[3] - (er + 0.5) * cell - lp[1])
+            for k in owner[end]:
+                took.setdefault(k, []).append((int(sid), float(a), dist))
+        del cnt
+        far = {k: sum(a for _, a, dd in v if dd > far_m) for k, v in took.items()}
+        far = {k: v for k, v in far.items() if v >= 1.0 and k not in dropped}
+        cc = _accumulate_mask(d, incore).ravel() if far else None
+        del d
+        takes, new = [], []
+        for k in sorted(far):
+            kc = float(cc[ex[k][2]].astype(np.float64).sum()) * ca
+            takes.append({"nzsegment": ex[k][0], "km2": round(ex[k][1], 3), "far_inflow_km2": round(far[k], 2),
+                          "core_km2": round(kc, 3),
+                          "inflows": [{"nzsegment": s, "km2": round(a, 2),
+                                       "rec2_exit_m": round(dd) if math.isfinite(dd) else None}
+                                      for s, a, dd in took[k] if dd > far_m and a >= 1.0]})
+            if far[k] >= min_km2 and far[k] >= ratio * ex[k][1] and kc >= core_km2:
+                new.append(k)
+        del cc
+        if takes:
+            log.append({"round": rnd, "takes": takes, "unfit": [ex[k][0] for k in new]})
+        if not new:
+            break
+        dropped.update(new)
+    return sorted(ex[k][0] for k in dropped), log
+
+
 def _ext_at(cells: np.ndarray, ext_c: np.ndarray, ext_v: np.ndarray) -> np.ndarray:
     if not len(ext_c):
         return np.zeros(len(cells))
@@ -1291,6 +1483,12 @@ def process(tile: Tile32, src, dem8, rec2, geology, od: Path, threads: int = 32,
     with meter.step("fallback"):
         info["fallback"] = seam_fill(z, wc, z8)
         info["nodata_cells"] = int((~np.isfinite(z)).sum())
+    # REC2 border exits that are no outlet: decided on the 8 m DEM alone (rf-lxa.15, ``outlet_check``)
+    with meter.step("outlets"):
+        unfit, olog = outlet_check(z8, rec2, box, core) if rec2 is not None else ([], [])
+        info["outlet_check"] = {"unfit": unfit, "log": olog}
+    if unfit:
+        log(f"[{tile.id}] outlet check: no outlet at REC2 exits {unfit}")
     del z8
     trim()
     # 4. the raw (unfilled) DEM and the 10 m grids
@@ -1339,8 +1537,8 @@ def process(tile: Tile32, src, dem8, rec2, geology, od: Path, threads: int = 32,
     with meter.step("route"):
         from .nz import border_outlets, inflow_points
 
-        seed = border_outlets(rec2, box, tf, z.shape, half_cells=max(1, round(96 / CELL))) if rec2 is not None \
-            else None
+        seed = border_outlets(rec2, box, tf, z.shape, half_cells=max(1, round(OUTLET_SEED_M / CELL)),
+                              exclude=unfit) if rec2 is not None else None
         if seed is not None and not seed.any() and np.isfinite(z).all():
             seed = None
         info["outlet_border_cells"] = int(seed.sum()) if seed is not None else -1
@@ -1354,7 +1552,7 @@ def process(tile: Tile32, src, dem8, rec2, geology, od: Path, threads: int = 32,
         if done != d.size:
             raise RuntimeError(f"flow graph has a cycle: {done} of {d.size} cells")
         infl = inflow_points(rec2, box) if rec2 is not None else []
-        ext_c, ext_v, used = inflows_sparse(d, cnt, tf, infl, radius_cells=max(1, round(48 / CELL)))
+        ext_c, ext_v, used = inflows_sparse(d, cnt, tf, infl, radius_cells=max(1, round(INFLOW_SNAP_M / CELL)))
         info["inflows"] = used
         # area code (10 m maximum of the in-tile area with inflows), core only
         a10 = _area10(cnt, F10).astype(np.float64)
@@ -1836,6 +2034,52 @@ def read_lake_table(box, root: Path | None = None) -> list | None:
     lk = gpd.read_file(lp, bbox=tuple(box))
     lk = lk[lk["kind"].isin(["hole", "tidal"])]
     return list(zip(lk.geometry, lk["level_m"].astype(float), lk["kind"], strict=True))
+
+
+def _outlets_one(tid: str) -> dict:
+    t = Tile32.parse(tid)
+    t0 = time.time()
+    z8 = fetch_dem8(t.box)
+    unfit, olog = outlet_check(z8, rec2_near(t.box), t.box)
+    return {"tile": tid, "unfit": unfit, "log": olog, "seconds": round(time.time() - t0, 1)}
+
+
+def outlets(tids: list[str] | None = None, root: Path | None = None, workers: int = 3, log=print) -> dict:
+    """The outlet check of the tile job (``outlet_check``, rf-lxa.15) for every done tile (or ``tids``) from the 8 m
+    DEM and REC2 alone, without the 1 m data (10-30 s a tile, < 1 GB a worker), against what each tile ran with
+    (``tile.json`` ``outlet_check``; a tile run before the check had none) -> ``<root>/analysis/outlets.json`` with
+    the tiles to re-run: those whose unfit exits differ."""
+    from concurrent.futures import ProcessPoolExecutor
+    from multiprocessing import get_context
+
+    from .nz1mlakes import done_tiles
+
+    root = root or root_dir()
+    tids = list(tids or done_tiles(root))
+    t0 = time.time()
+    res: dict[str, dict] = {}
+    with ProcessPoolExecutor(max(1, workers), mp_context=get_context("spawn")) as ex:
+        for k, r in enumerate(ex.map(_outlets_one, tids)):
+            res[r["tile"]] = r
+            if r["unfit"] or (k + 1) % 25 == 0:
+                log(f"outlets: {k + 1}/{len(tids)} {r['tile']} unfit {r['unfit']} ({time.time() - t0:.0f} s)")
+    rerun, ran = [], {}
+    for tid in tids:
+        p = tile_dir(tid, root) / "tile.json"
+        had = sorted(json.loads(p.read_text()).get("outlet_check", {}).get("unfit", [])) if p.exists() else None
+        ran[tid] = had
+        if had is None or had != res[tid]["unfit"]:
+            rerun.append(tid)
+    out = {"tiles": len(tids), "rerun": rerun, "unfit": {t: r["unfit"] for t, r in res.items() if r["unfit"]},
+           "log": {t: r["log"] for t, r in res.items() if r["log"]}, "ran_with": {t: ran[t] for t in rerun},
+           "seconds": round(time.time() - t0, 1), "params": {"min_km2": CAPTURE_MIN_KM2, "ratio": CAPTURE_RATIO,
+                                                              "far_m": CAPTURE_FAR_M, "core_km2": CAPTURE_CORE_KM2,
+                                                              "rounds": CAPTURE_ROUNDS}}
+    (root / "analysis").mkdir(parents=True, exist_ok=True)
+    (root / "analysis" / "outlets.json").write_text(json.dumps(out, indent=1))
+    log(f"outlets: {len(tids)} tiles, {len(out['unfit'])} with unfit exits, re-run {rerun} "
+        f"-> {root / 'analysis' / 'outlets.json'} ({out['seconds']} s)")
+    return out
 
 
 def run_tiles(tids: list[str], root: Path | None = None, threads: int = 32, force: bool = False, log=print) -> None:

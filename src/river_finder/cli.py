@@ -445,9 +445,13 @@ def main(argv: list[str] | None = None) -> None:
                                      "polygons without routing -> data/nz1m/lakes/) | lakes build (the national lake "
                                      "table and the re-run check -> data/nz1m/lakes.gpkg, lakes.json) | merge [qid...] "
                                      "(stitch the done tiles, lakes as nodes, network areas -> network.parquet, "
-                                     "reaches.parquet, x1.arrow, steps.arrow, merge.json) (src/river_finder/nz1m.py, "
+                                     "reaches.parquet, x1.arrow, steps.arrow, merge.json) | outlets [qid...] (the "
+                                     "tile job's REC2 outlet check on the 8 m DEM of every done tile, against what "
+                                     "each ran with: the tiles to re-run -> analysis/outlets.json, rf-lxa.15) "
+                                     "(src/river_finder/nz1m.py, "
                                      "nz1mlakes.py, nz1mmerge.py; docs/nz1m-tile-job.md, docs/nz1m-merge.md)")
-    pq.add_argument("step", choices=["plan", "tile", "check", "lakes", "merge", "finish", "switch", "status"],
+    pq.add_argument("step", choices=["plan", "tile", "check", "lakes", "merge", "outlets", "finish", "switch",
+                                     "status"],
                     help="finish: everything downstream of the merge into the root, resumable (joins, nz score, "
                          "models table, viewer, external, hydro, lidar, rf_lith geology, spread drops, ml table + CV + "
                          "cards v5 and v6, scores, web data, "
@@ -457,6 +461,7 @@ def main(argv: list[str] | None = None) -> None:
                                              "or build, then the tiles or windows")
     pq.add_argument("--out", type=Path, default=None, help="merge: output directory (default: the root)")
     pq.add_argument("--threads", type=int, default=32, help="tile: 1 m read threads")
+    pq.add_argument("--workers", type=int, default=3, help="outlets: processes (< 1 GB each)")
     pq.add_argument("--force", action="store_true", help="tile: run again even when done; finish: re-run done "
                                                         "steps; switch: switch with steps not done")
     pq.add_argument("--root", type=Path, default=None, help="output root (default data/nz1m)")
@@ -705,6 +710,8 @@ def main(argv: list[str] | None = None) -> None:
             from . import nz1mmerge
 
             nz1mmerge.merge(args.tiles or None, args.root, out=args.out)
+        elif args.step == "outlets":
+            nz1m.outlets(args.tiles or None, args.root, workers=args.workers)
         elif args.step in ("finish", "switch", "status"):
             from . import nz1mfinish as F
 

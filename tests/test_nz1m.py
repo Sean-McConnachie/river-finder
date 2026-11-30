@@ -309,6 +309,90 @@ def test_seam_fill_agrees_on_overlapping_boxes():
     assert d[:40].max() > 0.01 or d[-40:].max() > 0.01   # near a box edge the two boxes see different LiDAR
 
 
+def _rec2(rows):
+    import geopandas as gpd
+    from shapely.geometry import LineString
+
+    return gpd.GeoDataFrame([{"nzsegment": s, "HydroID": s, "NextDownID": nd, "upcoordX": up[0], "upcoordY": up[1],
+                              "downcoordX": dn[0], "downcoordY": dn[1], "cum_area_km2": cum, "cat_area_km2": cat,
+                              "geometry": LineString([up, dn])} for s, nd, up, dn, cum, cat in rows], crs="EPSG:2193")
+
+
+def _valley8(floor, tilt=0.0):
+    """A 4 km box at 8 m (500 x 500): a 400 m valley floor along x = 1000 m at ``floor(y)`` (``tilt``: falling this
+    much per m towards its east side, x 1200), steep walls."""
+    y = 4000 - (np.arange(500) + 0.5) * 8
+    x = (np.arange(500) + 0.5) * 8
+    wall = 0.5 * np.clip(np.abs(x - 1000) - 200, 0, None) + tilt * np.clip(1200 - x, 0, 400)
+    return np.ascontiguousarray((np.vectorize(floor)(y)[:, None] + wall[None, :]).astype(np.float32))
+
+
+BOX4, CORE4 = (0.0, 0.0, 4000.0, 4000.0), (1000.0, 1000.0, 3000.0, 3000.0)
+# a 100 km2 river enters through the north edge at x 1000 and REC2 takes it out through the south edge; a 0.4 km2
+# stream leaves through the north edge at x 1100, on the river's valley floor
+VALLEY_REC2 = [(1, 2, (1000, 4500), (1000, 3500), 100.0, 1.0), (2, 3, (1000, 3500), (1000, 500), 110.0, 10.0),
+               (3, -1, (1000, 500), (1000, -500), 120.0, 1.0), (4, -1, (1100, 3900), (1100, 4100), 0.4, 0.4)]
+
+
+def _ends(z8, rec2, exclude=()):
+    """The 8 m cell where the river's inflow path ends, routed with the border outlets less ``exclude``."""
+    from rasterio.transform import from_origin
+
+    from river_finder.nz import border_outlets, inflow_points
+
+    tf = from_origin(0, 4000, 8, 8)
+    seed = border_outlets(rec2, BOX4, tf, z8.shape, half_cells=12, exclude=exclude)
+    d = P.route_lean(z8.copy(), 8.0, border_seed=seed)
+    (x, y, _, _), = [p for p in inflow_points(rec2, BOX4) if p[3] == 1]
+    return divmod(int(N._walk(d, int((4000 - y) // 8) * 500 + int(x // 8), d.size)[-1]), 500)
+
+
+def test_outlet_check_drops_a_small_exit_that_takes_a_dammed_valley():
+    """rf-lxa.15 (the Pomahaka in q07y04): a contour terrace (a 45 m sill across the floor at y 1200-2000 m) dams the
+    valley into a closed depression in the core (30 m), and the lowest way out of it is the outlet of the 0.4 km2
+    stream at the north edge (42 m): the box sends the 100 km2 river back out of the north edge, 4 km from where REC2
+    takes it. The check finds that exit unfit; without its outlet the river spills over the sill to the south. An
+    ordinary valley keeps every outlet, and so does a small exit beside the river's own (it takes the river within
+    ``far_m`` of REC2's exit: two streams leaving side by side)."""
+    def dammed(y):
+        return 42 - (4000 - y) / 1000 * 2 if y >= 2600 else 30.0 if y >= 2000 else 45.0 if y >= 1200 else 10 + y / 120
+
+    rec2 = _rec2(VALLEY_REC2)
+    z8 = _valley8(dammed)
+    kw = dict(core=CORE4, far_m=1000.0, core_km2=0.05)
+    assert _ends(z8, rec2)[0] == 0                                   # out through the north edge
+    unfit, log = N.outlet_check(z8, rec2, BOX4, **kw)
+    assert unfit == [4] and log[0]["unfit"] == [4]
+    t = log[0]["takes"][0]
+    assert t["far_inflow_km2"] > 99 and t["core_km2"] > 0.05 and t["inflows"][0]["rec2_exit_m"] > 3900
+    r, c = _ends(z8, rec2, exclude=unfit)
+    assert r == 499 and abs((c + 0.5) * 8 - 1000) <= 100               # the river's own exit, south
+    assert np.all(z8 == _valley8(dammed))                              # z8 is read only
+    # the same capture with the core south of the sill's crest: it takes nothing of the core, nothing to drop
+    unfit, log = N.outlet_check(z8, rec2, BOX4, core=(1000.0, 1000.0, 3000.0, 1500.0), far_m=1000.0, core_km2=0.05)
+    assert unfit == [] and log[0]["takes"][0]["core_km2"] == 0
+    # an ordinary valley: the river goes south, every outlet stays
+    plain = _valley8(lambda y: 10 + y / 4000 * 32)
+    assert N.outlet_check(plain, rec2, BOX4, **kw) == ([], [])
+    # a small exit beside the river's own exit, on lower ground: it takes the river, but within far_m of REC2's exit
+    side = _rec2(VALLEY_REC2[:3] + [(5, -1, (1180, 100), (1180, -100), 0.3, 0.3)])
+    low = _valley8(lambda y: 10 + y / 4000 * 32, tilt=0.01)               # the floor's low side is the east one
+    r, c = _ends(low, side)
+    assert r == 499 and (c + 0.5) * 8 > 1100                           # it does take the river
+    assert N.outlet_check(low, side, BOX4, **kw)[0] == []
+
+
+def test_rec2_leave_points_follow_the_path_out_of_the_box():
+    from shapely.geometry import LineString
+
+    rec2 = _rec2(VALLEY_REC2 + [(6, -1, (1500, 3000), (1600, 2800), 5.0, 5.0)])
+    rec2.loc[4, ["downcoordX", "downcoordY"]] = 0.0          # REC2 gives (0, 0) for some reaches' down end at the coast
+    rec2.loc[4, "geometry"] = LineString([(1600, 2800), (1500, 3000)])   # drawn down to up: the end away from the up end
+    lp = N.rec2_leave_points(rec2, BOX4, [1, 4, 6, 99])
+    assert lp[1] == pytest.approx((1000.0, 0.0)) and lp[4] == pytest.approx((1100.0, 4000.0))
+    assert lp[6] == pytest.approx((1600.0, 2800.0)) and lp[99] is None   # it ends inside; not in REC2
+
+
 @pytest.fixture(scope="module")
 def synth_tile(tmp_path_factory):
     z1, truth, z8, level = SY.terrain()

@@ -248,6 +248,43 @@ def test_rec2_path_stitch_links_the_first_reach_down_rec2():
     assert down[0] == -1 and st["no_rec2"] == 1
 
 
+def test_tidal_flat_stitch_links_to_the_receiving_tiles_way_to_the_sea():
+    """rf-lxa.16 (q08y04 / q08y03): on a coastal flat below the tidal height each tile sends the water into the other.
+    A's exit 10 (-0.5 m) crosses into B, whose reach 2001 sends the flat straight back into A; B's 2003 is near but
+    on higher ground; B's 2002 (the lower Puerua) reaches the sea 300 m on. 10 links to 2002; then 2001 links to A's
+    10, whose path now reaches the sea. An exit above the tidal height, and one with no low reach to the sea within
+    reach, stay unlinked."""
+    T = _fallback_frame([
+        {"gid": 10, "tile": "q00y00", "exits_core": True, "end_x": 1005.0, "end_y": 500.0, "area_tile_km2": 12.0,
+         "z_bot": -0.5, "start_x": 900.0, "start_y": 500.0, "mid_x": 950.0, "mid_y": 500.0},
+        {"gid": 2001, "tile": "q01y00", "exits_core": True, "end_x": 995.0, "end_y": 530.0, "area_tile_km2": 2.0,
+         "z_bot": -0.6, "start_x": 1100.0, "start_y": 530.0, "mid_x": 1050.0, "mid_y": 530.0},
+        {"gid": 2002, "tile": "q01y00", "exits_core": False, "end_x": 1600.0, "end_y": 200.0, "area_tile_km2": 160.0,
+         "z_bot": -0.3, "start_x": 1200.0, "start_y": 300.0, "mid_x": 1300.0, "mid_y": 250.0},
+        {"gid": 2003, "tile": "q01y00", "exits_core": False, "end_x": 1200.0, "end_y": 300.0, "area_tile_km2": 3.0,
+         "z_bot": 4.0, "start_x": 1020.0, "start_y": 480.0, "mid_x": 1100.0, "mid_y": 400.0, "down_seg": 0}])
+    edge = {"xy": np.zeros((0, 2)), "k": np.zeros(0, np.int64), "last": np.zeros(0, bool)}
+
+    def run(T, down0=None):
+        down = np.full(len(T), -1, np.int64) if down0 is None else down0.copy()
+        down[3] = 2                                          # 2003 drains into 2002
+        stitch = np.full(len(T), M.STITCH_NONE, np.uint8)
+        return down, stitch, M.stitch_tidal_flats(T, edge, down, stitch, CORES2)
+
+    down, stitch, st = run(T)
+    assert down[0] == 2 and down[1] == 0 and stitch[0] == stitch[1] == M.STITCH_EDGE
+    assert st == {"tried": 2, "linked": 2, "no_reach": 0}
+    assert len(M.kahn(down)) == len(T)                       # no cycle
+    T2 = T.copy()
+    T2.loc[0, "z_bot"] = 2.0                                 # above the tidal height: not a flat, not this stitch
+    down, _, st = run(T2)
+    assert down[0] == -1 and st["tried"] == 1 and down[1] == -1   # and 2001 finds no way to the sea in A
+    T3 = T.copy()
+    T3.loc[2, "z_bot"] = 3.0                                 # the river to the sea is not on the flat
+    down, _, st = run(T3)
+    assert down[0] == -1 and down[1] == -1 and st == {"tried": 2, "linked": 0, "no_reach": 2}
+
+
 def test_open_entries_from_a_merged_tile_need_an_unresolved_exit_near():
     # B's reach 1 takes 40 km2 in from its halo (A's side) and nothing links in
     T = _fallback_frame([

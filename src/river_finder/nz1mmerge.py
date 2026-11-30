@@ -57,6 +57,9 @@ FALLBACK_Z_8M_M = 20.0          # ... or this when either is on the 8 m fallback
 PATH_SNAP_M = 100.0             # fourth stitch: a reach of the receiving tile this close to REC2's path ...
 PATH_WALK_M = 10_000.0          # ... within this far down REC2 from the exit's end (past 1.5 km of the edge: the
                                 # reaches' start, middle and end points only)
+TIDAL_FLAT_M = 3000.0           # fifth stitch (rf-lxa.16): an exit on ground below the tidal height links to the
+                                # nearest reach of the receiving tile within this that is low too and reaches the sea
+TIDAL_M = country.sea("tidal_max_m")   # the tidal height (NZ: 1 m)
 TRUNC_TOL = 0.10                # truncated: the area entering unlinked is more than this share ...
 TRUNC_MIN_KM2 = 0.25            # ... and more than this
 OPEN_NEAR_M = 3000.0            # an open entry from a merged tile counts only with an unresolved exit this close
@@ -557,16 +560,71 @@ def stitch_entries(T: pd.DataFrame, down: np.ndarray, stitch: np.ndarray, cores:
     return n
 
 
-def _fallback_log(T: pd.DataFrame, d0: np.ndarray, d1: np.ndarray, down: np.ndarray, top: int = 60) -> list[dict]:
-    """The links the third and fourth stitch made (biggest first): exit and target gid, tile, in-tile areas."""
+def stitch_tidal_flats(T: pd.DataFrame, edge: dict, down: np.ndarray, stitch: np.ndarray, cores: dict | None,
+                       tidal_m: float = TIDAL_M, radius_m: float = TIDAL_FLAT_M) -> dict:
+    """The fifth stitch (rf-lxa.16), for exits still unlinked whose end lies below the tidal height (``country.toml``
+    ``[sea] tidal_max_m``): coastal flats, where each tile box resolves the flat towards its own outlets and sends
+    the water into the other tile, which sends it straight back (``q08y04`` / ``q08y03``: drained flats at -0.8 to
+    +0.5 m on LiDAR beside the lower Puerua). Such an exit links to the nearest core reach of the tile it crosses into
+    (any vertex of its line within ``radius_m`` of the exit's end) whose bottom is below the tidal height too and
+    whose path reaches the sea (so no cycle). Exits biggest first, so a later one can use the path an earlier one
+    made. In place; returns counts."""
+    from scipy.spatial import cKDTree
+
+    ex, into = _fallback_rows(T, down, cores)
+    zbot = T["z_bot"].to_numpy(float)
+    low = np.flatnonzero(zbot[ex] < tidal_m) if len(ex) else np.zeros(0, np.int64)
+    st = {"tried": int(len(low)), "linked": 0, "no_reach": 0}
+    if not len(low):
+        return st
+    n = len(T)
+    seg_xy = np.vstack([edge["xy"], T[["start_x", "start_y"]].to_numpy(float), T[["mid_x", "mid_y"]].to_numpy(float),
+                        T[["end_x", "end_y"]].to_numpy(float)])
+    seg_row = np.r_[edge["k"], np.arange(n), np.arange(n), np.arange(n)]
+    tree = cKDTree(seg_xy)
+    names = T["tile"].astype(str).to_numpy()
+    end = T[["end_x", "end_y"]].to_numpy(float)
+    sea = ~T["exits_core"].to_numpy(bool) & (T["down_seg"].to_numpy() < 0)
+
+    def to_sea(x: int) -> bool:
+        k = 0
+        while down[x] >= 0 and k < n:
+            x, k = int(down[x]), k + 1
+        return bool(sea[x])
+
+    for q in low.tolist():
+        i = int(ex[q])
+        h = np.asarray(tree.query_ball_point(end[i], radius_m), np.int64)
+        best = -1
+        if len(h):
+            dd = np.hypot(seg_xy[h, 0] - end[i, 0], seg_xy[h, 1] - end[i, 1])
+            rows = seg_row[h][np.lexsort((seg_row[h], dd))]
+            _, first = np.unique(rows, return_index=True)
+            for j in rows[np.sort(first)].tolist():
+                if j != i and names[j] == into[q] and zbot[j] < tidal_m and to_sea(j):
+                    best = int(j)
+                    break
+        if best >= 0:
+            down[i], stitch[i] = best, STITCH_EDGE
+            st["linked"] += 1
+        else:
+            st["no_reach"] += 1
+    return st
+
+
+def _fallback_log(T: pd.DataFrame, d0: np.ndarray, d1: np.ndarray, down: np.ndarray, top: int = 60,
+                  d2: np.ndarray | None = None) -> list[dict]:
+    """The links the third, fourth and fifth stitch made (biggest first): exit and target gid, tile, in-tile areas.
+    ``d0``, ``d1``, ``d2``: ``down`` before the third, fourth and fifth."""
     gid = T["gid"].to_numpy(np.int64)
     names = T["tile"].astype(str).to_numpy()
     area = T["area_tile_km2"].to_numpy(float)
+    d2 = down if d2 is None else d2
     ch = np.flatnonzero(down != d0)
     ch = ch[np.lexsort((gid[ch], -area[ch]))][:top]
     return [{"gid": int(gid[i]), "tile": names[i], "area_tile_km2": round(float(area[i]), 3),
              "to_gid": int(gid[down[i]]), "to_tile": names[down[i]], "to_area_tile_km2": round(float(area[down[i]]), 3),
-             "by": "catchment" if d1[i] != d0[i] else "rec2_path"} for i in ch]
+             "by": "catchment" if d1[i] != d0[i] else ("rec2_path" if d2[i] != d1[i] else "tidal_flat")} for i in ch]
 
 
 def _walk_to(x: int, target: int, down: np.ndarray, cap: int = 100_000) -> bool:
@@ -1176,7 +1234,9 @@ def merge(tiles: list[str] | None = None, root: Path | None = None, out: Path | 
     st_fb = {"catchment": stitch_catchments(T, down, stitch, cores, root)}
     d1 = down.copy()
     st_fb["rec2_path"] = stitch_rec2_path(T, edge, down, stitch, cores, rg)
-    st_fb["links"] = _fallback_log(T, d0, d1, down)
+    d2 = down.copy()
+    st_fb["tidal_flat"] = stitch_tidal_flats(T, edge, down, stitch, cores)
+    st_fb["links"] = _fallback_log(T, d0, d1, down, d2=d2)
     t = lap("fallback", t)
     cycles = break_cycles(down, stitch, T["area_tile_km2"].to_numpy(float), log)
     # outlets and open entries on the tiles' links, then the zero-length reaches go (rf-lxa.12)

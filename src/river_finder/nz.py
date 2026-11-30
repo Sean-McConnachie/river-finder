@@ -187,38 +187,61 @@ def inflow_points(rec2: gpd.GeoDataFrame, bb, inset_m: float = 160.0) -> list[tu
     return out
 
 
-def border_outlets(rec2: gpd.GeoDataFrame, bb, transform, shape, half_cells: int = 12) -> np.ndarray:
-    """2-D bool mask of grid-border cells that may act as outlets: within ``half_cells`` of where a
-    REC2 reach leaves the box. Elsewhere the box edge is not an outlet, so a lake or flat valley
-    that touches the edge still drains to its real exit instead of out of the nearest edge."""
+def border_exits(rec2: gpd.GeoDataFrame, bb, transform, shape, half_cells: int = 12) -> list[tuple[int, float,
+                                                                                                    np.ndarray]]:
+    """The REC2 reaches that start inside the box and leave it, each with its outlet cells: ``(nzsegment,
+    cum_area_km2, flat indices of the grid-border cells within half_cells of where the reach crosses the box
+    edge)``. ``border_outlets`` is the union of their cells."""
     x0, y0, x1, y1 = bb
     ring = box(*bb).boundary
     ux, uy = rec2["upcoordX"].to_numpy(), rec2["upcoordY"].to_numpy()
     dx, dy = rec2["downcoordX"].to_numpy(), rec2["downcoordY"].to_numpy()
     up_in = (ux > x0) & (ux < x1) & (uy > y0) & (uy < y1)
     dn_in = (dx > x0) & (dx < x1) & (dy > y0) & (dy < y1)
+    seg = rec2["nzsegment"].to_numpy() if "nzsegment" in rec2 else np.arange(len(rec2))
+    cum = rec2["cum_area_km2"].to_numpy(float) if "cum_area_km2" in rec2 else np.full(len(rec2), np.nan)
     nr, nc = shape
-    seed = np.zeros(shape, dtype=bool)
+    out = []
     for i in np.flatnonzero(up_in & ~dn_in):
         geom = rec2.geometry.iloc[i]
         if geom is None or geom.is_empty:
             continue
         hit = geom.intersection(ring)
         pts = [hit] if hit.geom_type == "Point" else list(getattr(hit, "geoms", []))
+        cells = []
         for p in pts:
             if p.geom_type != "Point":
                 continue
             r, c = rasterio.transform.rowcol(transform, p.x, p.y)
             r, c = min(max(r, 0), nr - 1), min(max(c, 0), nc - 1)
             h = half_cells
+            cs = np.arange(max(0, c - h), min(nc, c + h + 1), dtype=np.int64)
+            rs = np.arange(max(0, r - h), min(nr, r + h + 1), dtype=np.int64)
             if abs(p.y - y1) < 1:
-                seed[0, max(0, c - h):c + h + 1] = True
+                cells.append(cs)
             if abs(p.y - y0) < 1:
-                seed[nr - 1, max(0, c - h):c + h + 1] = True
+                cells.append((nr - 1) * nc + cs)
             if abs(p.x - x0) < 1:
-                seed[max(0, r - h):r + h + 1, 0] = True
+                cells.append(rs * nc)
             if abs(p.x - x1) < 1:
-                seed[max(0, r - h):r + h + 1, nc - 1] = True
+                cells.append(rs * nc + nc - 1)
+        if cells:
+            out.append((int(seg[i]), float(cum[i]), np.unique(np.concatenate(cells))))
+    return out
+
+
+def border_outlets(rec2: gpd.GeoDataFrame, bb, transform, shape, half_cells: int = 12, exclude=()) -> np.ndarray:
+    """2-D bool mask of grid-border cells that may act as outlets: within ``half_cells`` of where a
+    REC2 reach leaves the box. Elsewhere the box edge is not an outlet, so a lake or flat valley
+    that touches the edge still drains to its real exit instead of out of the nearest edge. The exits whose
+    ``nzsegment`` is in ``exclude`` are no outlet (``nz1m.outlet_check``: a small exit that takes a big REC2
+    inflow out of the box far from where REC2 takes it, rf-lxa.15)."""
+    seed = np.zeros(shape, dtype=bool)
+    flat = seed.ravel()
+    skip = {int(s) for s in exclude}
+    for s, _, cells in border_exits(rec2, bb, transform, shape, half_cells):
+        if s not in skip:
+            flat[cells] = True
     return seed
 
 
