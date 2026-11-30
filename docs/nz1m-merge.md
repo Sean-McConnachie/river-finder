@@ -39,7 +39,8 @@ uv run river-finder nz1m merge [qid ...] [--out DIR]   # all done tiles by defau
   hole that is tidal. Below 2 cm the fill is the same surface for routing. National order: survey windows around the
   big lake holes of [`lidar-coverage.md`](lidar-coverage.md) (Taupo, Te Anau, Pukaki, Manapouri, Ohau; Taupo and
   Te Anau are wider than a tile box, Te Anau needs two overlapping windows), `lakes build`, run the
-  tiles, `lakes build` again, re-run the listed tiles, merge. Te Waihora (0.5 m) is tidal: sea.
+  tiles, `lakes build` again, re-run the listed tiles, merge. Te Waihora (0.5 m) is tidal: sea (a hole whose
+  flattened rim lies in a tidal table lake is tidal too, rf-lxa.14).
 
 ## The merge
 
@@ -60,8 +61,9 @@ uv run river-finder nz1m merge [qid ...] [--out DIR]   # all done tiles by defau
      into. From the core side nearest the end point outwards, 10 m at a time up to 250 m, along it within
      clip(30 m + 2 x the end point's distance to the side, 30, 300 m): at the first depth that names an acceptable
      reach, the link. Acceptable: a core reach of that tile whose bottom is at most 1 m above the exit's end (20 m
-     when either is on the 8 m fallback: each tile fits the fallback to the LiDAR around its own box, so two tiles'
-     heights there differ by metres), and no cycle. Those that do not leave their core straight back into the exit's
+     when either is on the 8 m fallback: the receiving tile's channel may run on a filled contour-DEM depression or
+     flat, metres above the lowest ground; the two tiles' ground itself is the same at the edge, rf-lxa.14), and no
+     cycle. Those that do not leave their core straight back into the exit's
      tile come first, then the largest in-tile area. No area test: where the first stitches fail, the receiving
      tile's in-tile areas are what went wrong (its REC2 inflow took another path: across the plain beside a braided
      bed, or across a flat its box edge cut).
@@ -259,12 +261,11 @@ dropped, 19 of them with their 10.9 km2), 135 s, 4.1 GB. Run log and script: `ru
   90 % of REC2's area in 94 %: Waikato (missing 1,844 km2 from Taupo's lake reaches), Waitaki (10,416), Waiau, Clutha
   (Hawea: the tile below spills the lake 2 km east of where the lake's tile does), lower Taieri. The rules above
   leave 62 truncated reaches, all under 10 km2 (55 of them on the Te Waihora shore, `q15y12`).
-- **Left unresolved (6 of 1 km2 or more).** The Pomahaka at the `q07y05` / `q07y04` edge (1,270 km2): on the 8 m
-  fallback `q07y04` puts the valley 5-10 m higher than `q07y05` and drains it back north for more than 10 km, so every
-  reach of `q07y04` near the river or REC2 leads back into the exit (a cycle). The river below the edge carries only
-  its own area and is not flagged (`q07y04` has no open entry for it). Two flows on the Te Waihora shore at 0.5 m (147
-  and 59 km2, into the tidal lake), two coastal streams at `q08y04` (13 and 2 km2), and four of under 1 km2. Fixing
-  the Pomahaka needs the fallback fitted the same way in both tiles (rf-lxa.14).
+- **Left unresolved (6 of 1 km2 or more).** The Pomahaka at the `q07y05` / `q07y04` edge (1,270 km2): `q07y04`
+  drains the valley back north for more than 10 km, so every reach of `q07y04` near the river or REC2 leads back into
+  the exit (a cycle). The river below the edge carries only its own area and is not flagged (`q07y04` has no open
+  entry for it). Two flows on the Te Waihora shore at 0.5 m (147 and 59 km2), two coastal streams at `q08y04` (13
+  and 2 km2), and four of under 1 km2. The causes, and the Te Waihora fix (5 of the 10 resolved): rf-lxa.14 below.
 - **Spot checks** against REC2 (area at the reach): Waikato at the Taupo Control Gates 3,461 km2 (3,439), at the sea
   14,524 (14,473); Taramakau at Inchbonnie 467 (469); Gowan 413 (414); Monowai at the weir 249 (278), down the Monowai
   to the Waiau (the 8 m network sent it into the Borland Burn, rf-73f); Rakaia at the sea 2,989 (2,831); Taieri 5,706
@@ -272,6 +273,77 @@ dropped, 19 of them with their 10.9 km2), 135 s, 4.1 GB. Run log and script: `ru
   (3,313); Clutha (Matau branch) 19,292 (20,571: the Koau branch takes the rest). Along every one of these the
   network's median area is 1.00 x REC2's; the Selwyn has 1,171 km2 against 983 (the tile across the Rakaia sends some
   of the plain north of the Rakaia into it).
+
+## Fallback, tidal holes and the edges left unresolved (rf-lxa.14, 2026-11-30)
+
+The national run left 10 unresolved exits, all at three places. rf-lxa.10 put them down to the 8 m fallback: "each
+tile fits the fallback to the LiDAR around its own box, so two tiles' ground differs by metres". **That is not so.**
+The fallback correction at a cell depends only on the LiDAR and the 8 m DEM within about 1.2 km (the 1 km taper, the
+300 m band, the 150 m smoothing), so two overlapping boxes put the same ground everywhere but near their own box
+edges. Rebuilt in memory (stream, sea and lakes, `seam_fill`) and compared in the 6 km overlap:
+
+| boxes | same LiDAR and fallback cells | 0-0.5 km from a box edge | 0.5-1 km | 1-5 km (the core edge is at 3 km) |
+|---|---|---:|---:|---:|
+| `q07y04` / `q07y05` (Pomahaka) | yes | up to 2.0 m | 0.002 m | **0.000 m** |
+| `q15y12` / `q15y13` (Te Waihora) | yes | up to 0.1 m | 0.06 m | **0.000 m** |
+
+The 8 m DEM is the same in both boxes, and both boxes read the same mosaic sheets.
+`tests/test_nz1m.py::test_seam_fill_agrees_on_overlapping_boxes` pins this down. A national-grid fit of the
+correction would change nothing at a core edge. The three causes:
+
+- **Pomahaka (`q07y05` -> `q07y04`, 1,270 km2): a routing outlet on a contour-DEM sill.** No LiDAR there; the ground
+  is the 8 m contour DEM, within 0.1 m. Along the river from `q07y04`'s north box edge (y 4,899,000) the valley floor
+  is at 114-117 m, falls into a closed depression at 109.6 m just south of the core edge (y ~4,896,700-4,897,100),
+  then rises to a **6.5 km sill at 118.6-120.1 m** (the 120 m contour spread across the valley floor) before a 20 m
+  drop at y ~4,890,200 (REC2's own profile has the same steps at 120, 100, 80, 60, 40, 20 m). In `q07y04`'s box the
+  lowest way out of the depression is a **border-outlet seed on the north halo edge**: REC2 reach 14293273
+  (0.39 km2) leaves the box northwards at x ~1,308,700 on the valley floor at 118.58 m, 1.5 m below the sill. So the
+  depression fills to that level and the valley, with the 1,105 km2 REC2 inflow, drains back north out of the halo.
+  `q07y05`'s box ends on the sill at y 4,893,000, and its seed there (about 119.4 m) takes the river south. Both
+  tiles are right for their own box. A fix needs the routing on the fallback, nationally (for the next full
+  rebuild): **REC2-guided conditioning of the fallback** (burn or breach along REC2 reaches above some area on
+  `W2_FALLBACK` cells, a running minimum down the REC2 line, so a contour terrace cannot dam a valley; deterministic
+  per place, so overlapping boxes agree), or a **change to the outlet-seed rule** (a small REC2 exit must not drain a
+  big inflow's valley). Either changes routing on every fallback tile, so neighbours must be re-run with it.
+- **Te Waihora (`q15y12` <-> `q15y13`, 147 and 59 km2): the lagoon was filled from the 8 m DEM.** `seam_fill` took
+  every no-data cell on the 8 m DEM's land as a gap. Te Waihora's no-data interior lies in four boxes: `q15y12`
+  found its 117.8 km2 tidal (rim 53 % flattened at 0.48 m), and the fallback filled it anyway; `q14y12` (49.6 km2),
+  `q14y13` (39.4) and `q15y13` (113.0) failed their own rim test (each box sees only part of the rim), so the hole was
+  an ordinary gap. All four put the 8 m DEM's 0.5 m flat over the lagoon, against "tidal: sea" above, and the shore
+  rivers wandered across it: the whole catchment (2,414 km2) left by one outlet in `q14y12`, and two flows crossed
+  the `q15y12` / `q15y13` edge in opposite directions. The national table's tidal lake 590 (0.48 m) is only the
+  60 km2 flattened ring, so no hole matched it. **Fixed**: `fill_holes` codes tidal holes as sea (`W2_SEA`) and
+  `seam_fill` leaves them as no data; a hole whose flattened rim lies in a tidal table lake (at least a quarter of
+  the rim flattened, half of those cells within 20 m of the lake, median level below 1 m) is tidal too
+  (`level_from` `lake_table_rim`). Nationally the fallback had filled only one other tidal hole (two parts, 1.04 and
+  0.35 km2 at -0.58 m in Okarito Lagoon, seen by `q09y14` and `q09y15`); the fix changes those as well.
+- **`q08y04` <-> `q08y03` (13 and 2 km2): a coastal flat, not the fallback.** Both reaches are on LiDAR
+  (`dem_source` lidar, share 1.0) at -0.8 to +0.5 m. On that flat each box routes to its own outlet, and each tile
+  sends the flow into the other. Possible fixes: treat surveyed land below the tidal limit that drains to the sea as
+  sea, or let the merge accept an exit that ends within a few metres of the receiving tile's sea.
+
+**Re-run** (with the fix): `q14y12`, `q14y13`, `q15y12`, `q15y13`, `q09y14`, `q09y15` (90-288 s each, peak at most
+7.6 GB, 5-49 MB), then the merge (138 s):
+
+| | before | after |
+|---|---:|---:|
+| reaches | 1,238,220 | 1,237,541 (the six tiles: 22,512 -> 21,833) |
+| fallback in the four Te Waihora tiles | 320 km2 (567 reaches on `8m`) | 0.002 km2 (no reach) |
+| unresolved exits inside (1 km2 or more) | 10 (6) | **5 (4)**: the Pomahaka (1,270, 2.7, 0.7 km2) and `q08` (12.9, 2.4) |
+| Te Waihora shore | 1 outlet (2,414 km2) + 5 unresolved exits (209 km2) | **44 sea outlets on the shore (2,473 km2)**, none unresolved |
+| truncated (10 km2 or more) | 62 (0) | 7 (0) |
+| open entries | 6 | 4 |
+| sea outlets (10 km2 or more) | 6,334 (1,032) | 6,393 (1,049) |
+| zero-length reaches dropped | 1,456 | 1,439 (the re-run tiles make none) |
+| lakes (flat / tidal / hole) | 633 / 193 / 12 | the same |
+
+Outside the six tiles every gid is kept, and so are the areas, `truncated`, `outlet_kind`, `stitch`, `lake_id`,
+`missing_up_km2` and the REC2 match. What changes: `down_gid` of the 72 reaches that drain into a re-run tile (its
+reaches are numbered again), and the median specific MAF that fills the reaches with no REC1 match (1.1244 -> 1.1246
+on 99,104 of them; `maf_m3s` of 40,715 by rounding). The shore rivers now end at the lagoon: the Selwyn with
+1,119 km2 (REC2 978: the tile across the Rakaia sends some of the plain north of the Rakaia into it, as before), then
+288, 245, 217, 201 and 123 km2 outlets. Cells that drain into the lagoon or Okarito's holes without reaching a reach
+of 0.5 km2 add to `lost_km2` (e.g. `q15y12` 14.2 -> 49.7 km2).
 
 ## The issues this closes
 

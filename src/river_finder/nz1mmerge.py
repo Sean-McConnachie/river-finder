@@ -51,8 +51,9 @@ EXACT_M = 1.0                   # on the line: the same 2 m cell path (lines are
 CATCH_DEPTH_M = 250.0           # third stitch: the receiving tile's 10 m cells up to this far past the core edge ...
 CATCH_WIN_M = (30.0, 300.0)     # ... along it within clip(30 m + 2 x the end point's distance to the edge)
 FALLBACK_Z_M = 1.0              # third and fourth stitch: the target's bottom at most this above the exit's end ...
-FALLBACK_Z_8M_M = 20.0          # ... or this when either is on the 8 m fallback (each tile fits it to the LiDAR
-                                # around its own box: corrections of up to 18-31 m, so two tiles' heights differ)
+FALLBACK_Z_8M_M = 20.0          # ... or this when either is on the 8 m fallback (the two tiles' ground is the
+                                # same at the edge, rf-lxa.14, but a channel on a filled contour-DEM depression or
+                                # flat runs metres above the lowest ground, so the reaches' bottoms differ)
 PATH_SNAP_M = 100.0             # fourth stitch: a reach of the receiving tile this close to REC2's path ...
 PATH_WALK_M = 10_000.0          # ... within this far down REC2 from the exit's end (past 1.5 km of the edge: the
                                 # reaches' start, middle and end points only)
@@ -326,8 +327,12 @@ def stitch_catchments(T: pd.DataFrame, down: np.ndarray, stitch: np.ndarray, cor
     along it within clip(30 m + 2 x the end point's distance to the edge, 30, 300 m) of the end point's projection:
     at the first depth that names an acceptable reach (``_target_ok``), ``_first_target`` is the link. No area test:
     where the first two stitches fail, the receiving tile's in-tile areas are what went wrong (its REC2 inflow took
-    another path: across the plain beside a braided bed, or across a flat its box edge cut). In place; returns
-    counts."""
+    another path: across the plain beside a braided bed, or across a flat its box edge cut). The height test is
+    looser on the 8 m fallback (``z8_m``) not because the tiles' ground differs: the fallback correction depends only
+    on data within ~1.2 km, so two overlapping boxes put the same ground on a core edge 3 km inside both (rf-lxa.14:
+    0.000 m there on q07y04 / q07y05 and q15y12 / q15y13, up to 2 m within 500 m of a box edge). What differs is the
+    routing: each box fills a contour-DEM depression to its own lowest outlet, so the receiving tile's channel can run
+    on a filled flat whose raw ground is metres above the exit's end. In place; returns counts."""
     import rasterio
     from rasterio.windows import Window
 

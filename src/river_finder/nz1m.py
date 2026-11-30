@@ -78,6 +78,8 @@ CRS = country.crs()         # the working CRS (config/country.toml)
 BUILD = "lidar1m-dev"
 W_LAKE = int(P.W2_LAKE)
 W_FALLBACK = int(P.W2_FALLBACK)
+W_SEA = int(P.W2_SEA)
+RIM_TIDAL_M = 20.0          # a flattened rim cell this close to a tidal lake of the national table lies in it
 
 
 def root_dir() -> Path:
@@ -364,8 +366,8 @@ def _bilin_block(a, f, r0, r1, c0, c1):
 
 @njit(cache=True)
 def _gap_counts(z, wc, z8, f8, fw):
-    """Per work cell (``fw`` x ``fw`` 2 m cells): gap cells (no data where the nearest 8 m cell is land) and data
-    cells (LiDAR or lake fill; lake fills count as data, as in the benchmark)."""
+    """Per work cell (``fw`` x ``fw`` 2 m cells): gap cells (no data where the nearest 8 m cell is land, not coded
+    sea: tidal holes stay sea) and data cells (LiDAR or lake fill; lake fills count as data, as in the benchmark)."""
     H, W = z.shape
     Hc, Wc = (H + fw - 1) // fw, (W + fw - 1) // fw
     ngap = np.zeros((Hc, Wc), np.int32)
@@ -376,7 +378,7 @@ def _gap_counts(z, wc, z8, f8, fw):
             if np.isfinite(z[r, c]):
                 if wc[r, c] != 251:
                     nlid[R, c // fw] += 1
-            elif np.isfinite(z8[r // f8, c // f8]):
+            elif wc[r, c] != 252 and np.isfinite(z8[r // f8, c // f8]):
                 ngap[R, c // fw] += 1
     return ngap, nlid
 
@@ -748,6 +750,19 @@ def _table_lake(lake_table, xs: np.ndarray, ys: np.ndarray):
     return None
 
 
+def _tidal_share(lake_table, xs: np.ndarray, ys: np.ndarray, dist_m: float = RIM_TIDAL_M) -> float:
+    """Share of the points within ``dist_m`` of a tidal lake of the national table (``(polygon, level, kind)``)."""
+    import shapely
+
+    pts = shapely.points(xs, ys)
+    near = np.zeros(len(pts), bool)
+    for t in lake_table:
+        if len(t) < 3 or str(t[2]) != "tidal" or t[0] is None or t[0].is_empty:
+            continue
+        near |= shapely.dwithin(t[0], pts, dist_m)
+    return float(near.mean()) if len(pts) else 0.0
+
+
 def fill_holes(z: np.ndarray, wc: np.ndarray, z8: np.ndarray, tf, min_cells: int = 4, rim_flat: float = 0.5,
                rim_mode: float = 0.4, tol: float = 0.02, min_land: float = 0.5, lake_table=None,
                tidal_max: float = TIDAL_MAX_M) -> list[dict]:
@@ -755,13 +770,18 @@ def fill_holes(z: np.ndarray, wc: np.ndarray, z8: np.ndarray, tf, min_cells: int
     rim is hydro-flattened (half the rim cell's 1 m cells), the modal rim level (to ``tol``) holds ``rim_mode`` of
     those cells and at least ``min_land`` of the hole is land in the 8 m DEM (``z8``, 4 x 4 cells per 8 m cell; the
     sea is not). Lakes are filled flat at that level and coded ``W2_LAKE``. A hole whose level is below
-    ``tidal_max`` is tidal water (a coastal lagoon or estuary): it stays no data, like the sea (``tidal``).
+    ``tidal_max`` is tidal water (a coastal lagoon or estuary): it stays no data, like the sea (``tidal``), and is
+    coded ``W2_SEA``, so that ``seam_fill`` does not fill it from the 8 m DEM (rf-lxa.14: it filled Te Waihora).
 
     ``lake_table``: the national lake table (rf-lxa.5, ``[(polygon, level, kind), ...]``; ``(polygon, level)`` means
     a hole lake). A hole with at least half of its cells in a table lake takes that lake's level and decision: filled
     at ``level`` (also when the tile's own rim test fails on its part of the rim: ``forced``), or left as no data when
-    the table lake is ``tidal``. Returns one record per hole of ``min_cells`` or more, the filled ones with their mask
-    (``mask``: packed bits over ``slice``)."""
+    the table lake is ``tidal``. A hole that no table lake holds is tidal too when its flattened rim lies in a tidal
+    table lake (``rim_tidal_share``, rf-lxa.14): at least ``rim_flat`` / 2 of its rim flattened, at least half of
+    those cells within ``RIM_TIDAL_M`` of a tidal lake, and their median level below ``tidal_max``. That is a lagoon
+    whose flattened ring the table holds as tidal water while each tile box sees too little of its rim to decide.
+    Returns one record per hole of ``min_cells`` or more, the filled ones with their mask (``mask``: packed bits over
+    ``slice``)."""
     from scipy import ndimage
 
     H, W = z.shape
@@ -800,12 +820,20 @@ def fill_holes(z: np.ndarray, wc: np.ndarray, z8: np.ndarray, tf, min_cells: int
             ij = ij[:: max(1, len(ij) // 400)]
             pr, pc = np.divmod(ij, m.shape[1])
             table = _table_lake(lake_table, tf.c + (b0 + pc + 0.5) * CELL, tf.f - (a0 + pr + 0.5) * CELL)
-        own, fill_level = False, np.nan
+        own, fill_level, rim_tidal = False, np.nan, False
         if rim.any():
-            _, nf, _ = P.w2_counts(wc[s2][rim])
-            nv, _, _ = P.w2_counts(wc[s2][rim])
+            nv, nf, _ = P.w2_counts(wc[s2][rim])
             fr = (nv > 0) & (2 * nf >= nv)
             rec["rim_flat_share"] = round(float(fr.mean()), 3)
+            if table is None and lake_table and fr.mean() >= rim_flat / 2:
+                ij = np.flatnonzero(rim.ravel())[fr]
+                ij = ij[:: max(1, len(ij) // 400)]
+                pr, pc = np.divmod(ij, m.shape[1])
+                share = _tidal_share(lake_table, tf.c + (b0 + pc + 0.5) * CELL, tf.f - (a0 + pr + 0.5) * CELL)
+                if share >= 0.5:
+                    lev = float(np.median(sub[rim][fr]))
+                    rec.update(rim_tidal_share=round(share, 3), rim_tidal_level=round(lev, 3))
+                    rim_tidal = lev < tidal_max
             if fr.mean() >= rim_flat and land >= min_land:
                 zr = sub[rim][fr]
                 q = np.round(zr / tol).astype(np.int64)
@@ -831,10 +859,17 @@ def fill_holes(z: np.ndarray, wc: np.ndarray, z8: np.ndarray, tf, min_cells: int
                 rec["level"] = round(table[1], 3)
                 rec["forced"] = not own
                 fill, fill_level = True, table[1]
+        elif rim_tidal:
+            if not rec.get("tidal"):                 # the tile's own rim test did not find it tidal
+                rec.update(level_from="lake_table_rim", table_kind="tidal")
+            rec["tidal"] = True
+            fill = False
         if fill:
             sub[m] = np.float32(fill_level)
             wc[s2][m] = W_LAKE
             rec.update(filled=True, slice=[a0, a1, b0, b1], mask=np.packbits(m))
+        elif rec.get("tidal"):
+            wc[s2][m] = W_SEA                    # sea: seam_fill leaves it as no data
         rec.setdefault("filled", False)
         out.append(rec)
     return out
@@ -910,7 +945,8 @@ def label_lakes(flatw: np.ndarray, nlake10: np.ndarray, z10: np.ndarray, holes: 
 def seam_fill(z: np.ndarray, wc: np.ndarray, z8: np.ndarray, band_m: float = 300.0, sigma_m: float = 150.0,
               taper_m: float = 1000.0, work_m: float = 10.0, edge_m: float = 25.0, edge_band_m: float = 150.0,
               chunk: int = 2048) -> dict:
-    """Fill the land holes of the 2 m grid ``z`` (no data where the 8 m DEM has land) in place from the 8 m DEM
+    """Fill the land holes of the 2 m grid ``z`` (no data where the 8 m DEM has land and the cell is not coded
+    ``W2_SEA``: surveyed sea and the tidal holes of ``fill_holes`` stay no data) in place from the 8 m DEM
     (bilinear), corrected by ``lidarpipe.seam_correct``'s rule with the edge blend: d = LiDAR - 8 m on the LiDAR cells
     within ``band_m`` of the gap, smoothed into the gap (``sigma_m``) on a ``work_m`` grid with a weight falling to 0
     at ``taper_m``; within ``edge_band_m`` of the LiDAR the correction is the d of the nearest LiDAR cell, blended
@@ -931,7 +967,7 @@ def seam_fill(z: np.ndarray, wc: np.ndarray, z8: np.ndarray, band_m: float = 300
     def gap_of(sub, R0, R1, C0, C1):
         rr = np.arange(R0, R1) // F8
         cc = np.arange(C0, C1) // F8
-        return ~np.isfinite(sub) & land8[rr[:, None], cc[None, :]]
+        return ~np.isfinite(sub) & land8[rr[:, None], cc[None, :]] & (wc[R0:R1, C0:C1] != W_SEA)
 
     if not (nlid > 0).any():                  # no LiDAR at all: the 8 m DEM as it is
         for r0 in range(0, H, chunk):

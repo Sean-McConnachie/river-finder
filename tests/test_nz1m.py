@@ -183,6 +183,66 @@ def test_fill_holes_matches_fill_lakes_and_skips_the_sea():
     assert len(lake) == 1 and lake[0]["level"] == pytest.approx(105.0) and lake[0]["land_share"] == 1.0
 
 
+def _lagoon(ring_level=0.48, sides="all"):
+    """A 128 m grid on 8 m land: a no-data hole (rows/cols 24-39) inside a hydro-flattened ring at ``ring_level``
+    (all four sides, or only the top side and part of the left: a rim share of ~0.35), and a land gap (rows/cols
+    50-57) with a dry rim."""
+    H = W = 64
+    z = np.fromfunction(lambda r, c: 3.0 + 0.01 * r + 0.01 * c, (H, W)).astype(np.float32)
+    wc = np.full((H, W), 4 * 25, np.uint8)
+    ring = np.zeros((H, W), bool)
+    if sides == "all":
+        ring[20:44, 20:44] = True
+    else:
+        ring[20:24, 20:44] = True
+        ring[24:30, 20:24] = True
+    z[ring] = ring_level
+    wc[ring] = 4 * 25 + 4 * 5
+    z[24:40, 24:40] = np.nan
+    z[50:58, 50:58] = np.nan
+    wc[np.isnan(z)] = 0
+    z8 = np.full((H // 4, W // 4), 3.0, np.float32)
+    return z, wc, z8, from_origin(0, 128, 2, 2)
+
+
+SEAM_KW = dict(band_m=100, sigma_m=40, taper_m=200, work_m=10, edge_m=25, chunk=64)
+
+
+def test_tidal_hole_stays_sea_and_a_land_gap_is_still_filled():
+    """rf-lxa.14: a hole that ``fill_holes`` finds tidal (level below 1 m) is coded sea and ``seam_fill`` leaves it no
+    data (it used to fill it from the 8 m DEM: Te Waihora); an ordinary land gap is still filled."""
+    z, wc, z8, tf = _lagoon()
+    recs = N.fill_holes(z, wc, z8, tf)
+    lag = [r for r in recs if r["cells"] == 16 * 16][0]
+    assert lag["tidal"] and not lag["filled"] and lag["level"] == pytest.approx(0.48)
+    assert (wc[24:40, 24:40] == N.W_SEA).all() and (wc[50:58, 50:58] == 0).all()
+    st = N.seam_fill(z, wc, z8, **SEAM_KW)
+    assert st["gap_cells"] == 8 * 8
+    assert np.isnan(z[24:40, 24:40]).all() and (wc[24:40, 24:40] == N.W_SEA).all()
+    assert np.isfinite(z[50:58, 50:58]).all() and (wc[50:58, 50:58] == N.W_FALLBACK).all()
+
+
+def test_hole_with_its_flattened_rim_in_a_tidal_table_lake_is_tidal():
+    """rf-lxa.14: a hole whose own rim test fails (rim ~0.35 flattened: the tile box sees too little of the lagoon)
+    is tidal when its flattened rim lies in a tidal lake of the national table and is below 1 m; without the table,
+    or with the rim at 2 m, it is a land gap and filled as before."""
+    import shapely
+
+    tidal = shapely.union_all([shapely.box(40, 80, 88, 88), shapely.box(40, 68, 48, 80)])   # the flattened ring
+    z, wc, z8, tf = _lagoon(sides="part")
+    rec = [r for r in N.fill_holes(z, wc, z8, tf, lake_table=[(tidal, 0.48, "tidal")]) if r["cells"] == 256][0]
+    assert 0.25 <= rec["rim_flat_share"] < 0.5 and rec["level_from"] == "lake_table_rim"
+    assert rec["tidal"] and rec["rim_tidal_share"] == 1.0 and rec["rim_tidal_level"] == pytest.approx(0.48)
+    N.seam_fill(z, wc, z8, **SEAM_KW)
+    assert np.isnan(z[24:40, 24:40]).all() and np.isfinite(z[50:58, 50:58]).all()
+    for level, table in ((0.48, None), (2.0, [(tidal, 2.0, "tidal")]), (0.48, [(tidal, 0.48, "hole")])):
+        z, wc, z8, tf = _lagoon(ring_level=level, sides="part")
+        rec = [r for r in N.fill_holes(z, wc, z8, tf, lake_table=table) if r["cells"] == 256][0]
+        assert not rec.get("tidal") and not rec["filled"]
+        N.seam_fill(z, wc, z8, **SEAM_KW)
+        assert np.isfinite(z[24:40, 24:40]).all() and (wc[24:40, 24:40] == N.W_FALLBACK).all()
+
+
 def test_mask_sea_only_surveyed_water_outside_the_8m_land():
     z = np.full((16, 16), 5.0, np.float32)
     wc = np.full((16, 16), 4 * 25, np.uint8)            # four valid 1 m cells, dry

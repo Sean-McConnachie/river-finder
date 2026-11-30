@@ -27,10 +27,18 @@ One tile is a 32 km core on the national grid (`nz.X0`, `nz.Y0`) with a 3 km hal
    filled flat at that level. A hole whose level is below 1 m is tidal water and stays no data, like the sea. When
    the national lake table exists (`data/nz1m/lakes.gpkg`, rf-lxa.5, [`nz1m-merge.md`](nz1m-merge.md)), a hole with
    at least half of its cells in a table lake takes that lake's level and decision: filled at `level_m` (also when
-   the tile's own rim test fails on its part of the rim), or left as sea when the table says `tidal`.
+   the tile's own rim test fails on its part of the rim), or left as sea when the table says `tidal`. A hole that no
+   table lake holds is tidal too when at least a quarter of its rim is flattened, at least half of those rim cells lie
+   within 20 m of a tidal table lake and their median level is below 1 m (rf-lxa.14: Te Waihora, whose rim each of
+   its four tile boxes sees only in part, so three of them failed their own rim test). Tidal holes are coded sea
+   (`W2_SEA`).
 3. **Fallback**: the other land holes take the 8 m DEM (bilinear), corrected by the seam rule with the edge blend
    (`seam_fill`: the rule of `lidarpipe.seam_correct(..., edge_m=25)`, its edge part worked in 2 m chunks so that no
-   box-sized distance transform is made).
+   box-sized distance transform is made). Tidal holes and surveyed sea are not filled: before rf-lxa.14 the fallback
+   filled every no-data cell on the 8 m DEM's land, so it put the 8 m DEM's 0.5 m flat over Te Waihora (230 km2 in
+   four tiles) and over two tidal holes in Okarito Lagoon, and the shore rivers wandered across them. The correction at
+   a cell depends only on the LiDAR and the 8 m DEM within about 1.2 km (taper, band, smoothing), so two overlapping
+   tile boxes put the same fallback ground everywhere but near their own box edges (rf-lxa.14, below).
 4. A **float32 copy** of this DEM is kept: the router fills in place, and gorge depth and the 152-500 m part of the
    sections read the unfilled DEM.
 5. **Route** at 2 m (`lidarpipe.route_lean`, REC2 border outlets), **accumulate** as uint32 cell counts, add the
