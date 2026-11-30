@@ -3,7 +3,7 @@
    classes of the GNS 1:250 000 geological map per viewer reach (river_finder.geology, docs/geology-rf-lith.md).
    The plain-language names of the classes and the strength words are in CLASS and STRENGTH below: the one place the
    wording comes from. 60-detail.js draws the "Rock" block from rows(); the functions here touch no DOM.
-   Owner: map agent. M.geology.{file, decode, of, rows, bedLabel, wallLabel, CLASS, STRENGTH, NOTE}. */
+   Owner: map agent. M.geology.{file, decode, of, rows, bedLabel, wallLabel, isHard, strengthWord, CLASS, STRENGTH, NOTE}. */
 (() => {
   "use strict";
   const RF = window.RF, M = RF.mapkit;
@@ -28,10 +28,11 @@
     T_tectonic: { name: "melange and serpentinite", rock: "melange" },
     X_none: { name: "not mapped (water, ice)", none: true },
   };
-  // strength band (ISRM 1981 intact strength, the class table's 1-5; 0 no data) -> word; hard = band >= 4
+  // strength band (ISRM 1981 intact strength, the class table's 1-5; 0 no data) -> word. "hard" only from the file's
+  // `strong` band up (4: 50 MPa or more, as hard_up_s4 and the model), so band 3 is "medium-strength", never "hard".
   const STRENGTH = [
     { word: "", mpa: "no data" }, { word: "very soft", mpa: "under 5 MPa" }, { word: "soft", mpa: "5-25 MPa" },
-    { word: "medium-hard", mpa: "25-50 MPa" }, { word: "hard", mpa: "50-100 MPa" }, { word: "very hard", mpa: "over 100 MPa" },
+    { word: "medium-strength", mpa: "25-50 MPa" }, { word: "hard", mpa: "50-100 MPa" }, { word: "very hard", mpa: "over 100 MPa" },
   ];
   // GNS main-rock words for loose material, and the ones a paddler needs in plainer words
   const LOOSE = new Set(["gravel", "sand", "silt", "mud", "clay", "boulders", "peat", "till", "loess", "pumice", "tephra", "fill"]);
@@ -65,18 +66,25 @@
 
   const cls = (G, k) => (k === NONE ? null : G.classes[k] || null);
   const rockWord = (G, k) => { const w = k === NONE ? "" : G.rocks[k] || ""; return ROCK_WORDS[w] || w; };
-  const strengthWord = (s) => (s >= 1 && s <= 5 ? STRENGTH[s].word : "");
+  /** Is band s hard? Only from the file's `strong` band (4) up: the bed is called hard nowhere else. */
+  const isHard = (G, s) => s >= (G?.strong ?? 4) && s <= 5;
+  /** The strength word of band s: "hard" / "very hard" only where isHard, else the soft words (no "hard" in them). */
+  function strengthWord(G, s) {
+    if (!(s >= 1 && s <= 5)) return "";
+    if (isHard(G, s)) return s >= 5 ? STRENGTH[5].word : STRENGTH[4].word;
+    return STRENGTH[Math.min(s, 3)].word;
+  }
   /** Plain words for a consolidated unit: "hard greywacke", "soft mudstone", "very hard granite". */
-  function rockLabel(c, s, word) {
+  function rockLabel(G, c, s, word) {
     const C = CLASS[c] || {}, r = word && !LOOSE.has(word) ? word : word ? `cemented ${word}` : C.rock || C.name || "rock";
-    return [strengthWord(s), r].filter(Boolean).join(" ");
+    return [strengthWord(G, s), r].filter(Boolean).join(" ");
   }
   /** The bed at reach i: "loose river gravel", "hard greywacke", or "not mapped (water, ice)". */
   function bedLabel(G, i) {
     const c = cls(G, G.cols.bed[i]);
     if (!c || CLASS[c]?.none) return CLASS.X_none.name;
     const word = rockWord(G, G.cols.bedRock[i]);
-    if (G.cols.bedF[i] & 1) return rockLabel(c, G.cols.bedS[i], word);
+    if (G.cols.bedF[i] & 1) return rockLabel(G, c, G.cols.bedS[i], word);
     const u = (G.units[G.cols.bedUnit[i]] || "").toLowerCase(), o = ORIGIN.map(([re, w]) => [u.search(re), w]).filter(([p]) => p >= 0).sort((a, b) => a[0] - b[0])[0];
     return ["loose", o ? o[1] : "", LOOSE.has(word) ? word : CLASS[c]?.loose || "deposits"].filter(Boolean).join(" ");
   }
@@ -84,7 +92,7 @@
   function wallLabel(G, i) {
     const c = cls(G, G.cols.wall[i]);
     if (!c || CLASS[c]?.none) return null;
-    return rockLabel(c, G.cols.wallS[i], rockWord(G, G.cols.wallRock[i]));
+    return rockLabel(G, c, G.cols.wallS[i], rockWord(G, G.cols.wallRock[i]));
   }
 
   const add = (map, key, L, extra) => { const v = map.get(key); if (v) v.len += L; else map.set(key, { key, len: L, ...extra }); };
@@ -101,14 +109,15 @@
   }
 
   /**
-   * Over reaches ms (length-weighted, S = Region.segments): {km, rock, cover, none (shares of the length), rockTop,
+   * Over reaches ms (length-weighted, S = Region.segments): {km, rock, hardBed (bedrock with isHard), cover, none (shares
+   * of the length), rockTop,
    * coverTop ({label, share of that part, unit: GNS name}), wallTop (the nearest bedrock where the bed is loose),
    * wallShare (part of the loose length with bedrock within the cap), wallM (its length-weighted median distance),
    * up (at reach `bottom`: {hard %, karst %, classes: [{cls, name, pct}]})}; null without data for this build's reaches.
    */
   function of(G, S, ms, bottom) {
     if (!G || !S || G.n !== S.len.length || !ms?.length) return null;
-    let all = 0, rock = 0, cover = 0, none = 0, wallL = 0;
+    let all = 0, rock = 0, hardL = 0, cover = 0, none = 0, wallL = 0;
     const rockBy = new Map(), coverBy = new Map(), wallBy = new Map(), dist = [];
     ms.forEach((m) => {
       const L = S.len[m] || 0, c = cls(G, G.cols.bed[m]);
@@ -116,7 +125,12 @@
       all += L;
       if (!c || CLASS[c]?.none) { none += L; return; }
       const unit = G.units[G.cols.bedUnit[m]] || "";
-      if (G.cols.bedF[m] & 1) { rock += L; add(rockBy, bedLabel(G, m), L, { unit }); return; }
+      if (G.cols.bedF[m] & 1) {
+        rock += L;
+        if (isHard(G, G.cols.bedS[m])) hardL += L;
+        add(rockBy, bedLabel(G, m), L, { unit });
+        return;
+      }
       cover += L; add(coverBy, bedLabel(G, m), L, { unit });
       const w = wallLabel(G, m);
       if (w && G.cols.wallD[m] < G.cap) { wallL += L; add(wallBy, w, L); dist.push([G.cols.wallD[m], L]); }
@@ -128,7 +142,7 @@
       if (c && p !== NONE && p > 0) up.push({ cls: c, name: CLASS[c]?.name || c, pct: p });
     }
     const hard = G.cols.hardUp[b], karst = G.cols.karstUp[b];
-    return { km: all / 1000, rock: rock / all, cover: cover / all, none: none / all,
+    return { km: all / 1000, rock: rock / all, hardBed: hardL / all, cover: cover / all, none: none / all,
       rockTop: top(rockBy, rock), coverTop: top(coverBy, cover), wallTop: top(wallBy, wallL),
       wallShare: cover ? wallL / cover : 0, wallM: dist.length ? wmedian(dist) : NaN,
       up: { hard: hard === NONE ? null : hard, karst: karst === NONE ? null : karst, classes: up } };
@@ -161,6 +175,12 @@
       out.push({ k: "River bed", v: `${pct(g.rock)} bedrock, ${pct(g.cover)} loose`,
         note: `Bedrock: mostly ${g.rockTop.label}. Loose: mostly ${g.coverTop.label}.` });
     }
+    // hard only where the bed unit's strength band is the file's `strong` (4) or more, as the model's hard_up_s4: said
+    // when the bed mixes rock and cover, or hard and softer rock (a bed all on one kind says it in its label)
+    const mixedBed = mapped && g.rock / mapped < 0.95 && g.cover / mapped < 0.95;
+    if (g.rock > 0 && (mixedBed || (g.hardBed > 0 && g.rock - g.hardBed > 0.005))) {
+      out[0].note += g.hardBed > 0 ? ` Hard bedrock (50 MPa or more) along ${along(g.hardBed)}.` : " None of the bedrock is hard (all under 50 MPa).";
+    }
     if (mapped && g.none >= 0.05) out[0].note += ` ${pct(g.none)} is not on the map (water or ice).`;
     // the valley walls: the nearest bedrock where the bed is loose
     if (mapped && g.cover / mapped >= 0.05) {
@@ -189,5 +209,5 @@
     return out;
   }
 
-  M.geology = { file, decode, of, rows, bedLabel, wallLabel, CLASS, STRENGTH, NOTE };
+  M.geology = { file, decode, of, rows, bedLabel, wallLabel, isHard, strengthWord, CLASS, STRENGTH, NOTE };
 })();

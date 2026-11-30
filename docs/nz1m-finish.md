@@ -56,7 +56,8 @@ skipped; a step that runs again resets the steps that need it.
 | `hydro` | table | `hydro.pkl`, `hydro_summary.json` | 0.1 / 1.1 | 1 min, 3 GB |
 | `lidar` | table | `analysis/lidar/`: coverage per reach and catchment, gap grid, summary | 5.3 / 1.5 | 8-12 min, 3 GB |
 | `geology` | table | `geology_rf.parquet`: the rf_lith class, strength, consolidated and karst flags of the unit at each reach midpoint, the nearest valley-wall bedrock within 500 m, the catchment shares on strong, consolidated and karst rock from the tiles' 10 m local catchments ([`geology-rf-lith.md`](geology-rf-lith.md)); `analysis/geology-rf_lith/features.json` | | national: 3.7 min, 3.4 GB |
-| `ml` | external, geology | `ml_table.pkl` with every `x1_*` of `x1.arrow`, the 1 m hydraulics and the rf_lith columns of `geology_rf.parquet` | 0.9 / 1.1 | 5-10 min, 5-7 GB |
+| `spread` | inputs | `spread.arrow`, `falls1m.parquet`: the spread drops of every tile's stored 1 m profiles (the second step rule, rf-lxa.9, [`step-rule.md`](step-rule.md)); `analysis/steprule/summary.json` (hit rates on the OSM waterfalls, false-positive proxies) | | national: 2 min, 3 processes < 1 GB each |
+| `ml` | external, geology, spread | `ml_table.pkl` with every `x1_*` of `x1.arrow`, the 1 m hydraulics, the rf_lith columns of `geology_rf.parquet` and the spread-drop fields of `falls1m.parquet` | 0.9 / 1.1 | 5-10 min, 5-7 GB |
 | `cv` | ml | `models/cv-1m/results.json`, `explore.json`, `ml_oof.npz`, `viewer_nz/ml.html` | 29 / 1.1 | 20-40 min, 6-8 GB |
 | `v5` | ml | `models/v5.json` + `v5.lgb.txt` (`gbm_xsec` on `guides-v1`), `models/baseline-flow-1m.json`, `models/audits/v5_top_runs.csv` | 2.8 / 1.0 | 2-4 min, 6 GB |
 | `v6` | cv | `models/v6.json` + `v6.lgb.txt` (`gbm_xsec_geo2` on `guides-v1`, its held-out and CV `metrics`), `models/audits/v6_top_runs.csv` | | national: 1.4 min, 5.6 GB |

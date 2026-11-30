@@ -19,7 +19,9 @@ NZTM = "EPSG:2193"   # NZ source CRS: the GNS and NIWA layers are requested in N
 _URN = f"urn:ogc:def:crs:EPSG::{country.epsg_code(NZTM)}"   # the GeoJSON files' crs member
 GEOLOGY = ("https://gis.gns.cri.nz/server/rest/services/NZL_GNS_250K_Geology_2023/"
            "NZL_GNS_250K_geology_FeatureService_NZ/FeatureServer/55/query")
-GEOLOGY_FIELDS = "mapsymbol,mapname,simplename,keygrpname,rockclass,rockgroup,mainrock,lithology,absmin_ma,absmax_ma"
+# replith_uri: the CGI SimpleLithology URI of the representative lithology (geology.cgi_lith; added 2026-11-30)
+GEOLOGY_FIELDS = ("mapsymbol,mapname,simplename,keygrpname,rockclass,rockgroup,mainrock,lithology,absmin_ma,absmax_ma,"
+                  "replith_uri")
 FLOOD = ("https://services3.arcgis.com/fp1tibNcN9mbExhG/ArcGIS/rest/services/"
          "NZ_Flood_Statistics_Henderson_Collins_V2_REC1_Layer_WFL1/FeatureServer/0/query")
 FLOOD_FIELDS = "NZREACH,Rivername,Areakm2,H_C18_MAF,H_C18_10y,H_C18_100y"

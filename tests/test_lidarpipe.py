@@ -321,6 +321,68 @@ def test_reach_profile_and_steps_fields():
     assert r["step_max_m"] == pytest.approx(3.0, abs=0.15)
 
 
+def _spread_creek(drop=5.2, over=35, slope=0.004, n_up=300, n_dn=300):
+    """A creek at ``slope`` with one fall the 1 m DEM spreads: ``drop`` m over ``over`` m (Tutea Falls in the stored
+    profile: 266.99 m to 261.84 m over 36 m, at most 0.8 m in any 4 m), as an even ramp."""
+    up = 100.0 - slope * np.arange(n_up)
+    ramp = up[-1] - slope - drop * np.arange(1, over + 1) / over
+    dn = ramp[-1] - slope * np.arange(1, n_dn + 1)
+    return np.r_[up, ramp, dn]
+
+
+def test_spread_drops_find_a_fall_the_step_rule_misses():
+    z = _spread_creek()
+    assert np.max(z[:-4] - z[4:]) < 0.8                                  # no 4 m window drops 1 m ...
+    assert P.profile_steps(z) == []                                      # ... so the step rule misses it
+    sp = P.spread_drops(z)
+    assert len(sp) == 1
+    d = sp[0]
+    assert d["kind"] == P.STEP_BED and d["h"] == pytest.approx(5.2, abs=0.35) and d["h_excess"] > 4.5
+    assert 300 <= d["s0"] < d["s1"] <= 336 and 20 <= d["len"] <= 36 and 20 <= d["win"] <= 50
+    assert d["bg"] == pytest.approx(0.004, abs=0.002) and P.spread_new(sp, []) == [True]
+    assert P.spread_drops(_spread_creek(drop=2.5)) == []                 # under 3 m: not a spread drop
+    w = np.zeros(len(z), np.uint8)
+    w[290:340] = P.W_COARSE                                              # on the 8 m fallback
+    assert P.spread_drops(z, w)[0]["kind"] == P.STEP_COARSE
+
+
+def test_spread_drops_not_on_an_evenly_steep_slope():
+    s = np.arange(600, dtype=float)
+    assert P.spread_drops(100.0 - 0.15 * s) == []                       # 15 % all along (Tutea's own slope)
+    assert P.spread_drops(100.0 - 0.4 * s) == []                        # a steep headwater, 40 %
+    rng = np.random.default_rng(5)
+    zz = 300.0 - 0.12 * s + np.cumsum(rng.normal(0, 0.05, len(s)))      # a rough 12 % step-pool channel
+    assert all(d["h_excess"] >= 2.0 for d in P.spread_drops(zz))       # any drop found stands 3 x above it
+
+
+def test_spread_drops_not_a_bed_drop_on_planar_or_flattened_water():
+    z = _spread_creek(drop=4.0, over=30)
+    w = np.zeros(len(z), np.uint8)
+    w[280:360] = P.W_PLANAR                                              # a riser on interpolated water
+    d = P.spread_drops(z, w)
+    assert len(d) == 1 and d[0]["kind"] == P.STEP_PLANAR
+    w[:] = P.W_FLAT                                                      # hydro-flattened treads above and below
+    w[300:331] = P.W_BED
+    assert P.spread_drops(z, w)[0]["kind"] == P.STEP_RISER
+    f = P.reach_spread([dict(x, new=True) for x in P.spread_drops(z, w)], [])
+    assert f == {"spread_n": 0, "spread_max_m": 0.0, "falls3_n": 0, "falls3_max_m": 0.0}   # not counted
+
+
+def test_spread_new_and_reach_spread_fields():
+    z = _spread_creek(drop=5.2, over=35)
+    z[480:] -= 4.0                                                       # plus a sharp 4 m fall at 480 m
+    steps = P.profile_steps(z)
+    sp = P.spread_drops(z)
+    assert [round(s["h"]) for s in steps if s["kind"] == P.STEP_BED] == [4]
+    new = P.spread_new(sp, steps)
+    assert len(sp) == 2 and new == [True, False]                         # the sharp fall is the step rule's
+    f = P.reach_spread([dict(d, new=n) for d, n in zip(sp, new)], steps)
+    assert f["spread_n"] == 1 and f["spread_max_m"] == pytest.approx(5.2, abs=0.35)
+    assert f["falls3_n"] == 2 and f["falls3_max_m"] == pytest.approx(5.2, abs=0.35)
+    small = P.reach_steps(steps, 10.0)
+    assert small["falls1m_n"] == 0 and small["steps_n"] == 1             # the step fields are unchanged
+
+
 def test_profile_store_roundtrip():
     rng = np.random.default_rng(3)
     reach = np.repeat([7, 9, 12], [5, 1, 300])

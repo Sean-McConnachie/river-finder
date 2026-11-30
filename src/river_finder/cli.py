@@ -230,10 +230,29 @@ def _geology(args):
 
     if args.step == "lookup":
         geology.write_lookup_audit(log=log)
+    elif args.step == "cgi":
+        geology.fetch_cgi(log=log)
     elif args.step == "features":
         geology.build(log=log)
     else:
         geology.experiment(args.models or None, repeats=args.repeats, seeds=args.seeds, log=log)
+
+
+def _steprule(args):
+    from . import steprule
+
+    t0 = time.time()
+
+    def log(m):
+        print(f"[{(time.time() - t0) / 60:6.1f} min] {m}", flush=True)
+
+    if args.step == "build":
+        steprule.build(workers=args.workers, log=log)
+    elif args.step == "sweep":
+        grid = json.loads(args.grid) if args.grid else steprule.SWEEP
+        steprule.sweep(grid, workers=args.workers, log=log)
+    else:
+        steprule.experiment(args.models or None, repeats=args.repeats, seeds=args.seeds, log=log)
 
 
 def _rain(args):
@@ -493,17 +512,33 @@ def main(argv: list[str] | None = None) -> None:
     pl.add_argument("--models", nargs="*", help="cv: only these model ids (default: the whole zoo)")
     pl.add_argument("--repeats", type=int, default=5, help="cv: repeats of the 5-fold split")
     pl.add_argument("-o", "--out", type=Path, default=None, help="page: viewer data directory (default: as nz viewer)")
-    pg = sub.add_parser("geology", help="cross-country lithology classes (rf_lith): lookup | features | experiment "
-                                        "(src/river_finder/geology.py, docs/geology-rf-lith.md)")
-    pg.add_argument("step", choices=["lookup", "features", "experiment"],
+    pg = sub.add_parser("geology", help="cross-country lithology classes (rf_lith): lookup | cgi | features | "
+                                        "experiment (src/river_finder/geology.py, docs/geology-rf-lith.md)")
+    pg.add_argument("step", choices=["lookup", "cgi", "features", "experiment"],
                     help="lookup: the per-unit lookup (config/geology/nz_gns.csv) applied to every GNS unit, for "
-                         "review -> data/analysis/geology-rf_lith/; features: bed, wall and catchment columns per "
+                         "review -> data/analysis/geology-rf_lith/; cgi: add the GNS replith_uri field (cgi_lith, "
+                         "attributes only, ~1 min) to <root>/geology.gpkg in place; features: bed, wall and catchment "
+                         "columns per "
                          "reach -> <root>/geology_rf.parquet (~5 min); experiment: v5's grouped CV and held-out test "
                          "with the old and the new geology -> data/analysis/geology-rf_lith/ and "
                          "models/cv-1m/geology-rf_lith.json (no registry card, ~35 min)")
     pg.add_argument("--models", nargs="*", help="experiment: only these recipes (default: geology.SPEC_IDS)")
     pg.add_argument("--repeats", type=int, default=5, help="experiment: repeats of the 5-fold split")
     pg.add_argument("--seeds", type=int, default=5, help="experiment: LightGBM seeds for the held-out test")
+    ps = sub.add_parser("steprule", help="spread drops, the second step rule on the stored 1 m profiles (rf-lxa.9): "
+                                         "build | sweep | experiment (src/river_finder/steprule.py, "
+                                         "docs/step-rule.md)")
+    ps.add_argument("step", choices=["build", "sweep", "experiment"],
+                    help="build: both rules on every tile's stored profiles -> <root>/spread.arrow, falls1m.parquet, "
+                         "analysis/steprule/summary.json (~6 min, = nz1m finish --steps spread); sweep: the hit rates "
+                         "and false-positive proxies of a grid of rule settings -> analysis/steprule/sweep.json "
+                         "(~8 min); experiment: v6's CV, LORO and held-out test for v6, v6 without the zero-gain "
+                         "geology and the v7 candidate -> models/cv-1m/steprule.json (no card, ~35 min)")
+    ps.add_argument("--workers", type=int, default=3, help="build, sweep: processes (one tile each, < 1 GB)")
+    ps.add_argument("--grid", default=None, help="sweep: JSON list of lidarpipe.spread_drops settings")
+    ps.add_argument("--models", nargs="*", help="experiment: only these recipes (default: steprule.SPEC_IDS)")
+    ps.add_argument("--repeats", type=int, default=5, help="experiment: repeats of the 5-fold split")
+    ps.add_argument("--seeds", type=int, default=5, help="experiment: LightGBM seeds for the held-out test")
     pr = sub.add_parser("rain", help="rainfall per catchment: weights | ecmwf | gauges | zones | scale | totals | "
                                      "inputs | publish | status (see src/river_finder/rainfall/, docs/live-rain.md, "
                                      "docs/rain-gauges.md, docs/rainfall-scaling.md)")
@@ -753,6 +788,9 @@ def main(argv: list[str] | None = None) -> None:
         return
     if args.cmd == "geology":
         _geology(args)
+        return
+    if args.cmd == "steprule":
+        _steprule(args)
         return
     if args.cmd == "xsec1m":
         from . import xsec1m, xsec1mstudy

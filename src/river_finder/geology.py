@@ -192,13 +192,17 @@ def classify(units: pd.DataFrame, lookup: Lookup | None = None) -> pd.DataFrame:
 
 def nz_units(path: Path | None = None, lookup: Lookup | None = None, geometry: bool = True):
     """The GNS geology units (``<root>/geology.gpkg``) with their classes (``classify``), ages as ``age_min_ma`` /
-    ``age_max_ma`` and the old ``hard_rock`` flag; a GeoDataFrame (``geometry``) or a DataFrame."""
+    ``age_max_ma``, the old ``hard_rock`` flag and ``cgi_lith`` (the CGI SimpleLithology URI of the unit's
+    representative lithology, GNS ``replith_uri``; "" when the layer has no such field: ``fetch_cgi``); a
+    GeoDataFrame (``geometry``) or a DataFrame."""
     import pyogrio
 
     from .national import nz_dir
 
     p = Path(path or nz_dir() / "geology.gpkg")
-    g = pyogrio.read_dataframe(p, columns=[*GNS_FIELDS, "mapname", "absmin_ma", "absmax_ma", "hard_rock"],
+    have = set(pyogrio.read_info(p)["fields"])
+    cgi = [CGI_FIELD] if CGI_FIELD in have else []
+    g = pyogrio.read_dataframe(p, columns=[*GNS_FIELDS, "mapname", "absmin_ma", "absmax_ma", "hard_rock", *cgi],
                                read_geometry=geometry)
     g = g.rename(columns={"absmin_ma": "age_min_ma", "absmax_ma": "age_max_ma"}).reset_index(drop=True)
     for c in GNS_FIELDS:
@@ -207,7 +211,72 @@ def nz_units(path: Path | None = None, lookup: Lookup | None = None, geometry: b
     for k in c.columns:
         g[k] = c[k].to_numpy()
     g["hard_rock"] = g["hard_rock"].fillna(0).astype(np.int8)
+    g["cgi_lith"] = g.pop(CGI_FIELD).fillna("").astype(str).str.strip() if cgi else ""
     return g
+
+
+# ---------------------------------------------------------------------------------------------- CGI lithology
+CGI_FIELD = "replith_uri"     # GNS: the CGI SimpleLithology URI of the unit's representative lithology
+CGI_PREFIX = "http://resource.geosciml.org/classifier/cgi/lithology/"
+CGI_CHECK = ("mapsymbol", "simplename", "lithology")   # fields that must agree between the fetch and the layer
+
+
+def cgi_term(uri) -> str:
+    """The CGI SimpleLithology term of a URI (``.../lithology/clastic_sediment`` -> ``clastic_sediment``)."""
+    s = "" if uri is None or (isinstance(uri, float) and np.isnan(uri)) else str(uri).strip()
+    return s[len(CGI_PREFIX):] if s.startswith(CGI_PREFIX) else s
+
+
+def fetch_cgi(path: Path | None = None, rows: list[dict] | None = None, log=print) -> dict:
+    """Add the GNS ``replith_uri`` field (``cgi_lith``) to a national ``geology.gpkg`` fetched before it was in
+    ``context.GEOLOGY_FIELDS``, in place: the field of every unit from the GNS feature service (attributes only, no
+    geometry; ``rows`` given: those records instead), matched to the layer's rows by object id order
+    (``national.fetch_geology`` writes the units in that order) and checked on ``CGI_CHECK``. A new fetch of the
+    layer (``nz fetch``) carries the field itself. Returns the counts per CGI term."""
+    import sqlite3
+
+    import pyogrio
+
+    from .context import GEOLOGY
+    from .national import fetch_layer, nz_dir
+
+    p = Path(path or nz_dir() / "geology.gpkg")
+    if rows is None:
+        rows = [f["properties"] for f in fetch_layer(GEOLOGY, ",".join(("objectid", *CGI_CHECK, CGI_FIELD)),
+                                                       geometry=False, page=2000, workers=2, log=log)]
+    r = pd.DataFrame(rows).sort_values("objectid").reset_index(drop=True)
+    g = pyogrio.read_dataframe(p, columns=list(CGI_CHECK), read_geometry=False)
+    if len(r) != len(g):
+        raise ValueError(f"geology cgi: {len(r)} units fetched, {len(g)} in {p}: fetch the layer again (nz fetch)")
+    for c in CGI_CHECK:
+        bad = int((r[c].fillna("").astype(str) != g[c].fillna("").astype(str)).sum())
+        if bad:
+            raise ValueError(f"geology cgi: {bad} units differ in {c} between the service and {p}: fetch the layer "
+                             f"again (nz fetch)")
+    uri = r[CGI_FIELD].where(r[CGI_FIELD].notna(), None).tolist()
+    con = sqlite3.connect(p)
+
+    def no_geometry(*_):      # the GeoPackage's r-tree triggers name these; an attribute update never runs them
+        raise sqlite3.OperationalError("geology cgi: a geometry trigger ran on an attribute update")
+
+    # names only: the triggers are compiled for every UPDATE, but run (WHEN) only when the fid or geometry changes
+    con.create_function("ST_IsEmpty", 1, lambda g: 0 if g is not None else 1)
+    for fn in ("ST_MinX", "ST_MaxX", "ST_MinY", "ST_MaxY"):
+        con.create_function(fn, 1, no_geometry)
+    try:
+        layer = con.execute("SELECT table_name FROM gpkg_contents WHERE data_type = 'features'").fetchone()[0]
+        cols = [x[1] for x in con.execute(f'PRAGMA table_info("{layer}")')]
+        if CGI_FIELD not in cols:
+            con.execute(f'ALTER TABLE "{layer}" ADD COLUMN "{CGI_FIELD}" TEXT')
+        fid = [x[0] for x in con.execute(f'SELECT fid FROM "{layer}" ORDER BY fid')]
+        con.executemany(f'UPDATE "{layer}" SET "{CGI_FIELD}" = ? WHERE fid = ?', zip(uri, fid, strict=True))
+        con.commit()
+    finally:
+        con.close()
+    terms = pd.Series([cgi_term(u) for u in uri]).value_counts()
+    log(f"geology cgi: {CGI_FIELD} of {len(uri)} units -> {p} ({len(terms)} CGI terms; "
+        + ", ".join(f"{k} {v}" for k, v in terms.head(5).items()) + ")")
+    return {k: int(v) for k, v in terms.items()}
 
 
 def lookup_summary(units: pd.DataFrame) -> pd.DataFrame:
@@ -234,7 +303,7 @@ def write_lookup_audit(out_dir: Path | None = None, path: Path | None = None, lo
     u = nz_units(path, geometry=False)
     lookup_summary(u).to_csv(out_dir / "lookup_summary.csv", index=False)
     cols = ["rockgroup", "rockclass", "simplename", "mainrock", "lithology", "rf_lith", "strength", "consolidated",
-            "karst", "glim_l1", "rule", "hard_rock"]
+            "karst", "glim_l1", "rule", "hard_rock", "cgi_lith"]
     d = (u.groupby(cols, dropna=False).agg(polygons=("mapname", "size"), age_min_ma=("age_min_ma", "min"),
                                            age_max_ma=("age_max_ma", "max"), example=("mapname", "first"))
          .reset_index().sort_values(["rockgroup", "polygons"], ascending=[True, False]))
@@ -485,6 +554,9 @@ def reach_columns(t: pd.DataFrame, units, cap_m: float = WALL_CAP_M) -> pd.DataF
     out = pd.concat([b, w], axis=1)
     out["bed_hard_old"] = np.where(out["bed_unit"] >= 0,
                                    units["hard_rock"].to_numpy()[np.maximum(out["bed_unit"], 0)], 0).astype(np.int8)
+    if "cgi_lith" in units:      # the CGI SimpleLithology URI of the bed unit ("" outside the map or not fetched)
+        cg = units["cgi_lith"].to_numpy(object)
+        out["cgi_lith"] = np.where(out["bed_unit"] >= 0, cg[np.maximum(out["bed_unit"], 0)], "").astype(str)
     out.index = t.index
     return out
 

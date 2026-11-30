@@ -543,7 +543,8 @@ def test_rock_block_reads_the_geology_file(tmp_path):
     assert rows["open"]["Valley walls"]["v"] == "No bedrock within 500 m"
     mixed = rows["mixed"]
     assert mixed["River bed"]["v"] == "25% bedrock, 75% loose"
-    assert mixed["River bed"]["note"] == "Bedrock: mostly hard greywacke. Loose: mostly loose river gravel."
+    assert mixed["River bed"]["note"] == ("Bedrock: mostly hard greywacke. Loose: mostly loose river gravel. Hard "
+                                          "bedrock (50 MPa or more) along 25% of the stretch.")
     assert mixed["Valley walls"]["note"].startswith("Where the bed is loose: nearest bedrock")
     assert mixed["Valley walls"]["note"].endswith(
         "mostly this rock (50%; also hard schist 50%); within 500 m along 67% of the loose length.")
@@ -554,6 +555,45 @@ def test_rock_block_reads_the_geology_file(tmp_path):
     assert got["mismatch"] is None   # a file from another build (other reach count) is not used
     s = got["sum"]
     assert abs(s["rock"] - 0.2) < 1e-9 and abs(s["cover"] - 0.6) < 1e-9 and abs(s["none"] - 0.2) < 1e-9
+    assert abs(s["hardBed"] - 0.2) < 1e-9
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
+def test_rock_block_calls_a_bed_hard_only_from_strength_4(tmp_path):
+    """The Rock block says "hard" only where the bed unit's strength band is the file's `strong` (4) or more, as the
+    model's hard_up_s4: band 3 is "medium-strength", and a bed of hard and softer rock gives the hard share."""
+    from river_finder import geology as G
+    from river_finder.webdata import geology_record
+
+    f = _geo_frame()
+    f.loc[1, ["rf_lith", "bed_strength", "bed_consolidated", "bed_rock", "wall_rf_lith", "wall_strength",
+              "wall_dist_m"]] = ["C_carbonate", 3, 1, "limestone", "C_carbonate", 3, 0.0]
+    f.loc[3, ["rf_lith", "bed_strength", "bed_consolidated", "bed_rock"]] = ["S_weak", 2, 1, "mudstone"]
+    rec = geology_record(f, list(G.load_classes().index))
+    js = webapp.web_root().joinpath("pages/map/48-geology.js").read_text()
+    (tmp_path / "geo.json").write_text(json.dumps(rec))
+    (tmp_path / "run.mjs").write_text(
+        "import fs from 'node:fs';\n"
+        "const RF = { util: { b64bytes: (t) => Uint8Array.from(atob(t), (c) => c.charCodeAt(0)) } };\n"
+        "globalThis.window = { RF }; RF.mapkit = {};\n"
+        f"(0, eval)({json.dumps(js)});\n"
+        "const G = RF.mapkit.geology;\n"
+        "const g = G.decode(JSON.parse(fs.readFileSync(new URL('geo.json', import.meta.url))));\n"
+        "const S = { len: [250, 250, 250, 250, 250] };\n"
+        "console.log(JSON.stringify({labels: [0, 1, 3].map((i) => G.bedLabel(g, i)),\n"
+        "  words: [0, 1, 2, 3, 4, 5].map((s) => G.strengthWord(g, s)), hard: [3, 4, 5].map((s) => G.isHard(g, s)),\n"
+        "  rock: G.rows(g, S, [0, 1], 1, { whole: 'section' }), soft: G.rows(g, S, [1, 3], 3)}));\n")
+    r = subprocess.run(["node", str(tmp_path / "run.mjs")], capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    got = json.loads(r.stdout)
+    assert got["labels"] == ["hard greywacke", "medium-strength limestone", "soft mudstone"]
+    assert got["words"] == ["", "very soft", "soft", "medium-strength", "hard", "very hard"]
+    assert got["hard"] == [False, True, True] and not any("hard" in w for w in got["words"][:4])
+    bed = {x["k"]: x for x in got["rock"]}["River bed"]
+    assert bed["v"] == "hard greywacke (bedrock)"   # the longest label; half of the bed is not hard
+    assert bed["note"].endswith("Hard bedrock (50 MPa or more) along 50% of the section.")
+    soft = {x["k"]: x for x in got["soft"]}["River bed"]
+    assert "hard" not in soft["v"] and "Hard bedrock" not in soft["note"]
 
 
 def test_write_geology_writes_the_national_regions(tmp_path, monkeypatch):

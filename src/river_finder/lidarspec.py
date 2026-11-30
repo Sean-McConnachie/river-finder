@@ -24,6 +24,8 @@ STAGES = {
     "2m": "per tile, from the 2 m routing grid in memory (block-mean DEM, filled DEM, directions, accumulation)",
     "merge": "after the national merge (rf-lxa.5): needs the stitched network, the lake nodes or the final areas",
     "ext": "external data joined to the stored reach lines or points: can be redone at any time without the DEM",
+    "store": "after the pass, from the tiles' stored raw data (the 1 m profiles) without the DEM: a side table keyed "
+             "by gid, redone at any time (nz1m finish)",
     "use": "derived where it is used (scoring.prepare, maf, reachtype, xsec1m.derive, nz score); not stored",
 }
 DTYPES = {"bool", "int8", "int16", "int32", "int64", "uint8", "float32", "float64", "str", "category", "line"}
@@ -158,6 +160,19 @@ FIELDS: list[Field] = [
        used_by="ML candidate, web, OSM check", store=True),
     _f("risers_n", "", "int16", "1m", "steps", "steps between hydro-flattened treads (survey breaklines)",
        used_by="QA", store=True),
+    # spread drops (rf-lxa.9, docs/step-rule.md): lidarpipe.spread_drops on the stored profiles, steprule.build (nz1m
+    # finish step spread) -> the side table falls1m.parquet, joined by gid in ml.ml_table
+    _f("spread_n", "", "int16", "store", "steps", "bed spread drops the step rule misses: 3 m or more over 20-50 m and "
+       "at least 3 x what the 200 m background gradient (the drop left out) predicts, the step rule's bed steps inside "
+       "holding less than half (lidarpipe.spread_drops, spread_new; Tutea Falls)", used_by="EXTRA spread_n (v7 "
+       "candidate)", store=True),
+    _f("spread_max_m", "m", "float32", "store", "steps", "tallest of those spread drops (0 none)",
+       used_by="EXTRA spread_max (v7 candidate)", store=True),
+    _f("falls3_n", "", "int16", "store", "steps", "drops of 3 m or more of either rule: bed steps of 3 m or more plus "
+       "the spread drops above (waterfall candidates; lidarpipe.reach_spread)", "OSM falls_n (mapped falls only)",
+       "EXTRA falls3 (v7 candidate)", True),
+    _f("falls3_max_m", "m", "float32", "store", "steps", "tallest of those drops (0 none)", "OSM falls_max_h_m",
+       "EXTRA falls3_max (v7 candidate)", True),
 
     # --- valley and gorge (2 m)
     _f("gorge_depth_m", "m", "float32", "2m", "valley", "mean over the reach cells of the highest 2 m cell within "
@@ -286,6 +301,9 @@ FIELDS: list[Field] = [
        used_by="EXTRA wall_strength (v6)"),
     _f("wall_rf_lith", "", "category", "ext", "geology", "rf_lith class of that unit (X_none none); on rock the bed's "
        "own", used_by="river details (webdata.write_geology)"),
+    _f("cgi_lith", "", "category", "ext", "geology", "CGI SimpleLithology URI of the representative lithology of the "
+       "unit at the midpoint (GNS replith_uri, geology.fetch_cgi; '' none)", used_by="cross-country harmonisation "
+       "(not a model input)"),
     _f("upstream_s4_frac", "share", "float32", "ext", "geology", "catchment share on units of strength >= 4: each "
        "reach's 10 m local catchment (tiles' local_catchment_core.tif) on the rasterised map, local_km2 x local share "
        "accumulated down the network / accumulated local_km2 (geology.catchment_shares)", "upstream_hard_frac "
@@ -523,6 +541,11 @@ NATIONAL_FILES: list[dict] = [
      "mb": 0.1},
     {"name": "x1.arrow", "what": "all tiles' x1_reach.arrow (replaces xsec.pkl)", "used_by": "ml_table", "mb": 300},
     {"name": "steps.arrow", "what": "all tiles' steps", "used_by": "web, ML", "mb": 55},
+    {"name": "spread.arrow", "what": "every spread drop of the stored 1 m profiles (``steprule.SPREAD_STORE``; "
+                                     "nz1m finish step spread, rf-lxa.9)", "used_by": "QA, web (later)", "mb": 3},
+    {"name": "falls1m.parquet", "what": "the spread-drop fields per reach (spread_n, spread_max_m, falls3_n, "
+                                        "falls3_max_m; key gid): nz1m finish step spread (steprule.build, "
+                                        "docs/step-rule.md)", "used_by": "ml_table", "mb": 8},
     {"name": "geology_rf.parquet", "what": "the rf_lith geology per reach (bed, wall, catchment shares; key gid): "
                                            "nz1m finish step geology (geology.build, docs/geology-rf-lith.md)",
      "used_by": "ml_table (card v6), web data (river details)", "mb": 36},
@@ -537,6 +560,8 @@ FILE_CONSUMERS: dict[str, tuple[str, ...]] = {
     "tiles/<t>/local_catchment_core.tif": ("rainfall.weights", "relink.tile_local_km2", "lidar.tile_coverage",
                                            "viewer_nz.region_files", "nz.export_gis", "geology.local_counts"),
     "geology_rf.parquet": ("ml.ml_table", "ml.enrich", "webdata.write_geology"),
+    "falls1m.parquet": ("ml.ml_table", "ml.enrich"),
+    "tiles/<t>/profiles.arrow": ("steprule.build (spread drops)",),
     "tiles/<t>/area_code.tif": ("viewer_nz.region_files", "rainfall.weights (land)", "nz.export_gis"),
     "tiles/<t>/hillshade_24m.tif": ("viewer_nz.region_files", "nz.export_gis"),
     "tiles/<t>/truncated_core.tif": ("viewer_nz.region_files", "nz.export_gis"),
@@ -681,7 +706,7 @@ def markdown(groups=None) -> str:
         lines += [f"#### {title}", "", "| field | unit | dtype | stage | definition | today (8 m) | used by |",
                   "|---|---|---|---|---|---|---|"]
         for f in rows:
-            st = f.stage + (" (store)" if f.store else "")
+            st = f.stage + (" (store)" if f.store and f.stage != "store" else "")
             lines.append(f"| `{f.name}` | {f.unit} | {f.dtype} | {st} | {f.what} | {f.today} | {f.used_by} |")
         if g == "xsec":
             tags = ", ".join(stage_tag(h) for h in X1_STAGES)

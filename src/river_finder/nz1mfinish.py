@@ -267,12 +267,27 @@ def step_geology(ctx: Ctx) -> dict:
             "check_old_flag": f["check_old_flag"], "domain": {k: v for k, v in f["domain"].items() if k != "rf_lith"}}
 
 
+def step_spread(ctx: Ctx) -> dict:
+    """Spread drops (rf-lxa.9, ``steprule.build``): the second step rule on every tile's stored 1 m profiles ->
+    ``<root>/spread.arrow``, ``<root>/falls1m.parquet``; ``analysis/steprule/summary.json`` (hit rates on the mapped
+    falls, false-positive proxies)."""
+    from . import steprule
+
+    s = steprule.build(ctx.root, analysis_dir=ctx.analysis / "steprule", log=ctx.log)
+    w = s["points"]["waterfall"]
+    return {"file": str(ctx.root / steprule.SIDE_TABLE), "bytes": (ctx.root / steprule.SIDE_TABLE).stat().st_size,
+            "reaches": s["reaches"], "with_spread": s["with_spread"], "with_falls3": s["with_falls3"],
+            "spread_drops": s["rules"]["0"]["drops"], "osm_falls_on_reach": w["on_reach"],
+            "hit_step": w["-1"]["rate"], "hit_spread": w["0"]["rate"], "hit_union": w["0_union"]["rate"]}
+
+
 def step_ml(ctx: Ctx) -> dict:
     from . import ml
 
     t = ml.ml_table(rebuild=True, log=ctx.log)
     return {"reaches": len(t), "columns": len(t.columns), "x1_reaches": int((t.get("x1_n", 0) > 0).sum()),
             "rf_lith_reaches": int((t["rf_lith"] != "X_none").sum()) if "rf_lith" in t else 0,
+            "spread_reaches": int((t["spread_n"] > 0).sum()) if "spread_n" in t else 0,
             "bytes": (ctx.root / "ml_table.pkl").stat().st_size}
 
 
@@ -445,7 +460,10 @@ STEPS = [
     Step("lidar", step_lidar, ("table",), "lidar coverage on the 1 m tiles: <root>/analysis/lidar"),
     Step("geology", step_geology, ("table",), "rf_lith geology side table (bed, wall, catchment shares): "
          "geology_rf.parquet"),
-    Step("ml", step_ml, ("external", "geology"), "ml table: ml_table.pkl (with x1_* and the rf_lith columns)"),
+    Step("spread", step_spread, ("inputs",), "spread drops on the stored 1 m profiles (second step rule, rf-lxa.9): "
+         "spread.arrow, falls1m.parquet"),
+    Step("ml", step_ml, ("external", "geology", "spread"), "ml table: ml_table.pkl (with x1_*, the rf_lith and the "
+         "spread-drop columns)"),
     Step("cv", step_cv, ("ml",), "ml cv + page: models/cv-1m/, <root>/viewer_nz/ml.html"),
     Step("v5", step_v5, ("ml",), "card v5 (gbm_xsec on guides-v1), its audit, the 1 m flood-size baseline"),
     Step("v6", step_v6, ("cv",), "card v6 (gbm_xsec_geo2 on guides-v1, the site default), its metrics and audit"),

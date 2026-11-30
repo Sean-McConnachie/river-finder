@@ -1357,6 +1357,152 @@ def profile_steps(z: np.ndarray, w: np.ndarray | None = None, ds: float = 1.0, w
     return out
 
 
+def _step_kind(w: np.ndarray, a: int, b: int, kc: int, flat_planar: tuple = (W_PLANAR,)) -> int:
+    """Kind of a drop over stations ``a``-``b`` from the water codes (``profile_steps``' rule): ``STEP_COARSE`` where a
+    station of it is not on 1 m data, ``STEP_RISER`` where both ``kc`` stations above and below are mostly
+    hydro-flattened water, ``STEP_PLANAR`` where the drop itself is mostly on the codes ``flat_planar``, else
+    ``STEP_BED``."""
+    up, dn, mid = w[max(0, a - kc):a], w[b + 1:b + 1 + kc], w[a:b + 1]
+    if (mid == W_COARSE).any():
+        return STEP_COARSE
+    if len(up) and len(dn) and (up == W_FLAT).mean() >= 0.5 and (dn == W_FLAT).mean() >= 0.5:
+        return STEP_RISER
+    if np.isin(mid, flat_planar).mean() >= 0.5:
+        return STEP_PLANAR
+    return STEP_BED
+
+
+@njit(cache=True)
+def _spread_best(c, ks, ht, min_h, ratio):
+    """Per start station, the window length of ``ks`` whose drop stands most above the background gradient of the
+    ``2 ht`` stations around it (the window's own drop left out), among the windows that pass ``min_h`` and
+    ``ratio``: (length, excess m, background m per station); length 0 where none passes."""
+    n = len(c)
+    best_k = np.zeros(n, np.int64)
+    best_x = np.full(n, -1.0)
+    best_bg = np.zeros(n)
+    for i in range(n - 1):
+        for k in ks:
+            j = i + k
+            if j > n - 1:
+                break
+            drop = c[j] - c[i]
+            if drop < min_h:
+                continue
+            lo = max((2 * i + k - 2 * ht) // 2, 0)
+            hi = min((2 * i + k + 2 * ht + 1) // 2, n - 1)
+            span = hi - lo - k
+            bg = (c[hi] - c[lo] - drop) / span if span >= 20 else (c[hi] - c[lo]) / max(hi - lo, 1)
+            bg = max(bg, 0.0)
+            if drop < ratio * bg * k:
+                continue
+            ex = drop - bg * k
+            if ex > best_x[i]:
+                best_x[i], best_k[i], best_bg[i] = ex, k, bg
+    return best_k, best_x, best_bg
+
+
+@njit(cache=True)
+def _spread_pick(order, start, length, n):
+    """Greedy non-overlapping windows in ``order`` (largest excess first)."""
+    taken = np.zeros(n + 1, np.bool_)
+    keep = np.zeros(len(order), np.bool_)
+    for q in range(len(order)):
+        a = start[order[q]]
+        b = a + length[order[q]]
+        free = True
+        for x in range(a, b):
+            if taken[x]:
+                free = False
+                break
+        if free:
+            keep[q] = True
+            for x in range(a, b):
+                taken[x] = True
+    return keep
+
+
+SPREAD = {"wins": (20.0, 50.0), "wstep": 5.0, "min_h": 3.0, "ratio": 3.0, "trend": 200.0}   # rf-lxa.9
+
+
+def spread_drops(z: np.ndarray, w: np.ndarray | None = None, ds: float = 1.0, wins: tuple = SPREAD["wins"],
+                 wstep: float = SPREAD["wstep"], min_h: float = SPREAD["min_h"], ratio: float = SPREAD["ratio"],
+                 trend: float = SPREAD["trend"], core: float = 0.9, ctx: float = 10.0) -> list[dict]:
+    """Drops the 1 m DEM spreads over 20-50 m (rf-lxa.9; ``docs/step-rule.md``): falls whose face the lowest-cell
+    profile smears into a steep ramp, so that no 4 m window drops 1 m and ``profile_steps`` misses them (Tutea Falls,
+    7 m: 5.2 m over 35 m). Same input as ``profile_steps`` (downstream order, one station every ``ds`` m, water codes
+    ``w``; the running minimum is applied here).
+
+    A window of ``wins`` m (every ``wstep`` m) is a candidate where the profile drops at least ``min_h`` in it and at
+    least ``ratio`` times what the background gradient predicts: the gradient over ``trend`` m centred on the window,
+    with the window's own drop left out. Each start station keeps its window of largest excess (drop minus the
+    background drop); windows are then taken greedily by excess without overlap. A drop's extent (``i0``-``i1``) is
+    the stretch holding the central ``core`` share of its window's drop. Kind as in ``profile_steps``, but
+    ``STEP_PLANAR`` where the window is mostly flattened or planar water. Returns one dict per drop (upstream
+    first): ``i0``, ``i1``, ``s0``, ``s1`` (m from the first station), ``h`` (the window's drop, m), ``h_excess`` (m
+    above the background), ``len`` (extent, m), ``win`` (window, m), ``bg`` (background gradient, m/m),
+    ``slope_max`` (steepest 4 m, m/m), ``z_top`` (m), ``kind``."""
+    zf = _ffill(running_min(_ffill(z)))
+    n = len(zf)
+    if n < 2 or not np.isfinite(zf).all():
+        return []
+    w = np.zeros(n, np.uint8) if w is None else np.asarray(w, np.uint8)
+    c = np.r_[0.0, np.cumsum(np.maximum(zf[:-1] - zf[1:], 0.0))]
+    k0, k1 = max(1, int(round(wins[0] / ds))), max(1, int(round(wins[1] / ds)))
+    ks = np.arange(k0, k1 + 1, max(1, int(round(wstep / ds))), dtype=np.int64)
+    bk, bx, bb = _spread_best(c, ks, max(1, int(round(trend / 2 / ds))), float(min_h), float(ratio))
+    cand = np.flatnonzero(bk > 0)
+    if not len(cand):
+        return []
+    order = cand[np.argsort(-bx[cand], kind="stable")]
+    keep = _spread_pick(np.arange(len(order)), order, bk[order], n)
+    kc = max(1, int(round(ctx / ds)))
+    k4 = max(1, int(round(4.0 / ds)))
+    out = []
+    for i in np.sort(order[keep]):
+        j = i + bk[i]
+        drop = c[j] - c[i]
+        cc = c[i:j + 1]
+        a = i + max(int(np.searchsorted(cc, c[i] + drop * (1 - core) / 2, side="right")) - 1, 0)
+        b = min(max(i + int(np.searchsorted(cc, c[i] + drop * (1 + core) / 2, side="left")), a + 1), j)
+        x = np.arange(i, j)
+        sm = float(np.max(c[np.minimum(x + k4, j)] - c[x]) / (k4 * ds))
+        out.append({"i0": int(a), "i1": int(b), "s0": a * ds, "s1": b * ds, "h": round(float(drop), 2),
+                    "h_excess": round(float(bx[i]), 2), "len": round((b - a) * ds, 1),
+                    "win": round(float(bk[i] * ds), 1), "bg": round(float(bb[i]) / ds, 4),
+                    "slope_max": round(sm, 3), "z_top": round(float(zf[i]), 2),
+                    "kind": _step_kind(w, int(i), int(j), kc, (W_FLAT, W_PLANAR))})
+    return out
+
+
+def spread_new(spread: list[dict], steps: list[dict], share: float = 0.5) -> list[bool]:
+    """Which spread drops (``spread_drops``) the step rule does not already hold: the bed steps
+    (``profile_steps``, same profile) whose middle lies inside a drop's extent drop less than ``share`` of it."""
+    mids = np.array([(s["i0"] + s["i1"]) / 2 for s in steps if s["kind"] == STEP_BED], float)
+    hs = np.array([s["h"] for s in steps if s["kind"] == STEP_BED], float)
+    out = []
+    for d in spread:
+        inside = (mids >= d["i0"]) & (mids <= d["i1"])
+        out.append(bool(hs[inside].sum() < share * d["h"]))
+    return out
+
+
+FALLS_MIN_M = 3.0      # falls3_*: bed steps and new spread drops of this height or more
+
+
+def reach_spread(spread: list[dict], steps: list[dict]) -> dict:
+    """Per-reach spread-drop fields (``lidarspec``, stage ``store``) from the spread drops and the steps assigned to
+    the reach (``spread_drops``, ``profile_steps``; each a dict with ``h``, ``kind`` and, for the spread drops,
+    ``new`` from ``spread_new``). ``spread_n`` / ``spread_max_m``: bed spread drops the step rule misses;
+    ``falls3_n`` / ``falls3_max_m``: drops of ``FALLS_MIN_M`` or more of either rule (bed steps of 3 m or more plus
+    those spread drops): the combined waterfall candidates."""
+    sp = np.array([d["h"] for d in spread if d["kind"] == STEP_BED and d.get("new", True)], float)
+    st = np.array([s["h"] for s in steps if s["kind"] == STEP_BED and s["h"] >= FALLS_MIN_M], float)
+    both = np.r_[sp, st]
+    return {"spread_n": int(len(sp)), "spread_max_m": round(float(sp.max()), 2) if len(sp) else 0.0,
+            "falls3_n": int(len(both)), "falls3_max_m": round(float(both.max()), 2) if len(both) else 0.0}
+
+
 def reach_profile(z: np.ndarray, zm: np.ndarray, w: np.ndarray, ds: float = 1.0) -> dict:
     """Per-reach long-profile fields (``lidarspec``, stage ``1m``) from its stations: raw heights ``z`` (lowest 1 m
     cell within 2 m), the running minimum ``zm`` along the link, station codes ``w``. ``zm`` may hold one more value

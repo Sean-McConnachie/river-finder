@@ -171,6 +171,47 @@ def test_bed_and_wall_on_synthetic_units():
     assert rc["bed_hard_old"].tolist() == [1, 0, 0, 0, 0, 0, 0]
 
 
+def test_bed_carries_the_cgi_lithology_when_the_units_have_it():
+    u = _units()
+    u["cgi_lith"] = [G.CGI_PREFIX + t for t in ("granite", "clastic_sediment", "clastic_mudstone", "clastic_sediment")]
+    rc = G.reach_columns(pd.DataFrame({"x": [100.0, 1500.0, 5000.0], "y": [500.0] * 3}), u, cap_m=450.0)
+    assert [G.cgi_term(v) for v in rc["cgi_lith"]] == ["granite", "clastic_sediment", ""]   # "" off the map
+    assert "cgi_lith" not in G.reach_columns(pd.DataFrame({"x": [100.0], "y": [500.0]}), _units())
+    assert G.cgi_term(None) == "" and G.cgi_term("rock") == "rock"
+
+
+def test_fetch_cgi_adds_replith_uri_to_the_layer_in_place(tmp_path):
+    """``geology cgi``: the GNS replith_uri of every unit (object id order) is written into geology.gpkg as a new field
+    and read by nz_units as cgi_lith; a layer that does not match the service is refused."""
+    import geopandas as gpd
+    import pyogrio
+    from shapely.geometry import box
+
+    g = gpd.GeoDataFrame({"mapsymbol": ["Q1a", "eK", "Kg"], "mapname": ["a", "b", "c"],
+                          "simplename": ["Holocene river deposits", "Basement sedimentary rocks", "granite"],
+                          "keygrpname": ["", "", ""], "rockclass": ["clastic sediment", "clastic sediment", "plutonic"],
+                          "rockgroup": ["gravel", "sandstone", "granite"], "mainrock": ["gravel", "sandstone", "granite"],
+                          "lithology": ["gravel, sand", "sandstone, mudstone", "granite"],
+                          "absmin_ma": [0.0, 97.5, 100.0], "absmax_ma": [0.01, 140.0, 110.0], "hard_rock": [0, 0, 1]},
+                         geometry=[box(0, 0, 1, 1), box(1, 0, 2, 1), box(2, 0, 3, 1)], crs="EPSG:2193")
+    p = tmp_path / "geology.gpkg"
+    g.to_file(p, layer="geology", driver="GPKG")
+    assert (G.nz_units(p, geometry=False)["cgi_lith"] == "").all()             # not fetched yet: ""
+    rows = [{"objectid": k + 1, "mapsymbol": m, "simplename": n, "lithology": li, "replith_uri": G.CGI_PREFIX + t}
+            for k, (m, n, li, t) in enumerate(zip(g["mapsymbol"], g["simplename"], g["lithology"],
+                                                   ["clastic_sediment", "rock", "granite"]))][::-1]   # any order
+    terms = G.fetch_cgi(p, rows=rows, log=lambda m: None)
+    assert terms == {"clastic_sediment": 1, "rock": 1, "granite": 1}
+    u = G.nz_units(p)
+    assert [G.cgi_term(v) for v in u["cgi_lith"]] == ["clastic_sediment", "rock", "granite"]
+    assert len(u) == 3 and pyogrio.read_info(p)["features"] == 3 and u.total_bounds.tolist() == [0, 0, 3, 1]
+    G.fetch_cgi(p, rows=rows, log=lambda m: None)                                 # again: updated, not added twice
+    assert list(pyogrio.read_info(p)["fields"]).count(G.CGI_FIELD) == 1
+    bad = [dict(r, lithology="basalt") if r["objectid"] == 2 else r for r in rows]
+    with pytest.raises(ValueError, match="lithology"):
+        G.fetch_cgi(p, rows=bad, log=lambda m: None)
+
+
 def test_boundary_pieces_keep_polygon_distances():
     import shapely
 

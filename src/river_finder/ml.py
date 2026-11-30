@@ -58,6 +58,7 @@ from scipy.spatial import cKDTree
 from . import country, names
 from . import geology as GEO
 from . import reachtype as RT
+from . import steprule as SR
 from . import xsec as XS
 from . import xsec1m as X1
 from .models import (
@@ -193,7 +194,8 @@ def ml_table(rebuild: bool = False, log=print) -> pd.DataFrame:
     """
     cache = nz_dir() / "ml_table.pkl"
     if cache.exists() and not rebuild:
-        return sync_geology_rf(sync_xsec(sync_maf(pd.read_pickle(cache), log=log), log=log), log=log)
+        return sync_spread(sync_geology_rf(sync_xsec(sync_maf(pd.read_pickle(cache), log=log), log=log), log=log),
+                           log=log)
     import pyogrio
 
     t = sync_maf(national_table(log=log).copy(), log=log, reclassify=False)
@@ -243,6 +245,12 @@ def ml_table(rebuild: bool = False, log=print) -> pd.DataFrame:
             f"features`, the 1 m rebuild only)")
     else:
         t = j
+    j = join_spread(t, log=log)
+    if j is None:
+        log(f"ml: no {spread_path()}; the spread-drop features are left out (`river-finder nz1m finish --steps "
+            f"spread`, the 1 m rebuild only)")
+    else:
+        t = j
     t.to_pickle(cache)
     log(f"ml: table {len(t)} reaches -> {cache}")
     return t
@@ -285,6 +293,31 @@ def sync_geology_rf(t: pd.DataFrame, log=print) -> pd.DataFrame:
     if all(c in t.columns for c in RF_COLS):
         return t
     j = join_geology_rf(t, log=log)
+    return t if j is None else j
+
+
+def spread_path(root: Path | None = None) -> Path:
+    """The spread-drop side table of the national root (``steprule.build``, rf-lxa.9; key ``gid``)."""
+    return (root or nz_dir()) / SR.SIDE_TABLE
+
+
+def join_spread(t: pd.DataFrame, path: Path | None = None, log=print) -> pd.DataFrame | None:
+    """``t`` with the spread-drop fields (``steprule.SIDE_COLS``: spread drops the step rule misses, drops of 3 m or
+    more of either rule) joined by ``gid``; None when ``t`` has no ``gid`` or there is no side table."""
+    path = Path(path or spread_path())
+    if "gid" not in t or not path.exists():
+        return None
+    j = SR.join(t, path, log=log)
+    log(f"spread: {int((j['spread_n'] > 0).sum())} reaches with a spread drop, {int((j['falls3_n'] > 0).sum())} with "
+        f"a drop of 3 m or more ({path})")
+    return j
+
+
+def sync_spread(t: pd.DataFrame, log=print) -> pd.DataFrame:
+    """A cached table without the spread-drop columns gets them from the side table when there is one."""
+    if all(c in t.columns for c in SR.SIDE_COLS):
+        return t
+    j = join_spread(t, log=log)
     return t if j is None else j
 
 
@@ -348,7 +381,7 @@ def add_geology(t: pd.DataFrame) -> pd.DataFrame:
     return t
 
 
-def enrich(f: pd.DataFrame, xsec: bool = False, geology: bool = False) -> pd.DataFrame:
+def enrich(f: pd.DataFrame, xsec: bool = False, geology: bool = False, steps: bool = False) -> pd.DataFrame:
     """The columns the extended features need (geology, karst, reach type and confinement) for any reach
     frame with ``down``, ``x``, ``y``, ``area_km2``, ``grad_s``, ``maf_m3s`` and ``valley_width_m``:
     a national region, a 5 m reference area or the national table. A frame that has them already is
@@ -358,13 +391,15 @@ def enrich(f: pd.DataFrame, xsec: bool = False, geology: bool = False) -> pd.Dat
     With ``xsec``, a frame without the cross-section columns gets them from the stored table (``xsec.join``:
     national reaches by ``gid``, a reference area from its ``xsec_8m.pkl``); a frame with them keeps them.
     ``xsec="1m"``: the 1 m rebuild's ``x1_*`` (``x1.arrow``, by ``gid``). With ``geology``, a frame without the
-    rf_lith columns (``RF_COLS``) gets them from the side table (``<root>/geology_rf.parquet``, by ``gid``)."""
+    rf_lith columns (``RF_COLS``) gets them from the side table (``<root>/geology_rf.parquet``, by ``gid``); with
+    ``steps``, a frame without the spread-drop columns (``steprule.SIDE_COLS``) from ``<root>/falls1m.parquet``."""
     need_geo = any(c not in f for c in GEO_COLS)
     need_rt = "confinement_ratio" not in f or "style" not in f
     need_xs = xsec in (True, "8m") and "xs_n" not in f
     need_x1 = xsec == "1m" and "x1_n" not in f
     need_rf = geology and any(c not in f for c in RF_COLS)
-    if not need_geo and not need_rt and not need_xs and not need_x1 and not need_rf:
+    need_sp = steps and any(c not in f for c in SR.SIDE_COLS)
+    if not need_geo and not need_rt and not need_xs and not need_x1 and not need_rf and not need_sp:
         return f
     f = f.copy()
     if need_xs and not XS.join(f):
@@ -381,6 +416,12 @@ def enrich(f: pd.DataFrame, xsec: bool = False, geology: bool = False) -> pd.Dat
         if j is None:
             raise KeyError(f"no rf_lith geology for this frame (national reaches by gid, {geology_rf_path()}): run "
                            "`river-finder geology features` (the catchment shares need the 1 m rebuild)")
+        f = j
+    if need_sp:
+        j = join_spread(f, log=lambda m: None)
+        if j is None:
+            raise KeyError(f"no spread drops for this frame (national reaches by gid, {spread_path()}): run "
+                           "`river-finder nz1m finish --steps spread` (the stored 1 m profiles)")
         f = j
     if need_geo:
         add_geology(f)
@@ -474,6 +515,21 @@ EXTRA: dict[str, tuple] = {
                   "geology_rf"),
     "karst_up_rf": (lambda g: g["upstream_karst_rf_frac"], "Catchment share on karst rock (rf_lith karst flag, 10 m "
                     "local catchments)", "geology_rf"),
+    # the 1 m long profile's drops (rf-lxa.9, steprule.py, docs/step-rule.md): the side table <root>/falls1m.parquet
+    # (spread drops) and the step rule's own per-reach fields (lidarpipe.reach_steps, in the national table)
+    "spread_n": (lambda g: np.log1p(g["spread_n"].fillna(0).astype(float)), "Spread drops on the reach: 3 m or more "
+                 "over 20-50 m and 3 times the 200 m background gradient, that the step rule misses (1 m profile), log",
+                 "steps1m"),
+    "spread_max": (lambda g: g["spread_max_m"].fillna(0).astype(float).clip(0, 50), "Tallest spread drop on the "
+                   "reach, m", "steps1m"),
+    "falls3": (lambda g: np.log1p(g["falls3_n"].fillna(0).astype(float)), "Drops of 3 m or more on the reach, sharp "
+               "steps and spread drops (1 m profile; waterfall candidates), log", "steps1m"),
+    "falls3_max": (lambda g: g["falls3_max_m"].fillna(0).astype(float).clip(0, 100), "Tallest drop of 3 m or more, "
+                   "either rule, m", "steps1m"),
+    "steps1m": (lambda g: np.log1p(g["steps_n"].fillna(0).astype(float)), "Bed steps of 1 m or more on the reach "
+                "(step rule: >= 1 m in 4 m, 1 m above the 100 m gradient; 1 m profile), log", "steps1m"),
+    "step_max": (lambda g: g["step_max_m"].fillna(0).astype(float).clip(0, 100), "Tallest bed step on the reach "
+                 "(step rule), m", "steps1m"),
     "x_km": (lambda g: g["x"] / 1000.0, "NZTM easting, km", "xy"),
     "y_km": (lambda g: g["y"] / 1000.0, "NZTM northing, km", "xy"),
 }
@@ -506,6 +562,15 @@ def rf_geology(features: list[str]) -> list[str]:
     return swap[:i] + RF_WALL + swap[i:]
 
 
+STEPS1M = ["spread_n", "spread_max", "falls3", "falls3_max"]   # the spread-drop features (side table falls1m.parquet)
+STEPS1M_OLD = ["steps1m", "step_max"]                           # the step rule's own (national table)
+
+
+def uses_spread(names) -> bool:
+    """Whether a feature list reads the spread-drop side table (``steprule.SIDE_COLS``)."""
+    return any(n in STEPS1M for n in names)
+
+
 def uses_rf(names) -> bool:
     """Whether a feature list (numeric + categorical) reads the rf_lith side table."""
     return any(n in GEO_RF or n in GEO.CATEGORICAL_RF for n in names)
@@ -519,9 +584,11 @@ def sections_of(features) -> str | bool:
 
 
 def available(t: pd.DataFrame, spec) -> bool:
-    """Whether ``t`` has what ``spec``'s features read: the 8 m ``xs_*`` or the 1 m ``x1_*`` section columns, and the
-    rf_lith side-table columns (``RF_COLS``)."""
+    """Whether ``t`` has what ``spec``'s features read: the 8 m ``xs_*`` or the 1 m ``x1_*`` section columns, the
+    rf_lith side-table columns (``RF_COLS``) and the spread-drop ones (``steprule.SIDE_COLS``)."""
     if uses_rf(spec.features + spec.categorical) and not all(c in t.columns for c in RF_COLS):
+        return False
+    if uses_spread(spec.features) and not all(c in t.columns for c in SR.SIDE_COLS):
         return False
     need = sections_of(spec.features)
     return not need or ("x1_n" if need == "1m" else "xs_n") in t.columns
@@ -984,7 +1051,8 @@ def train_card(t: pd.DataFrame, mapped: list[Mapped], split: dict, mid: str, tit
     ``spec`` (a recipe outside the zoo, e.g. ``geology.specs``) replaces ``spec_id``; ``seed`` is LightGBM's
     (``SEED`` for every registry card)."""
     spec = spec or spec_by_id(spec_id)
-    t = enrich(t, xsec=sections_of(spec.features), geology=uses_rf(spec.features + spec.categorical))
+    t = enrich(t, xsec=sections_of(spec.features), geology=uses_rf(spec.features + spec.categorical),
+               steps=uses_spread(spec.features))
     n = len(t)
     domain = (t["area_km2"] >= DOMAIN_KM2).to_numpy()
     train_keys, test_keys = set(split["train"]), set(split["test"])
@@ -1054,7 +1122,8 @@ def booster(card: dict):
 
 def gbm_logits(card: dict, f: pd.DataFrame) -> np.ndarray:
     """Raw score (log-odds) of a "gbm" card for every reach of ``f`` (any reach frame; see ``enrich``)."""
-    f = enrich(f, xsec=sections_of(card["features"]), geology=uses_rf(card["features"] + card["categorical"]))
+    f = enrich(f, xsec=sections_of(card["features"]), geology=uses_rf(card["features"] + card["categorical"]),
+               steps=uses_spread(card["features"]))
     X = matrix(f, card["features"])
     df = pd.DataFrame(X, columns=card["features"])
     for c in card["categorical"]:

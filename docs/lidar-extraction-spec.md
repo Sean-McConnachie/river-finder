@@ -22,9 +22,10 @@ or dropped; `tests/test_lidarpipe.py` checks the profile pieces. Dry run outputs
 
 ## Summary
 
-- **281 per-reach fields**: 141 per tile from the 1 m DEM (119 of them cross-section summaries, 75 of those the stage
-  table), 29 per tile from the 2 m grid, 29 after the national merge, 45 from external data joined to the stored
-  lines (16 of them the rf_lith geology), and 37 derived where they are used (scoring, MAF correction, reach types). Every field that today's
+- **286 per-reach fields**: 141 per tile from the 1 m DEM (119 of them cross-section summaries, 75 of those the stage
+  table), 29 per tile from the 2 m grid, 29 after the national merge, 46 from external data joined to the stored
+  lines (17 of them the rf_lith geology), 4 after the pass from the stored 1 m profiles (the spread drops, rf-lxa.9,
+  [`step-rule.md`](step-rule.md)), and 37 derived where they are used (scoring, MAF correction, reach types). Every field that today's
   consumers read is produced under its name, or replaced by a named field (the 8 m `xs_*` sections by `x1_*`; the
   relink logs by `stitch` and `outlet_kind`), or dropped (5 `xs_*` columns no consumer outside `xsec.py` reads).
 - **What must happen inside the tile job** is only what reads the 1 m or the 2 m data: the long profiles, steps,
@@ -60,6 +61,7 @@ or dropped; `tests/test_lidarpipe.py` checks the profile pieces. Dry run outputs
 | `2m` | tile job, while the 2 m grid is in memory | 2 m block-mean DEM, filled DEM, directions, accumulation | area in the tile, local sums, HAND widths, gorge depth, seam distance, lake share |
 | `merge` | after the national merge (rf-lxa.5) | the tiles' reach tables, the lake table | `area_km2`, `down_gid`, `truncated`, ksn, head, relief, Melton, upstream shares, MAF, names |
 | `ext` | any time after the merge | stored reach lines and midpoints; external layers | geology, OSM, hydro, LINZ distance, survey and year, REC2 match |
+| `store` | any time after the pass (`nz1m finish` step `spread`) | the tiles' stored raw data (1 m profiles), no DEM | spread drops (rf-lxa.9): `spread_n`, `falls3_n` |
 | `use` | where used (`scoring.prepare`, `maf.apply`, `reachtype`, `xsec1m.derive`, nz score) | the national table | `grad_s`, `power_kw_m`, styles, scores, `x1_v_q` |
 
 "(store)" in the tables means the value can be recomputed from the stored raw data. Nothing at 2 m is kept, so a
@@ -219,6 +221,10 @@ cells/s). Country: ~200 tiles x ~75 s = **~4 h** on top of the ~15 h of streamin
 | `drops_n` |  | int16 | 1m (store) | bed steps of 2 m or more | new | ML candidate, web |
 | `falls1m_n` |  | int16 | 1m (store) | bed steps of 5 m or more (waterfall candidates) | new | ML candidate, web, OSM check |
 | `risers_n` |  | int16 | 1m (store) | steps between hydro-flattened treads (survey breaklines) | new | QA |
+| `spread_n` |  | int16 | store | bed spread drops the step rule misses: 3 m or more over 20-50 m and at least 3 x what the 200 m background gradient (the drop left out) predicts, the step rule's bed steps inside holding less than half (lidarpipe.spread_drops, spread_new; Tutea Falls) | new | EXTRA spread_n (v7 candidate) |
+| `spread_max_m` | m | float32 | store | tallest of those spread drops (0 none) | new | EXTRA spread_max (v7 candidate) |
+| `falls3_n` |  | int16 | store | drops of 3 m or more of either rule: bed steps of 3 m or more plus the spread drops above (waterfall candidates; lidarpipe.reach_spread) | OSM falls_n (mapped falls only) | EXTRA falls3 (v7 candidate) |
+| `falls3_max_m` | m | float32 | store | tallest of those drops (0 none) | OSM falls_max_h_m | EXTRA falls3_max (v7 candidate) |
 
 #### Valley and gorge (2 m grid)
 
@@ -308,6 +314,7 @@ cells/s). Country: ~200 tiles x ~75 s = **~4 h** on top of the ~15 h of streamin
 | `wall_dist_m` | m | float32 | ext | midpoint not on a consolidated unit: distance to the boundary of the nearest consolidated unit, capped at 500 (500 none); 0 on rock (geology.wall) | new | EXTRA wall_dist_m (v6) |
 | `wall_strength` | band | int8 | ext | strength band of that unit (0 none); on rock the bed's own | new | EXTRA wall_strength (v6) |
 | `wall_rf_lith` |  | category | ext | rf_lith class of that unit (X_none none); on rock the bed's own | new | river details (webdata.write_geology) |
+| `cgi_lith` |  | category | ext | CGI SimpleLithology URI of the representative lithology of the unit at the midpoint (GNS replith_uri, geology.fetch_cgi; '' none) | new | cross-country harmonisation (not a model input) |
 | `upstream_s4_frac` | share | float32 | ext | catchment share on units of strength >= 4: each reach's 10 m local catchment (tiles' local_catchment_core.tif) on the rasterised map, local_km2 x local share accumulated down the network / accumulated local_km2 (geology.catchment_shares) | upstream_hard_frac (word list) | EXTRA hard_up_s4 (v6) |
 | `upstream_karst_rf_frac` | share | float32 | ext | the same with the lookup's karst flag | karst_up_frac (midpoint geology) | EXTRA karst_up_rf (v6) |
 | `upstream_cons_frac` | share | float32 | ext | the same with the consolidated flag | new | QA |
@@ -478,6 +485,15 @@ m above and below: a survey breakline, not a fall), `planar` (on interpolated wa
 on 1 m data), `bed` (the rest). Per reach: `steps_n` (bed steps >= 1 m), `drops_n` (>= 2 m), `falls1m_n` (>= 5 m),
 `step_max_m`, `steps_drop_m`, `steps_share`, `risers_n`.
 
+**Spread drops** (rf-lxa.9, `lidarpipe.spread_drops`, [`step-rule.md`](step-rule.md)): a second rule, run after the
+pass on the stored profiles (stage `store`), for falls whose face the lowest-cell profile smears over 20-50 m so that
+no 4 m window drops 1 m (Tutea Falls: 5.2 m over ~35 m). A window of 20-50 m (every 5 m) is a candidate where it drops
+at least 3 m and at least 3 times what the 200 m background gradient (the window's own drop left out) predicts; each
+station keeps its window of largest excess and windows are taken greedily without overlap. `spread_new` marks the ones
+the step rule does not already hold (its bed steps inside drop less than half). Per reach: `spread_n`,
+`spread_max_m` (bed spread drops the step rule misses), `falls3_n`, `falls3_max_m` (drops of 3 m or more of either
+rule). The step rule and its fields are unchanged.
+
 ## Files
 
 ### Per tile (`data/<root>/tiles/<t>/`; sizes per full 32 km tile)
@@ -512,6 +528,8 @@ catchment and accumulated down the network without re-routing.
 | `merge.json` | the merge report: links and outlets by kind, unresolved exits, cycles, lake nodes (replaces `relink_log.csv`, `unresolved_gt200.csv`) | 0.1 |
 | `x1.arrow` | all `x1_reach.arrow` (replaces `xsec.pkl`) | ~300 |
 | `steps.arrow` | all tiles' steps | ~55 |
+| `spread.arrow` | every spread drop of the stored 1 m profiles (`steprule.SPREAD_STORE`: the step layout plus window, background gradient, the step rule's height inside, `new`; `nz1m finish` step `spread`, [`step-rule.md`](step-rule.md)) | ~3 |
+| `falls1m.parquet` | the spread-drop fields per reach (`spread_n`, `spread_max_m`, `falls3_n`, `falls3_max_m`; key `gid`), joined by `ml_table` | ~7 |
 | `geology_rf.parquet` | the rf_lith geology per reach (bed, wall, catchment shares and the three largest classes upstream; `nz1m finish` step `geology`, [`geology-rf-lith.md`](geology-rf-lith.md)); joined by `ml_table` for card v6, read by `web data` for the river details (`<region>_geo.json`) | ~36 |
 | `regions/<slug>/segments_scored.gpkg`, `segments_table.pkl`, `ml_table.pkl`, `external.pkl`, `hydro.pkl`, `model.json`, `candidates.csv` | as today, with the new columns | ~3,500 |
 
@@ -649,7 +667,9 @@ The user answered questions 1, 2 and 5. The others take the default shown, and c
 8. **Output root** (default): build into `data/nz1m/`, then switch `nz_dir()` when it is ready. Today's site keeps
    working until then.
 9. **Line tolerance** (default): 1 m, to stay aligned with the aerial photos.
-10. **Steps** (default): keep the definition above. Tune it after the pass from the stored profiles.
+10. **Steps** (default): keep the definition above. Tune it after the pass from the stored profiles. Done
+    2026-11-30 (rf-lxa.9, [`step-rule.md`](step-rule.md)): the step rule is kept as it is, and a second rule for drops
+    spread over 20-50 m runs on the stored profiles (stage `store`, `nz1m finish` step `spread`).
 
 ## Reproduce
 
