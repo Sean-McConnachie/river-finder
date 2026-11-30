@@ -270,6 +270,29 @@ explore page gains the step features. v5 and v6 are frozen. `evaluate`: identica
 the 32 score files of v5 and v6 and the 16 `<region>_geo.json` byte-identical; the viewport tiles were cut again
 (their inputs' times changed). The v7 candidate was not adopted, so no card step was added.
 
+## Te Waihora as sea (rf-lxa.14, 2026-11-30)
+
+The tidal-hole fix ([`nz1m-merge.md`](nz1m-merge.md), rf-lxa.14) re-ran six tiles (`q14y12`, `q14y13`, `q15y12`,
+`q15y13`, `q09y14`, `q09y15`) and the merge (into a scratch folder, linked in with `--merge`), then
+`--steps inputs joins score table viewer external hydro lidar geology spread ml cv v5 v6 evaluate scores web rain export
+compare sections`: 87 min, peak 5.9 GB (`ml`), disk in place (at least 2.3 GB free throughout).
+
+- **Network**: 1,238,220 -> 1,237,541 reaches; viewer reaches 667,796 -> 667,409 (Canterbury 125,863 -> 125,542,
+  West Coast 54,911 -> 54,845; every other region the same reaches in the same order, so the same `vi`). The rain
+  network: `tile_edge_outlet` 10 -> 5, `area_short` 62 -> 7.
+- **Scores**: v5 and v6 are frozen (no retraining). Their score files are byte-identical in the 14 regions other
+  than Canterbury and West Coast. `baseline-flow-1m` changes in 6 regions: its pool is national. In the other
+  regions the packed reaches differ only in nationally pooled values: the legacy `reg` and `sig` (pooled `nz score`
+  regression, at most 0.1), feature z-scores at a rounding step, and stream power on 2 reaches (the national median
+  that fills unmatched MAF).
+- **Evaluations** (`models/evaluations-1m.json`): v6 on the 49 guides-v1 test rivers AUC 0.9758 -> 0.9757,
+  style-matched 0.9661 -> 0.9660, size-matched 0.9015 -> 0.9011 (a smaller background pool). The cards' stored
+  `metrics` are unchanged. CV (`models/cv-1m/`): every recipe within 0.003 AUC (the folds shift when reach rows
+  change).
+- **Sections audit**: the same 247 / 82 / 16 / 1 (same / changed / moved / new).
+- The site (`web build`, no key) and the rain inputs (`rain-inputs/`, 41.7 MB, the same files but for
+  `manifest.json`'s time) were rebuilt. Publish the two together, as in "The switch" above (rain-inputs step 3).
+
 ## Retired later (the 5 m outputs are gone; the code paths are still there)
 
 - The per-region 5 m pipeline: `river-finder run | score | xsec <region>`, `validate.py`, `export.py`,
