@@ -126,13 +126,15 @@ PREFIX = {"observed": "obs", "forecast": "fc"}
 OUTLET, EDGE, EDGE_BIG, ABOVE_EDGE, AREA_SHORT = 1, 2, 4, 8, 16
 FLAG_NAMES = {OUTLET: "outlet", EDGE: "tile_edge_outlet", EDGE_BIG: "tile_edge_outlet_gt200km2",
               ABOVE_EDGE: "drains_to_tile_edge", AREA_SHORT: "area_short"}
-FLAG_DOC = {
-    "outlet": "down < 0: the network ends here",
-    "tile_edge_outlet": "outlet at a tile edge that the relink (rf-t26.8) could not reconnect: totals stop here",
-    "tile_edge_outlet_gt200km2": "tile-edge outlet over 200 km2, one of the 26 rivers of rf-t26.11",
-    "drains_to_tile_edge": "the reach drains to a tile-edge outlet",
-    "area_short": "upstream pixel area >= 5 % and >= 1 km2 short of the table's area_km2: the total misses part "
-                  "of the catchment (tile-edge losses)",
+FLAG_DOC = {   # goes into totals.json and every published index.json; the site reads the bits, not this text
+    "outlet": "down < 0: the network ends here (the sea, an inland sink, or a tile_edge_outlet)",
+    "tile_edge_outlet": "outlet at a tile edge that the national merge could not link to the next tile (outlet_kind "
+                        "3): the river goes on, but its totals stop here",
+    "tile_edge_outlet_gt200km2": "tile_edge_outlet with more than 200 km2 of catchment",
+    "drains_to_tile_edge": "the reach drains to a tile_edge_outlet",
+    "area_short": "the total misses part of the catchment: the merge marks the reach truncated (area enters a tile "
+                  "where no reach links in), or its upstream pixel area is >= 5 % and >= 1 km2 short of the "
+                  "table's area_km2",
 }
 EDGE_BIG_KM2 = 200.0
 SHORT_FRAC, SHORT_KM2 = 0.05, 1.0
@@ -286,11 +288,10 @@ class Network:
 
     @classmethod
     def build(cls, gid, down, area_m2, region_of, regions, table_area_km2, vi=None, edge_gids=(),
-              edge_big_gids=None, meta: dict | None = None, truncated=None) -> Network:
+              meta: dict | None = None, truncated=None) -> Network:
         """A network from arrays. ``edge_gids``: tile-edge outlets nothing links on from (the merge's
-        ``outlet_kind`` 3); ``edge_big_gids``: an explicit list (default: the ``edge_gids`` over 200 km²);
-        ``truncated``: reaches whose catchment is cut off at a tile edge (the 1 m merge), flagged ``AREA_SHORT``
-        whatever their pixel area."""
+        ``outlet_kind`` 3; ``EDGE``, and ``EDGE_BIG`` over 200 km² of table area); ``truncated``: reaches whose
+        catchment is cut off at a tile edge (the 1 m merge), flagged ``AREA_SHORT`` whatever their pixel area."""
         gid = np.asarray(gid, dtype=np.int64)
         n = gid.size
         down = _check_down(down)
@@ -308,11 +309,7 @@ class Network:
         flags[outlet] |= OUTLET
         edge = outlet & np.isin(gid, np.asarray(list(edge_gids), dtype=np.int64))
         flags[edge] |= EDGE
-        if edge_big_gids is None:
-            big = edge & (table_area_km2 > EDGE_BIG_KM2)
-        else:
-            big = edge & np.isin(gid, np.asarray(list(edge_big_gids), dtype=np.int64))
-        flags[big] |= EDGE_BIG
+        flags[edge & (table_area_km2 > EDGE_BIG_KM2)] |= EDGE_BIG
         root = _outlet_of(order, down)
         flags[(flags[root] & EDGE) > 0] |= ABOVE_EDGE
         short = table_area_km2.astype(np.float64) - up_area / 1e6

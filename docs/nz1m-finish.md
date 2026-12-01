@@ -430,6 +430,44 @@ rf-ek5.1).** Nothing under `data/` was deleted.
   national finish and the switch" above). Nothing reads them: `nz1m status` and the finish list only the current
   steps, and the site does not show them. They were left on disk (no data deleted).
 
+### Leftovers, round 2 (rf-ek5.2, 2026-12-01)
+
+**The last version of everything removed here is in commit `362dda9` (rf-ek5.1).** Nothing under `data/` was deleted.
+
+- **`lidar bench`** (rf-lxa.2, [`lidar-pipeline.md`](lidar-pipeline.md)): `compare`, `profiles` and `report` are
+  gone with their code in `lidarbench.py` (offsets, REC2 and flats summaries, guide profiles, corridor cost, LINZ
+  quality, `tables.md`): `compare` read the 8 m tile `x05y07`'s reaches (`tiles/x05y07/segments_core.gpkg`, gone with
+  the 8 m scan) and the other two its `eval.json`. `stream`, `speed`, `route`, `tiling`, `seam` and `lakes` stay: they
+  read only the nz-elevation STAC, the root's `rec2.gpkg` and `linz/` (checked on a 2 km window: 1 m and 8 m reads,
+  REC2, guide sections, LINZ lines) and `stream`'s outputs; `stream` peaks at ~11 GB and writes ~2.5 GB, so it was
+  not run. Nothing live imports `lidarbench.py`.
+- **`nz1m check`** on the four quarters of `x05y07` (`q10y14`, `q11y14`, `q10y15`, `q11y15`) failed (it read the
+  bench's `s2mean` reaches, gone, whenever the rf-lxa.3 dry run's files exist); the rows of the 8 m scan's tile are
+  dropped, every bench comparison is skipped with a note in `bench` when its variant is missing, and the tile's own
+  zero-gradient share is still reported (`q11y15`: 0.81 %, as in [`nz1m-tile-job.md`](nz1m-tile-job.md)).
+- **The ML page** ("How this page is made", the limits and the credit line of `assets/ml_template.html`) describes the
+  1 m pipeline: the 1 m LiDAR at 2 m, 32 km tiles (378), the merge, the 8 m fallback (11 % of the reach length; the
+  Geographx credit stays for it). `ml page` rebuilt `viewer_nz/ml.html` (1 s, 0.2 GB); its data also lost the retired
+  `xs_*` features and the `gbm_xsec8` / `logit_xsec8` recipes, which rf-ek5 took out of the code. `web/ml.html` and
+  `data/web/ml.html` are hard links of it, so they hold the new page too; the deployed site keeps the old one until
+  the next `web pages --push` (after the `web build` that rf-ek5 already asks for).
+- **Live rain**: `upstream.FLAG_DOC` (the `flags` of every hourly `index.json` and `totals.json`) describes the 1 m
+  merge (unlinked tile edges, `outlet_kind` 3, the merge's `truncated`) instead of the 8 m relink and rf-t26.11's 26
+  rivers; the site reads the flag bits, not this text. Old code against new on the live root (`rain inputs`, one
+  shared `rain ecmwf --now 2026120103`, `rain totals`, `rain publish` with the time pinned): the inputs, the 37
+  arrays of `totals.npz`, the 16 region files and the 10 rain-map images are byte-identical; `index.json` and the
+  totals' metadata differ only in the flag texts and times. `Network.build` lost `edge_big_gids` (only a test passed
+  it). `Network.area_check`'s note (in `network.npz`, not published) still names 8 m pixels and rf-t26.11: left, so
+  that `network.npz` stays identical to the `rain-inputs` branch until its next refresh.
+- **`hydro.py`** docstrings and `config/hydro.toml` name `<root>/hydro.pkl`; **`lidarspec`**'s `spread_n` row says
+  "ML page; no card" (the v7 candidate was not adopted), so the field tables of `python -m river_finder.lidarspec`
+  match [`lidar-extraction-spec.md`](lidar-extraction-spec.md) again.
+- **The `rain` step** is still "not done" in `finish.json` (reset by the rf-ek5 viewer run): it was not run, because
+  it peaked at 3.3-3.6 GB in the national finishes. Its inputs have not changed: `rain inputs` from the root today
+  (`network.npz` current: the table's size and time and the rows digest match) gives files byte-identical to
+  `rain-inputs/`, apart from `manifest.json`'s time and code commit and the viewer index time in `viewer.json`, which
+  the hourly job does not publish. `--steps rain` (~2 min) can run when nothing else does.
+
 ### The packed hard bed on rf_lith (rf-ek5, 2026-12-01)
 
 `--steps viewer web --web-only geology` on the national root: `viewer` 32.2 min, peak 1.95 GB; `web` 2.6 min, peak

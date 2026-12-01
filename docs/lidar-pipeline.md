@@ -7,10 +7,21 @@ rf-33a.4, rf-3ri.7, rf-a33) are handled. Coverage, water surfaces and the fallba
 ([`lidar-extraction-spec.md`](lidar-extraction-spec.md)).
 
 Code: `src/river_finder/lidarpipe.py` (reusable pieces, tests in `tests/test_lidarpipe.py`) and
-`src/river_finder/lidarbench.py` (the benchmark: `river-finder lidar bench stream | speed | route | compare | tiling |
-seam | lakes | report`). Outputs (gitignored): `data/analysis/lidar-bench/` (`stream.json`, `variants/<v>/` with
+`src/river_finder/lidarbench.py` (the benchmark: `river-finder lidar bench stream | speed | route | tiling | seam |
+lakes`). Outputs (gitignored, deleted since): `data/analysis/lidar-bench/` (`stream.json`, `variants/<v>/` with
 `segments.gpkg`, `rec2.csv`, `paths.npz`, `route.json`; `eval.json`, `tiling.json`, `seam.json`, `lake.json`,
 `rotorua.json`, `tables.md` with every table below).
+
+> **Retired in part (rf-ek5.2, 2026-12-01).** This page is the record of the benchmark; the 1 m rebuild it designed
+> is `nz1m` ([`nz1m-tile-job.md`](nz1m-tile-job.md), [`nz1m-merge.md`](nz1m-merge.md)). `lidar bench compare`,
+> `profiles` and `report` are gone: `compare` read the reaches of the 8 m national tile `x05y07`
+> (`data/nz/tiles/x05y07/segments_core.gpkg`, deleted with the retired 8 m scan), and `profiles` and `report` read
+> its `eval.json`, so the offsets, REC2, flats, profile, corridor and LINZ tables below (and `tables.md`) can no
+> longer be remade. **Their last version is in commit `362dda9`.** `stream`, `speed`, `route`, `tiling`, `seam` and
+> `lakes` still run: they read only the nz-elevation STAC, the national root's `rec2.gpkg` and `linz/`, and the
+> outputs of `stream` (which peaks at ~11 GB and writes ~2.5 GB). Their outputs are gone too
+> (`data/analysis/lidar-bench/`), so `nz1m check`'s benchmark block on the four quarters of `x05y07` is skipped
+> until `stream` and `route` run again; its 8 m rows went with the 8 m scan.
 
 ## Summary and recommendation
 
@@ -485,11 +496,12 @@ rasters (2.9 GB; recomputable in ~4 h) once the 1 m set replaces them.
 uv run river-finder lidar bench stream      # 1 m -> 5 / 8 m aggregates, sub-area 1 / 2 m, 8 m DEM (~4 min, < 11 GB)
 uv run river-finder lidar bench speed       # read throughput by thread count
 uv run river-finder lidar bench route       # every variant (~15 min; 1 m sub-area peaks at 6.3 GB)
-uv run river-finder lidar bench compare     # offsets, REC2, flats, guide profiles (~6 min)
 uv run river-finder lidar bench tiling      # 2 x 2 sub-tiles (~5 min)
 uv run river-finder lidar bench seam        # simulated gap, Lake Ianthe, Lake Rotorua (~5 min)
-uv run river-finder lidar bench report      # tables.md
 ```
+
+`compare` (offsets, REC2, flats, guide profiles, ~6 min) and `report` (`tables.md`) were retired in rf-ek5.2 (above;
+last version in commit `362dda9`).
 
 The figure: `data/analysis/lidar-bench/scripts/fig.py`. The benchmark rasters (`rasters/`, ~2.5 GB) are deleted after
 the run except the 5 m block mean and water shares; `stream` rebuilds them.

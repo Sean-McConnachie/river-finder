@@ -32,9 +32,11 @@ as tributaries join below it. Per reach:
 ``hydro_scheme`` / ``hydro_point`` name the scheme and point that contribute most; ``hydro_share`` is the
 share behind the class (1 for reservoir reaches).
 
-Files: ``data/nz/hydro.pkl`` (national reaches in ``national_table`` order: ``region``, ``seg_id``, ``hydro``,
-``hydro_scheme``, ``hydro_point``, ``hydro_share``) and ``data/nz/hydro_summary.json`` (snapped points and
-counts per class and scheme). ``river-finder hydro attach`` writes both; ``hydro check`` prints the snapping.
+Files, in the national root (``national.nz_dir()``, ``config/national.toml``: ``data/nz1m``): ``<root>/hydro.pkl``
+(national reaches in ``national_table`` order: ``region``, ``seg_id``, ``gid`` and ``vi`` when the table has them,
+``hydro``, ``hydro_scheme``, ``hydro_point``, ``hydro_share``; ``table_path``) and ``<root>/hydro_summary.json``
+(snapped points and counts per class and scheme). ``river-finder hydro attach`` writes both; ``hydro check`` prints
+the snapping.
 """
 
 from __future__ import annotations
@@ -415,7 +417,7 @@ def summary(f: pd.DataFrame, h: pd.DataFrame, snaps: list[Snap], cfg: HydroConfi
 
 
 def attach(cfg: HydroConfig | None = None, log=print) -> dict:
-    """``data/nz/hydro.pkl`` and ``hydro_summary.json`` for the national table. Returns the summary."""
+    """``<root>/hydro.pkl`` and ``<root>/hydro_summary.json`` for the national table. Returns the summary."""
     from .models import national_table
     from .national import nz_dir
 
@@ -438,7 +440,7 @@ def attach(cfg: HydroConfig | None = None, log=print) -> dict:
 
 
 def columns(f: pd.DataFrame, cfg: HydroConfig | None = None) -> pd.DataFrame:
-    """The hydro columns for ``f``: from ``data/nz/hydro.pkl`` when it lines up with ``f`` (same reaches, same
+    """The hydro columns for ``f``: from ``<root>/hydro.pkl`` when it lines up with ``f`` (same reaches, same
     order), else computed from the config now (a few seconds for the national table)."""
     p = table_path()
     if cfg is None and p.exists() and "seg_id" in f:

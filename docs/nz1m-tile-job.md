@@ -157,6 +157,11 @@ That is about 1.7x the earlier ~15 h, mostly the single-threaded flood on more t
 
 ### Against the rf-lxa.2 benchmark (`q11y15`)
 
+(The benchmark's outputs, `data/analysis/lidar-bench/`, and the 8 m scan's tile `x05y07` are gone: `nz1m check` on
+the four quarters of `x05y07` now reports only the tile's own zero-gradient share, with a note, until `lidar bench
+stream` and `route` run again; the "today's national 8 m" rows were dropped from the check in rf-ek5.2. The tables
+below are the record of the rf-lxa.6 run, 2026-11-27.)
+
 Distance from the reach lines (reaches of 2 km2 or more, points every 10 m in the overlap with the benchmark's 1 m
 sub-area) to the 1 m channel (the benchmark's 1 m routing), and the line's height above that channel (1 m mosaic
 re-read at both points):

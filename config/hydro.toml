@@ -1,6 +1,7 @@
 # Hydro schemes that divert, regulate or drown river reaches (rf-8x2). Read by src/river_finder/hydro.py;
 # method, sources and limits in docs/hydro.md. `river-finder hydro check` prints where each point snaps and how far
-# its marking runs; `river-finder hydro attach` writes data/nz/hydro.pkl (per reach) and data/nz/hydro_summary.json.
+# its marking runs; `river-finder hydro attach` writes <root>/hydro.pkl (per reach) and <root>/hydro_summary.json
+# (<root>: the national root of config/national.toml, data/nz1m).
 #
 # Each scheme lists points. role:
 #   intake  `take` (default 1) of the natural flow leaves the river here (weir, dam or intake into a canal or tunnel):

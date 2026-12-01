@@ -316,16 +316,16 @@ def main(argv: list[str] | None = None) -> None:
                                        "footprints) | coverage (layer, per-reach and per-catchment coverage, gaps, "
                                        "summary) | all (src/river_finder/lidar.py, docs/lidar-coverage.md)")
     pli.add_argument("step", choices=["fetch", "coverage", "all", "bench"],
-                     help="bench: the 1 m pipeline benchmark on tile x05y07 (src/river_finder/lidarbench.py, "
-                          "docs/lidar-pipeline.md; outputs in data/analysis/lidar-bench)")
+                     help="bench: the rf-lxa.2 1 m pipeline benchmark on tile x05y07 (src/river_finder/lidarbench.py, "
+                          "docs/lidar-pipeline.md; outputs in data/analysis/lidar-bench; compare, profiles and "
+                          "report were retired with the 8 m tiles, rf-ek5.2)")
     pli.add_argument("bench_step", nargs="?",
-                     choices=["stream", "speed", "route", "compare", "tiling", "seam", "lakes", "report", "profiles"],
-                     help="bench: stream (1 m -> 5 / 8 m aggregates, sub-area 1 / 2 m) | speed (read throughput) | "
-                          "route (each variant) | compare (offsets, REC2, flats, profiles) | tiling (2 x 2 sub-tiles) "
-                          "| seam (simulated gap, lake holes) | lakes (lake holes only) | report (tables.md) | "
-                          "profiles (redo the profiles)")
+                     choices=["stream", "speed", "route", "tiling", "seam", "lakes"],
+                     help="bench: stream (1 m -> 5 / 8 m aggregates, sub-area 1 / 2 m; ~11 GB peak, ~2.5 GB disk) | "
+                          "speed (read throughput) | route (each variant) | tiling (2 x 2 sub-tiles) | seam "
+                          "(simulated gap, lake holes) | lakes (lake holes only)")
     pli.add_argument("--variants", nargs="+", default=None,
-                     help="bench route / compare: variants (lidarbench.VARIANTS)")
+                     help="bench route: variants (lidarbench.VARIANTS)")
     pli.add_argument("--threads", type=int, default=32, help="bench stream: read threads")
     pli.add_argument("--out", type=Path, default=None, help="output directory (default data/analysis/lidar)")
     pli.add_argument("--refresh", action="store_true", help="fetch the STAC tables and footprints again and recompute")

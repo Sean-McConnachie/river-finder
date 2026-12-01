@@ -3,11 +3,13 @@
 
 - **Network and steps**: reaches, km, steps per km by catchment size and kind, water on the profiles, zero-gradient
   reaches (rf-a33).
-- **OSM waterfalls** in the core (``data/nz/waterfalls.gpkg``): distance to the nearest reach of 0.5 km2 or more and
+- **OSM waterfalls** in the core (``<root>/waterfalls.gpkg``): distance to the nearest reach of 0.5 km2 or more and
   to the nearest step, its height and kind.
 - **Benchmark** (tiles inside x05y07, rf-lxa.2): offsets of the reach lines from the 1 m channel (the bench's 1 m
   routing on its sub-area) and their height above it (1 m mosaic re-read at the points), zero-gradient shares
-  against the bench's 5 m / 8 m variants on the same core, steps against the rf-lxa.3 dry run.
+  against the bench's 5 m / 8 m variants on the same core, steps against the rf-lxa.3 dry run. Each part needs the
+  bench's outputs (``data/analysis/lidar-bench/``, gone: ``lidar bench stream`` and ``route`` remake them) and is
+  left out, with a note in ``bench``, without them; the 8 m scan's own tile rows were dropped (rf-ek5.2).
 - **Riser rule** on guide sections in the core whose path has hydro-flattened water (the Wairoa below McLaren
   Falls): every step on the path with its kind and the water codes above and below.
 """
@@ -142,28 +144,34 @@ def osm_falls(g, st, core) -> dict:
 
 # ---------------------------------------------------------------------------------------------- benchmark
 def bench(g, st, core) -> dict:
-    """Against rf-lxa.2 (x05y07): the 1 m channel of the bench sub-area, the 5 m / 8 m variants, the dry run."""
+    """Against rf-lxa.2 (x05y07): the 1 m channel of the bench sub-area, the bench's 5 m / 2 m variants (and its own
+    8 m ones for the zero-gradient share), the rf-lxa.3 dry run. Every part needs the bench's outputs
+    (``data/analysis/lidar-bench/``: ``lidar bench stream`` and ``route``) and is left out, with a note, without
+    them. The rows of the retired 8 m scan's own tile (``data/nz/tiles/x05y07``) were dropped in rf-ek5.2."""
     import geopandas as gpd
     from scipy.spatial import cKDTree
 
     out: dict = {}
     box = (max(core[0], SUB[0]), max(core[1], SUB[1]), min(core[2], SUB[2]), min(core[3], SUB[3]))
     out["overlap_box"] = list(box)
-    s1p = BENCH / "variants" / "s1" / "segments.gpkg"
-    if s1p.exists() and box[0] < box[2] and box[1] < box[3]:
-        ref = gpd.read_file(s1p)
+    variant = {v: BENCH / "variants" / v / "segments.gpkg" for v in ("s1", "s2mean", "l5mean", "l8", "c8")}
+    missing = [v for v, p in variant.items() if not p.exists()]
+    if missing:
+        out["note"] = (f"no rf-lxa.2 bench variant {', '.join(missing)} in {BENCH} (river-finder lidar bench stream, "
+                       f"then route): the comparisons that need them are left out")
+    if variant["s1"].exists() and box[0] < box[2] and box[1] < box[3]:
+        ref = gpd.read_file(variant["s1"])
         rxy, rown = _samples(ref.geometry.values, 1.0)
         ra = ref["area_mid_km2"].to_numpy()[rown]
         rtree = cKDTree(rxy)
         rows = {}
         pts_all = {}
-        for name, frame, acol in (("lidar1m_2m_lines", g, "area_tile_mid_km2"),
-                                  ("bench_s2mean", gpd.read_file(BENCH / "variants" / "s2mean" / "segments.gpkg"),
-                                   "area_mid_km2"),
-                                  ("bench_l5mean", gpd.read_file(BENCH / "variants" / "l5mean" / "segments.gpkg",
-                                                                 bbox=tuple(box)), "area_mid_km2"),
-                                  ("national_8m", gpd.read_file(REPO_ROOT / "data" / "nz" / "tiles" / "x05y07"
-                                                                / "segments_core.gpkg", bbox=tuple(box)), "area_km2")):
+        frames = [("lidar1m_2m_lines", g, "area_tile_mid_km2")]
+        if variant["s2mean"].exists():
+            frames.append(("bench_s2mean", gpd.read_file(variant["s2mean"]), "area_mid_km2"))
+        if variant["l5mean"].exists():
+            frames.append(("bench_l5mean", gpd.read_file(variant["l5mean"], bbox=tuple(box)), "area_mid_km2"))
+        for name, frame, acol in frames:
             xy, own = _samples(frame.geometry.values, 10.0)
             a = frame[acol].to_numpy()[own]
             m = _in(xy[:, 0], xy[:, 1], box) & (a >= 2)
@@ -206,22 +214,16 @@ def bench(g, st, core) -> dict:
     # zero-gradient reaches in this core, every variant clipped to it (by midpoint)
     flats = {"lidar1m_2m": _zero(g, "area_tile_km2", core)}
     for v in ("l5mean", "l8", "c8"):
-        p = BENCH / "variants" / v / "segments.gpkg"
-        if p.exists():
-            flats[f"bench_{v}"] = _zero(gpd.read_file(p, bbox=tuple(core)), "area_km2", core)
-    p8 = REPO_ROOT / "data" / "nz" / "tiles" / "x05y07" / "segments_core.gpkg"
-    if p8.exists():
-        f8 = gpd.read_file(p8, bbox=tuple(core))
-        f8["z_bot"] = f8["z_top"] - f8["gradient_m_per_km"] * f8["length_m"] / 1000
-        flats["national_8m"] = _zero(f8, "area_km2", core)
+        if variant[v].exists():
+            flats[f"bench_{v}"] = _zero(gpd.read_file(variant[v], bbox=tuple(core)), "area_km2", core)
     out["zero_gradient"] = flats
     # steps against the rf-lxa.3 dry run (2 m bench lines of the sub-area), in the overlap
     dr = SPEC / "dryrun_reaches.csv"
     ds = SPEC / "dryrun_steps.csv"
-    if dr.exists() and ds.exists():
+    if dr.exists() and ds.exists() and variant["s2mean"].exists():
         R = pd.read_csv(dr)
         Sx = pd.read_csv(ds)
-        s2 = gpd.read_file(BENCH / "variants" / "s2mean" / "segments.gpkg")
+        s2 = gpd.read_file(variant["s2mean"])
         mid = s2.geometry.interpolate(0.5, normalized=True)
         inside = set(s2.loc[_in(mid.x.to_numpy(), mid.y.to_numpy(), box), "seg_id"])
         R = R[R["seg_id"].isin(inside)]

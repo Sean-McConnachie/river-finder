@@ -164,8 +164,8 @@ FIELDS: list[Field] = [
     # finish step spread) -> the side table falls1m.parquet, joined by gid in ml.ml_table
     _f("spread_n", "", "int16", "store", "steps", "bed spread drops the step rule misses: 3 m or more over 20-50 m and "
        "at least 3 x what the 200 m background gradient (the drop left out) predicts, the step rule's bed steps inside "
-       "holding less than half (lidarpipe.spread_drops, spread_new; Tutea Falls)", used_by="EXTRA spread_n (v7 "
-       "candidate)", store=True),
+       "holding less than half (lidarpipe.spread_drops, spread_new; Tutea Falls)", used_by="EXTRA spread_n (ML page; "
+       "no card)", store=True),
     _f("spread_max_m", "m", "float32", "store", "steps", "tallest of those spread drops (0 none)",
        used_by="EXTRA spread_max (ML page; no card)", store=True),
     _f("falls3_n", "", "int16", "store", "steps", "drops of 3 m or more of either rule: bed steps of 3 m or more plus "

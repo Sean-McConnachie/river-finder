@@ -312,7 +312,9 @@ def test_network_flags_and_area_check():
     assert fl["I"] & (OUTLET | EDGE | EDGE_BIG | ABOVE_EDGE) == OUTLET | EDGE | EDGE_BIG | ABOVE_EDGE
     assert fl["H"] & ABOVE_EDGE and not fl["H"] & EDGE and fl["A"] == 0
     assert net.flag_counts()["tile_edge_outlet"] == 1 and net.flag_counts()["drains_to_tile_edge"] == 2
-    assert not _net(tab, edge_big_gids=[]).flags[ROW["I"]] & EDGE_BIG   # rf-t26.11's list is given explicitly
+    small = tab.copy()
+    small[ROW["I"]] = 150.0              # an edge outlet of 200 km2 or less: EDGE, not EDGE_BIG
+    assert _net(small).flags[ROW["I"]] & (EDGE | EDGE_BIG) == EDGE
     assert int(net.up_regions[ROW["E"]]) == 0b11 and int(net.up_regions[ROW["G"]]) == 0b10
     c = net.area_check()
     assert c["edge_outlets"] == 1 and c["area_short_reaches"] == 2 and fl["I"] & AREA_SHORT   # E and I

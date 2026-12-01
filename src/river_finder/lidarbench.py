@@ -1,23 +1,28 @@
 """Benchmark of the 1 m LiDAR pipeline on one national tile (rf-lxa.2, ``docs/lidar-pipeline.md``).
 
-``river-finder lidar bench stream | speed | route | compare | tiling | seam | lakes``, outputs in
-``data/analysis/lidar-bench/``.
+``river-finder lidar bench stream | speed | route | tiling | seam | lakes``, outputs in ``data/analysis/lidar-bench/``.
+Every step reads only the nz-elevation STAC (1 m mosaic, 8 m contour DEM) and the national root's ``rec2.gpkg`` and
+``linz/``, or the outputs of ``stream`` / ``route``; ``stream`` peaks at ~11 GB and writes ~2.5 GB of rasters.
 
 - **stream**: the tile's box (core + 3 km halo) read at full 1 m resolution from the national mosaic in parallel
   windows and aggregated on the fly: 5 m block mean and block minimum, 8 m block mean, the flattened / interpolated
   water share per cell; the 1 m DEM is kept only for the sub-area ``SUB`` (and 2 m block mean / minimum made from
-  it). Also the 8 m contour DEM of the current national product for the same box.
-- **route**: each variant (``VARIANTS``: 8 m contour = today's product, LiDAR at 8 / 5 / 2 / 1 m by block mean or
-  minimum, LINZ lines burnt in) routed with ``lidarpipe.route_lean`` exactly as ``nz.route_tile`` routes a tile
-  (REC2 border outlets and inflows, lake fill, 8 m fallback with the seam correction), cut into ~250 m reaches,
-  validated against REC2 and traced along the guide sections. Time and peak memory per step.
-- **compare**: per variant, channel offsets from the LINZ river lines and from the 1 m channel, distances to the guide
-  put-ins and take-outs, REC2 catchment agreement, flats, and the guide sections' long profiles sampled on the
-  full-resolution 1 m DEM (read again in windows along the routed lines, as the extraction pass would).
+  it). Also the 8 m contour DEM of the same box.
+- **speed**: read throughput of full-resolution windows for several thread counts.
+- **route**: each variant (``VARIANTS``: 8 m contour, LiDAR at 8 / 5 / 2 / 1 m by block mean or minimum, LINZ lines
+  burnt in) routed with ``lidarpipe.route_lean`` as the retired 8 m national run routed a tile (REC2 border outlets
+  and inflows, lake fill, 8 m fallback with the seam correction), cut into ~250 m reaches, checked against REC2 and
+  traced along the guide sections. Time and peak memory per step.
 - **tiling**: the 5 m tile cut into 2 x 2 sub-tiles of 32 km with a 3 km halo, each routed with REC2 inflows, and
   compared with the whole tile at its internal edges.
 - **seam**: a block of the tile treated as a LiDAR gap filled from the 8 m DEM, with and without the seam
-  correction, against the true LiDAR; and a lake interior removed and filled back at the rim's water level.
+  correction, against the true LiDAR; and a lake interior removed and filled back at the rim's water level
+  (**lakes**: the lake part only, Lake Ianthe and Lake Rotorua).
+
+Retired in rf-ek5.2 (the last version is in commit 362dda9): ``compare`` (offsets, REC2, flats, guide profiles,
+corridor cost, LINZ quality -> ``eval.json``), ``profiles`` and ``report`` (``tables.md``). ``compare`` read the
+8 m national tile ``x05y07``'s reaches (``tiles/x05y07/segments_core.gpkg`` of the retired 8 m scan, gone), and
+``profiles`` and ``report`` read its ``eval.json``.
 """
 
 from __future__ import annotations
@@ -44,7 +49,7 @@ MIN_AREA_KM2 = 0.5
 SEG_LEN_M = 250.0
 # variant -> (source raster, cell m, box: tile | sub, LINZ burn depth m)
 VARIANTS = {
-    "c8": ("dem8_contour", 8, "tile", 0.0),     # the current national product's DEM
+    "c8": ("dem8_contour", 8, "tile", 0.0),     # the 8 m contour DEM (the national product before the 1 m switch)
     "l8": ("dem8_mean", 8, "tile", 0.0),        # LiDAR, 8 m block mean
     "l5mean": ("dem5_mean", 5, "tile", 0.0),
     "l5min": ("dem5_min", 5, "tile", 0.0),
@@ -239,7 +244,7 @@ def stream_speed(threads=(8, 16, 32, 48), win=2048, cells_m: int = 300, log=prin
 
 # ---------------------------------------------------------------------------------------------- inputs
 def linz_lines(box, kinds=("river_cl",)):
-    """LINZ NZ River Name Lines (Topo50 centrelines; cached per region in data/nz/linz/) inside a box."""
+    """LINZ NZ River Name Lines (Topo50 centrelines; cached per region in <root>/linz/) inside a box."""
     import geopandas as gpd
     import shapely
 
@@ -569,7 +574,7 @@ def run_route(name: str, log=print) -> dict:
     return res
 
 
-# ---------------------------------------------------------------------------------------------- evaluation
+# ---------------------------------------------------------------------------------------------- helpers
 def _samples(g, step: float = 10.0):
     """Points every ``step`` m along each line: (xy, owner row)."""
     import shapely
@@ -583,383 +588,8 @@ def _samples(g, step: float = 10.0):
     return np.vstack(xs), np.concatenate(own)
 
 
-def _densify(lines, step: float = 2.0):
-    import shapely
-
-    pts = []
-    for ln in lines:
-        L = ln.length
-        pts.append(shapely.get_coordinates(shapely.line_interpolate_point(ln, np.arange(0, L + step, step))))
-    return np.vstack(pts)
-
-
-AREA_BINS = [(0.5, 2), (2, 10), (10, 100), (100, 1e9)]
-
-
-def _q(a, qs=(50, 90)):
-    a = np.asarray(a, float)
-    a = a[np.isfinite(a)]
-    return {f"p{q}": round(float(np.percentile(a, q)), 1) for q in qs} | {"n": int(len(a))} if len(a) else {"n": 0}
-
-
 def _in(xy, box):
     return (xy[:, 0] >= box[0]) & (xy[:, 0] < box[2]) & (xy[:, 1] >= box[1]) & (xy[:, 1] < box[3])
-
-
-def _sample_raster(a, tf, xy, order=0):
-    from scipy.ndimage import map_coordinates
-
-    c = (xy[:, 0] - tf.c) / tf.a - 0.5
-    r = (xy[:, 1] - tf.f) / tf.e - 0.5
-    return map_coordinates(a, [r, c], order=order, mode="constant", cval=np.nan)
-
-
-def offsets(names: list[str], log=print) -> dict:
-    """Channel offsets per variant: from the LINZ lines (core and sub-area), from the 1 m channel and height above
-    it (sub-area), and from the guide put-ins / take-outs."""
-    import geopandas as gpd
-    from scipy.spatial import cKDTree
-
-    core = _tile().core
-    lz = linz_lines(_tile().box)
-    ltree = cKDTree(_densify(lz.geometry.values, 2.0))
-    ref = gpd.read_file(out_dir() / "variants" / "s1" / "segments.gpkg") if "s1" in names else None
-    z1, tf1 = read(rasters() / "s1_dem.tif")
-    if ref is not None:
-        rxy, rown = _samples(ref, 1.0)
-        rarea = ref["area_mid_km2"].to_numpy()[rown]
-        rtree = cKDTree(rxy)
-    secs = guide_sections(core)
-    gpts = np.array([p for s in secs for p in (s["put_in"], s["take_out"]) if p])
-    out = {}
-    for n in names + ["national_8m", "linz"]:
-        if n == "linz":
-            g = lz.assign(area_mid_km2=np.nan)
-        elif n == "national_8m":
-            from .national import nz_dir
-
-            g = gpd.read_file(nz_dir() / "tiles" / TILE_ID / "segments_core.gpkg")
-            g = g.rename(columns={"area_km2": "area_km2"}).assign(area_mid_km2=g["area_km2"])
-        else:
-            g = gpd.read_file(out_dir() / "variants" / n / "segments.gpkg")
-        xy, own = _samples(g, 10.0)
-        a = g["area_mid_km2"].to_numpy()[own]
-        rec: dict = {}
-        if n != "linz":
-            dl, _ = ltree.query(xy, distance_upper_bound=2000)
-            dl[~np.isfinite(dl)] = 2000
-            for box_name, box in (("core", core), ("sub", SUB)):
-                m = _in(xy, box)
-                rec[f"linz_{box_name}"] = {f"{lo:g}-{hi:g}": _q(dl[m & (a >= lo) & (a < hi)]) for lo, hi in AREA_BINS}
-                rec[f"linz_{box_name}"]["all>=2"] = _q(dl[m & (a >= 2)])
-                rec[f"linz_{box_name}_share_gt20m_ge2"] = round(float((dl[m & (a >= 2)] > 20).mean()), 3) \
-                    if (m & (a >= 2)).any() else None
-        if ref is not None:
-            m = _in(xy, SUB) & (np.isfinite(a) | (n == "linz"))
-            q = xy[m]
-            k = 24
-            dd, ii = rtree.query(q, k=k, distance_upper_bound=600)
-            best = np.full(len(q), np.nan)
-            bz = np.full(len(q), np.nan)
-            aa = a[m]
-            for j in range(k):
-                ok = np.isfinite(dd[:, j]) & np.isnan(best)
-                ii_j = np.minimum(ii[:, j], len(rxy) - 1)
-                if n != "linz":
-                    ratio = rarea[ii_j] / np.maximum(aa, 1e-6)
-                    ok &= (ratio >= 0.5) & (ratio <= 2.0)
-                else:
-                    ok &= rarea[ii_j] >= 0.5
-                best[ok] = dd[ok, j]
-                bz[ok] = ii_j[ok]
-            have = np.isfinite(bz)
-            dz = np.full(len(q), np.nan)
-            dz[have] = (_sample_raster(z1, tf1, q[have]) - _sample_raster(z1, tf1, rxy[bz[have].astype(int)]))
-            aa = aa if n != "linz" else np.full(len(q), 10.0)
-            rec["to_1m"] = {f"{lo:g}-{hi:g}": _q(best[(aa >= lo) & (aa < hi)]) for lo, hi in AREA_BINS}
-            rec["to_1m"]["all>=2"] = _q(best[aa >= 2])
-            rec["to_1m_unmatched_share"] = round(float(np.isnan(best[aa >= 2]).mean()), 3) if (aa >= 2).any() else None
-            rec["dz_above_1m"] = {f"{lo:g}-{hi:g}": _q(dz[(aa >= lo) & (aa < hi)], (50, 90)) for lo, hi in AREA_BINS}
-            rec["dz_above_1m"]["all>=2"] = _q(dz[aa >= 2])
-            rec["dz_gt1m_share_ge2"] = round(float((dz[(aa >= 2) & np.isfinite(dz)] > 1.0).mean()), 3) \
-                if ((aa >= 2) & np.isfinite(dz)).any() else None
-        vb = box_of(VARIANTS[n][2]) if n in VARIANTS else core
-        gp = gpts[_in(gpts, vb)] if len(gpts) else gpts
-        if len(gp):
-            big = (a >= 1.0) if n != "linz" else np.ones(len(a), bool)
-            t = cKDTree(xy[big])
-            dg, _ = t.query(gp)
-            rec["guide_points"] = _q(dg) | {"share_le25m": round(float((dg <= 25).mean()), 3), "n_points": len(gp)}
-        out[n] = rec
-        log(f"bench: offsets {n} done")
-    return out
-
-
-def rec2_summary(names: list[str]) -> dict:
-    out = {}
-    for n in names:
-        p = out_dir() / "variants" / n / "rec2.csv"
-        if not p.exists():
-            continue
-        r = pd.read_csv(p)
-        rec = {}
-        for box_name in ("core", "sub"):
-            if box_name not in r:
-                continue
-            for th in (5.0, 20.0):
-                m = r[box_name].astype(bool) & (r["rec2_km2"] >= th)
-                e = ((r["model_km2"] - r["rec2_km2"]) / r["rec2_km2"]).abs()[m]
-                et = ((r["model_tolerant_km2"] - r["rec2_km2"]) / r["rec2_km2"]).abs()[m]
-                rec[f"{box_name}_ge{th:g}"] = {"n": int(m.sum()), "median_abs_err": round(float(e.median()), 3),
-                                               "within_10pct": round(float((e <= 0.1).mean()), 3),
-                                               "within_10pct_tolerant": round(float((et <= 0.1).mean()), 3),
-                                               "within_25pct_tolerant": round(float((et <= 0.25).mean()), 3)}
-        out[n] = rec
-    return out
-
-
-def flats_summary(names: list[str]) -> dict:
-    """Zero-gradient reaches (rf-a33): share of channel km (>= 2 km2, core / sub-area) on reaches with less than 1 cm
-    of drop, and km in stretches of such reaches longer than 1 km along the network."""
-    import geopandas as gpd
-
-    out = {}
-    for n in names + ["national_8m"]:
-        if n == "national_8m":
-            from .national import nz_dir
-
-            g = gpd.read_file(nz_dir() / "tiles" / TILE_ID / "segments_core.gpkg")
-            g["drop"] = g["gradient_m_per_km"] * g["length_m"] / 1000
-            g["area_mid_km2"] = g["area_km2"]
-            down = g["down_seg"].to_numpy()
-            ids = g["seg_id"].to_numpy()
-            pos = pd.Series(np.arange(len(g)), index=ids)
-            down = pd.Series(down).map(pos).fillna(-1).astype(int).to_numpy()
-        else:
-            p = out_dir() / "variants" / n / "segments.gpkg"
-            if not p.exists():
-                continue
-            g = gpd.read_file(p)
-            g["drop"] = g["z_top"] - g["z_bot"]
-            down = g["down_seg"].to_numpy()
-        mid = g.geometry.interpolate(0.5, normalized=True)
-        rec = {}
-        for box_name, box in (("core", _tile().core), ("sub", SUB)):
-            m = ((mid.x >= box[0]) & (mid.x < box[2]) & (mid.y >= box[1]) & (mid.y < box[3])).to_numpy()
-            big = m & (g["area_km2"].to_numpy() >= 2)
-            if not big.any():
-                continue
-            zero = (g["drop"].to_numpy() < 0.01)
-            L = g["length_m"].to_numpy()
-            # stretch length: consecutive zero reaches down the network
-            run = np.zeros(len(g))
-            up_n = np.zeros(len(g), int)
-            for i in range(len(g)):
-                if down[i] >= 0:
-                    up_n[down[i]] += 1
-            order = [i for i in range(len(g)) if up_n[i] == 0]
-            indeg = up_n.copy()
-            k = 0
-            while k < len(order):
-                i = order[k]
-                k += 1
-                j = down[i]
-                if j >= 0:
-                    indeg[j] -= 1
-                    if indeg[j] == 0:
-                        order.append(j)
-            for i in order:
-                if zero[i]:
-                    run[i] += L[i]
-                    j = down[i]
-                    if j >= 0 and zero[j]:
-                        run[j] = max(run[j], run[i])
-            # propagate run maxima back up each stretch so every reach knows its stretch length
-            stretch = run.copy()
-            for i in reversed(order):
-                j = down[i]
-                if zero[i] and j >= 0 and zero[j]:
-                    stretch[i] = max(stretch[i], stretch[j])
-            km = L[big].sum() / 1000
-            rec[box_name] = {"km_ge2": round(km, 1), "zero_share": round(float(L[big & zero].sum() / 1000 / km), 4),
-                             "zero_km_in_stretches_gt1km": round(float(L[big & zero & (stretch > 1000)].sum() / 1000),
-                                                                 2),
-                             "reaches_ge2": int(big.sum())}
-        out[n] = rec
-    return out
-
-
-def read_1m_window(bounds, threads: int = 16) -> tuple[np.ndarray, object]:
-    """Full-resolution 1 m mosaic inside whole-metre bounds (re-read along a routed line, as the extraction pass
-    would)."""
-    from rasterio.transform import from_origin
-
-    x0, y0, x1, y1 = (int(math.floor(bounds[0])), int(math.floor(bounds[1])), int(math.ceil(bounds[2])),
-                      int(math.ceil(bounds[3])))
-    box = (x0, y0, x1, y1)
-    z = np.full((y1 - y0, x1 - x0), np.nan, np.float32)
-    sheets = P.mosaic_sheets(box, REPO_ROOT / "data" / "_stac")
-
-    def consume(w, br, bc):
-        z[br:br + w.shape[0], bc:bc + w.shape[1]] = w
-
-    P.stream(P.sheet_windows(sheets, box, 1024), consume, threads=threads)
-    return z, from_origin(x0, y1, 1, 1)
-
-
-def _window_min(z1, tf1, xy, rad: int) -> np.ndarray:
-    """Lowest finite 1 m cell within ``rad`` cells of each point (NaN where none)."""
-    r = np.floor((tf1.f - xy[:, 1]) / -tf1.e).astype(np.int64)
-    c = np.floor((xy[:, 0] - tf1.c) / tf1.a).astype(np.int64)
-    dr, dc = np.mgrid[-rad:rad + 1, -rad:rad + 1]
-    rr = np.clip(r[:, None] + dr.ravel()[None], 0, z1.shape[0] - 1)
-    cc = np.clip(c[:, None] + dc.ravel()[None], 0, z1.shape[1] - 1)
-    v = z1[rr, cc]
-    with np.errstate(all="ignore"):
-        out = np.nanmin(np.where(np.isfinite(v), v, np.inf), axis=1)
-    out[~np.isfinite(out)] = np.nan
-    return out
-
-
-def profile_metrics(xy: np.ndarray, z1, tf1, w1, cell: float, z_own=None) -> dict:
-    """Long profile of a routed path on the 1 m DEM: each path point takes the lowest 1 m cell within half a routing
-    cell (+1 m) of it (the 1 m channel bottom), the profile its downstream running minimum."""
-    s_raw = np.r_[0.0, np.cumsum(np.hypot(*np.diff(xy, axis=0).T))]
-    # distances along the line smoothed over 20 m (no D8 staircase): used for every length and gradient below
-    s = P.smooth_distance(xy, 20.0, cell)
-    L_s = float(s[-1])
-    rad = int(math.ceil(cell / 2 + 1))
-    zb = _window_min(z1, tf1, xy, rad)
-    zm = P.running_min(zb)
-    wf = _sample_raster(w1, tf1, xy) if w1 is not None else np.zeros(len(xy))
-    drop = float(zm[0] - zm[-1]) if np.isfinite(zm[[0, -1]]).all() else float("nan")
-    rec = {"length_m": round(float(s_raw[-1])), "length_smooth_m": round(L_s), "drop_m": round(drop, 2),
-           "grad_m_per_km": round(drop / L_s * 1000, 2) if L_s > 0 else None,
-           "steep50_raw": round(P.steepest(s, np.where(np.isfinite(zb), zb, zm), 50.0), 1),
-           "steep50_rmin": round(P.steepest(s, zm, 50.0), 1),
-           "steep100_rmin": round(P.steepest(s, zm, 100.0), 1),
-           "steep200_rmin": round(P.steepest(s, zm, 200.0), 1),
-           "longest_flat_1m_m": round(P.longest_flat(s, zm, 0.05)),
-           "flat_share": round(float(np.mean(wf == 1)), 3), "planar_share": round(float(np.mean(wf == 2)), 3),
-           "uphill_gt0p3": int((np.diff(np.nan_to_num(zb, nan=0)) > 0.3).sum())}
-    if z_own is not None:
-        rec["drop_own_m"] = round(float(z_own[0] - z_own[-1]), 2)
-        rec["steep50_own"] = round(P.steepest(s, z_own, 50.0), 1)
-        rec["longest_flat_own_m"] = round(P.longest_flat(s, z_own, 0.05))
-    return rec
-
-
-def profiles(names: list[str], log=print) -> dict:
-    """Guide-section long profiles per variant, sampled on the 1 m DEM (the sub-area raster, or re-read)."""
-    import rasterio
-
-    paths = {}
-    for n in names:
-        p = out_dir() / "variants" / n / "paths.npz"
-        if not p.exists():
-            continue
-        f = np.load(p)
-        for key in f.files:
-            sec, fld = key.rsplit("|", 1)
-            paths.setdefault(sec, {}).setdefault(n, {})[fld] = f[key]
-    z1s, tf1s = read(rasters() / "s1_dem.tif")
-    with rasterio.open(rasters() / "s1_water.tif") as ds:
-        w1s = ds.read(1)
-    out = {}
-    t_read, cells_read = 0.0, 0
-    for sec, by in paths.items():
-        allxy = np.vstack([v["xy"] for v in by.values()])
-        bb = (allxy[:, 0].min() - 30, allxy[:, 1].min() - 30, allxy[:, 0].max() + 30, allxy[:, 1].max() + 30)
-        inside = bb[0] >= SUB[0] and bb[1] >= SUB[1] and bb[2] <= SUB[2] and bb[3] <= SUB[3]
-        if inside:
-            z1, tf1, w1 = z1s, tf1s, w1s
-        else:
-            t = time.time()
-            z1, tf1 = read_1m_window(bb)
-            w1 = P.water_flags(z1)
-            t_read += time.time() - t
-            cells_read += z1.size
-        rec = {"in_sub": inside}
-        ref_end = by["l5min"]["xy"][-1] if "l5min" in by else None
-        for n, v in by.items():
-            rec[n] = profile_metrics(v["xy"], z1, tf1, w1, VARIANTS[n][1], v["z"])
-            rec[n]["area_end_km2"] = round(float(v["area"][-1]), 1)
-            rec[n]["same_end"] = bool(ref_end is None or math.dist(v["xy"][-1], ref_end) <= 300)
-        out[sec] = rec
-        log(f"bench: profile {sec}: " + ", ".join(f"{n} {rec[n]['drop_m']} m/{rec[n]['length_smooth_m']} m"
-                                                    for n in by))
-    out["_read"] = {"seconds": round(t_read, 1), "cells": int(cells_read)}
-    return out
-
-
-def corridor_cost(variant: str = "l5min", block: float = 512.0) -> dict:
-    """Share of the tile's 1 m COG blocks (``block`` m, on a grid aligned to the box) that a second, extraction-time
-    read along the channels would fetch: blocks touched by a corridor of +-``buf`` m around the reaches of at least
-    ``min_km2``."""
-    import geopandas as gpd
-    import shapely
-    from rasterio.features import rasterize
-    from rasterio.transform import from_origin
-
-    g = gpd.read_file(out_dir() / "variants" / variant / "segments.gpkg")
-    box = _tile().core
-    n = int(math.ceil((box[2] - box[0]) / block))
-    tf = from_origin(box[0], box[3], block, block)
-    land, _ = read(rasters() / "dem5_mean.tif", box)
-    f = int(round(block / 5))
-    hh = (land.shape[0] // f) * f
-    lb = np.isfinite(land[:hh, :hh]).reshape(hh // f, f, hh // f, f).any(axis=(1, 3))
-    out = {"blocks_land": int(lb.sum())}
-    for min_km2 in (0.5, 2.0, 10.0):
-        lines = g.geometry.values[g["area_km2"].to_numpy() >= min_km2]
-        km = float(sum(ln.length for ln in lines) / 1000)
-        for buf in (50.0, 150.0, 500.0):
-            poly = shapely.union_all(shapely.buffer(lines, buf, quad_segs=2))
-            m = rasterize([(poly, 1)], out_shape=(n, n), transform=tf, all_touched=True, dtype="uint8") > 0
-            m = m[:lb.shape[0], :lb.shape[1]] & lb
-            area_share = float(shapely.area(shapely.clip_by_rect(poly, *box)) / ((box[2] - box[0]) ** 2))
-            out[f"ge{min_km2:g}_buf{buf:g}"] = {"km": round(km), "block_share": round(float(m.sum() / lb.sum()), 3),
-                                               "area_share": round(area_share, 3)}
-    return out
-
-
-def linz_quality() -> dict:
-    """The LINZ river lines themselves against the 1 m channel (sub-area): named LINZ lines sampled every 10 m, the
-    nearest 1 m reach of >= 2 km2 (``s1``) and the height of the LINZ point above that channel point."""
-    import geopandas as gpd
-    from scipy.spatial import cKDTree
-
-    lz = linz_lines(SUB)
-    lz = lz[lz["name"].fillna("").str.len() > 0].reset_index(drop=True)
-    ref = gpd.read_file(out_dir() / "variants" / "s1" / "segments.gpkg")
-    ref = ref[ref["area_km2"] >= 2].reset_index(drop=True)
-    rxy, rown = _samples(ref, 1.0)
-    ra = ref["area_mid_km2"].to_numpy()[rown]
-    z1, tf1 = read(rasters() / "s1_dem.tif")
-    xy, _ = _samples(lz, 10.0)
-    xy = xy[_in(xy, SUB)]
-    dd, ii = cKDTree(rxy).query(xy, distance_upper_bound=1000)
-    ok = np.isfinite(dd)
-    dz = _sample_raster(z1, tf1, xy[ok]) - _sample_raster(z1, tf1, rxy[ii[ok]])
-    a = ra[ii[ok]]
-    out = {"samples": int(len(xy)), "within_1km": int(ok.sum())}
-    for lo, hi in ((2, 10), (10, 100), (100, 1e9), (2, 1e9)):
-        m = (a >= lo) & (a < hi)
-        out[f"{lo:g}-{hi:g}"] = {"dist": _q(dd[ok][m]), "dz": _q(dz[m]),
-                                 "share_gt20m": round(float((dd[ok][m] > 20).mean()), 3) if m.any() else None,
-                                 "dz_gt1m": round(float((dz[m] > 1).mean()), 3) if m.any() else None}
-    return out
-
-
-def run_eval(names: list[str] | None = None, log=print) -> dict:
-    names = [n for n in (names or list(VARIANTS)) if (out_dir() / "variants" / n / "segments.gpkg").exists()]
-    res = {"variants": names, "route": {n: json.loads((out_dir() / "variants" / n / "route.json").read_text())
-                                        for n in names},
-           "rec2": rec2_summary(names), "flats": flats_summary(names), "offsets": offsets(names, log),
-           "profiles": profiles(names, log), "corridor": corridor_cost() if "l5min" in names else None,
-           "linz_quality": linz_quality() if "s1" in names else None}
-    (out_dir() / "eval.json").write_text(json.dumps(res, indent=1, default=str))
-    return res
 
 
 # ---------------------------------------------------------------------------------------------- tiling
@@ -1017,7 +647,7 @@ def _net_accumulate(local: np.ndarray, down: np.ndarray) -> np.ndarray:
 def run_tiling(log=print, halo: float = 3000.0, sub_tile: float = 32_000.0, variant: str = "l5min") -> dict:
     """The 5 m tile routed as 2 x 2 sub-tiles (``sub_tile`` cores, ``halo``) and compared with the whole tile:
 
-    - *inflow* areas: each sub-tile with REC2 inflows and border outlets, as ``nz.route_tile`` does today;
+    - *inflow* areas: each sub-tile with REC2 inflows and border outlets, as the retired 8 m ``nz.route_tile`` did;
     - *network* areas: each sub-tile counts the cells of its box (core and halo) whose first reach is one of its
       core reaches (each cell then counts once: in the overlap both sub-tiles route it the same way), reaches are
       stitched across the core edges, and areas are accumulated down the stitched network (no REC2).
@@ -1223,8 +853,8 @@ def run_seam(log=print) -> dict:
 
 
 def route_box(z: np.ndarray, tf, near, box, cell: float = 5.0) -> dict:
-    """Route a DEM over a box as a national tile is routed (REC2 border outlets and inflows); filled-minus-raw depth,
-    accumulation and the segments with their cells."""
+    """Route a DEM over a box as an 8 m national tile was routed (REC2 border outlets and inflows); filled-minus-raw
+    depth, accumulation and the segments with their cells."""
     from .nz import border_outlets, inflow_points
 
     zin = z.copy()
@@ -1408,169 +1038,7 @@ def rotorua_test(log=print) -> dict:
     return res
 
 
-# ---------------------------------------------------------------------------------------------- report
-LABEL = {"c8": "8 m contour (today)", "l8": "LiDAR 8 m mean", "l5mean": "LiDAR 5 m mean", "l5min": "LiDAR 5 m min",
-         "l5min_b1": "5 m min + LINZ burn 1 m", "l5min_b3": "5 m min + LINZ burn 3 m", "s5min": "LiDAR 5 m min (sub)",
-         "s2mean": "LiDAR 2 m mean (sub)", "s2min": "LiDAR 2 m min (sub)", "s1": "LiDAR 1 m (sub)",
-         "national_8m": "national 8 m reaches", "linz": "LINZ lines"}
-
-
-def _md(rows: list[list], head: list[str]) -> str:
-    out = ["| " + " | ".join(head) + " |", "|" + "|".join("---" if i == 0 else "---:" for i in range(len(head))) + "|"]
-    out += ["| " + " | ".join("" if v is None else str(v) for v in r) + " |" for r in rows]
-    return "\n".join(out)
-
-
-def _pq(d: dict | None) -> str:
-    return f"{d['p50']:g} / {d['p90']:g}" if d and d.get("n") else "-"
-
-
-def report() -> str:
-    """Markdown tables of the benchmark (``tables.md``) from the step outputs."""
-    D = out_dir()
-    E = json.loads((D / "eval.json").read_text())
-    names = E["variants"]
-    parts = []
-    st = json.loads((D / "stream.json").read_text())
-    sp = json.loads((D / "speed.json").read_text()) if (D / "speed.json").exists() else []
-    parts.append("### Reading the 1 m mosaic\n\n" + _md(
-        [[f"{r['threads']} threads x {r['win']}", f"{r['cells'] / 1e6:.0f}", r["seconds"], r["mcells_s"]] for r in sp]
-        + [[f"whole tile box, {st['stream']['threads']} threads x 2048", f"{st['stream']['cells'] / 1e6:.0f}",
-            st["stream"]["seconds"], st["stream"]["mcells_s"]]], ["read", "M cells", "s", "M cells/s"]))
-    rows = []
-    for n in names:
-        r = E["route"][n]
-        cells = r["dem"]["cells"]
-        rows.append([LABEL[n], r["cell_m"], f"{cells / 1e6:.0f}", r["routing"]["flood_s"], r["routing"]["d8_s"],
-                     r["routing"]["flats_s"], r["seconds"], round(r["seconds"] / cells * 1e6, 2), r["peak_gb"],
-                     round(r["peak_gb"] * 1e9 / cells, 1), r["segments"]])
-    parts.append("### Routing cost\n\n" + _md(rows, ["variant", "cell m", "M cells", "flood s", "D8 s", "flats s",
-                                                    "total s", "us / cell", "peak GB", "bytes / cell", "reaches"]))
-    o = E["offsets"]
-    rows = []
-    for n in names + ["national_8m"]:
-        r = o.get(n, {})
-        t1 = r.get("to_1m", {})
-        dz = r.get("dz_above_1m", {})
-        rows.append([LABEL[n], _pq(t1.get("all>=2")), _pq(t1.get("100-1e+09")), _pq(dz.get("all>=2")),
-                     r.get("dz_gt1m_share_ge2"), _pq(r.get("linz_sub", {}).get("all>=2")),
-                     _pq(r.get("linz_sub", {}).get("100-1e+09")), r.get("linz_sub_share_gt20m_ge2"),
-                     _pq(r.get("linz_core", {}).get("all>=2")), r.get("linz_core_share_gt20m_ge2")])
-    parts.append("### Channel position (reaches >= 2 km2; p50 / p90 in m)\n\n" + _md(
-        rows, ["variant", "to 1 m channel (sub)", "to 1 m, >= 100 km2", "height above 1 m channel",
-               "share > 1 m above", "to LINZ line (sub)", "to LINZ, >= 100 km2", "share > 20 m from LINZ",
-               "to LINZ (core)", "share > 20 m (core)"]))
-    lq = E.get("linz_quality")
-    if lq:
-        parts.append("### The LINZ lines against the 1 m channel (named lines, sub-area)\n\n" + _md(
-            [[k, _pq(v["dist"]), v["share_gt20m"], _pq(v["dz"]), v["dz_gt1m"]] for k, v in lq.items()
-             if isinstance(v, dict)], ["1 m channel km2", "distance p50 / p90", "share > 20 m", "height p50 / p90",
-                                       "share > 1 m above"]))
-    rows = []
-    for n in names + ["national_8m", "linz"]:
-        g = o.get(n, {}).get("guide_points")
-        if g:
-            rows.append([LABEL[n], g["n_points"], _pq(g), g["share_le25m"]])
-    parts.append("### Guide put-ins / take-outs: distance to the nearest reach >= 1 km2\n\n" + _md(
-        rows, ["variant", "points", "p50 / p90 m", "share <= 25 m"]))
-    rows = []
-    for n in names:
-        r = E["rec2"].get(n, {})
-        c, sb = r.get("core_ge5", {}), r.get("sub_ge5", {})
-        rows.append([LABEL[n], c.get("n"), c.get("median_abs_err"), c.get("within_10pct"),
-                     c.get("within_10pct_tolerant"), sb.get("n"), sb.get("within_10pct"),
-                     sb.get("within_10pct_tolerant"), r.get("sub_ge20", {}).get("within_10pct")])
-    parts.append("### Catchment area vs REC2 (reaches >= 5 km2)\n\n" + _md(
-        rows, ["variant", "core n", "median abs err", "within 10 %", "within 10 % tolerant", "sub n", "within 10 %",
-               "tolerant", "sub >= 20 km2 within 10 %"]))
-    rows = []
-    for n in names + ["national_8m"]:
-        f = E["flats"].get(n, {})
-        rows.append([LABEL[n], f.get("core", {}).get("km_ge2"), f.get("core", {}).get("zero_share"),
-                     f.get("core", {}).get("zero_km_in_stretches_gt1km"), f.get("sub", {}).get("zero_share"),
-                     f.get("sub", {}).get("zero_km_in_stretches_gt1km")])
-    parts.append("### Zero-gradient reaches (drop < 1 cm, reaches >= 2 km2)\n\n" + _md(
-        rows, ["variant", "core km", "core zero share", "core km in zero stretches > 1 km", "sub zero share",
-               "sub km > 1 km"]))
-    P_ = E["profiles"]
-    rows, rows2 = [], []
-    for sec, r in P_.items():
-        if sec.startswith("_"):
-            continue
-        ok = {n: m for n, m in r.items() if n != "in_sub" and m.get("same_end", True)}
-        if "s1" in ok:
-            for n in ("s1", "s2min", "s2mean", "s5min", "l5min", "l8", "c8"):
-                if n in ok:
-                    m = ok[n]
-                    rows.append([sec, LABEL[n], m["length_smooth_m"], m["drop_m"], m["grad_m_per_km"],
-                                 m["steep100_rmin"], m["steep200_rmin"], m["steep50_raw"],
-                                 m.get("steep50_own"), m.get("longest_flat_own_m"), m["flat_share"],
-                                 m["planar_share"]])
-        if "l5min" in ok and "c8" in ok:
-            a, b = ok["c8"], ok["l5min"]
-            rows2.append([sec, b["area_end_km2"], b["length_smooth_m"], b["drop_m"], a["drop_own_m"], a["drop_m"],
-                          b["steep200_rmin"], a["steep50_own"], b["steep50_own"], b["steep50_rmin"],
-                          a["longest_flat_own_m"], b["longest_flat_own_m"], b["flat_share"], b["planar_share"]])
-    parts.append("### Guide sections with the 1 m truth (sub-area): long profiles\n\nlength smoothed (m), drop on "
-                 "the 1 m DEM along the routed line (lowest 1 m cell within half a routing cell + 1 m, running "
-                 "minimum), steepest stretches in m/km (rmin: on the running minimum), own: on the routing DEM's "
-                 "filled profile; flat / planar: share of the path on hydro-flattened / interpolated 1 m water.\n\n"
-                 + _md(rows, ["section", "variant", "length", "drop", "m/km", "steep 100", "steep 200",
-                              "steep 50 raw", "steep 50 own", "longest flat own m", "flat", "planar"]))
-    parts.append("### All guide sections: today's 8 m profile vs the 5 m line sampled at 1 m\n\n" + _md(
-        rows2, ["section", "km2", "length 5 m", "drop 1 m", "drop 8 m own", "drop 8 m line on 1 m",
-                "steep 200 (5 m line, 1 m)", "steep 50 8 m own", "steep 50 5 m own", "steep 50 1 m rmin",
-                "longest flat 8 m", "longest flat 5 m", "flat", "planar"]))
-    if E.get("corridor"):
-        c = E["corridor"]
-        parts.append("### Second read along the channels: share of the core's 512 m blocks touched\n\n" + _md(
-            [[k.replace("_buf", " km2, +-").replace("ge", ">= ") + " m", v["km"], v["block_share"], v["area_share"]]
-             for k, v in c.items() if isinstance(v, dict)], ["corridor", "reach km", "block share", "area share"]))
-    if (D / "tiling.json").exists():
-        t = json.loads((D / "tiling.json").read_text())
-        rows = []
-        for how in ("inflow", "network"):
-            for k in ("ge2km2", "ge10km2", "ge100km2"):
-                v = t[how][k]
-                rows.append([how, k, v["n"], v["unmatched"], v["err_gt1pct"], v["err_gt5pct"], v["near_edge_n"],
-                             v["near_edge_err_gt5pct"], v["max_err"]])
-        parts.append("### Tiling: 2 x 2 sub-tiles of 32 km (3 km halo) against the whole tile\n\n" + _md(
-            rows, ["areas", "reaches", "n", "unmatched", "err > 1 %", "err > 5 %", "n within 2 km of an edge",
-                   "err > 5 % there", "max err"]) + f"\n\nexits {t['exits']}, stitched {t['stitched']}; "
-            f"reaches whole tile {t['full_reaches_core']}, sub-tiles {t['sub_reaches']}; truncated "
-            f"{t['truncated_core']}")
-    if (D / "seam.json").exists():
-        sm = json.loads((D / "seam.json").read_text())
-        rows = [[k, v["seam_step_m"]["p50"], v["seam_step_m"]["p90"], v["seam_step_m"]["share_gt1m"],
-                 v["seam_step_channels_m"]["p50"], v["seam_step_channels_m"]["p90"], v["fill_cells_gt0p5m_ring"],
-                 v["crossing_steep50_median"], v["seconds"]] for k, v in sm.items() if isinstance(v, dict)
-                and "seam_step_m" in v]
-        rows.append(["true LiDAR", 0, 0, 0, 0, 0, sm["lidar"]["fill_cells_gt0p5m_ring"],
-                     sm["lidar"].get("crossing_steep50_median"), ""])
-        parts.append(f"### Seam: a {SEAM_GAP} block filled from the 8 m DEM\n\n8 m minus LiDAR at the seam: median "
-                     f"{sm['d_seam_median_m']} m, abs p90 {sm['d_seam_abs_p90_m']} m.\n\n" + _md(
-                         rows, ["rule", "step p50 m", "step p90 m", "share > 1 m", "on channels p50", "p90",
-                                "fill cells > 0.5 m at the seam", "steepest 50 m of crossing reaches (median)",
-                                "s"]))
-    rows = []
-    for name in ("lake", "rotorua"):
-        if (D / f"{name}.json").exists():
-            lk = json.loads((D / f"{name}.json").read_text())
-            for k, v in lk["runs"].items():
-                rows.append([name, lk["hole_km2"], lk.get("lake_km2"), lk["fill"].get("level"),
-                             lk["z8_in_hole_median"], k, v["leaves_lake_at"], v["lake_share_leaving_there"],
-                             v["shore_cells_step_gt0p5m"]])
-    if rows:
-        parts.append("### Lake holes\n\n" + _md(rows, ["lake", "hole km2", "lake km2", "LiDAR level", "8 m level",
-                                                       "fill", "leaves the lake at", "share of the lake there",
-                                                       "shore cells with a step > 0.5 m"]))
-    r5 = E["route"].get("l5min", {}).get("product_bytes")
-    if r5:
-        parts.append("### Per-tile products at 5 m (64 km core)\n\n" + _md(
-            [[k, round(v / 1e6, 1)] for k, v in r5.items()], ["file", "MB"]))
-    text = "\n\n".join(parts) + "\n"
-    (D / "tables.md").write_text(text)
-    return text
+STEPS = ("stream", "speed", "route", "tiling", "seam", "lakes")
 
 
 def run(step: str, variants: list[str] | None = None, threads: int = 32, log=print):
@@ -1583,20 +1051,11 @@ def run(step: str, variants: list[str] | None = None, threads: int = 32, log=pri
         return r
     if step == "route":
         return [run_route(n, log) for n in (variants or list(VARIANTS))]
-    if step == "compare":
-        return run_eval(variants, log)
     if step == "tiling":
         return run_tiling(log)
     if step == "seam":
         return {"seam": run_seam(log), "lake": lake_test(log), "rotorua": rotorua_test(log)}
-    if step == "report":
-        return report()
-    if step == "profiles":       # recompute only the profiles of eval.json
-        p = out_dir() / "eval.json"
-        E = json.loads(p.read_text())
-        E["profiles"] = profiles(E["variants"], log)
-        p.write_text(json.dumps(E, indent=1, default=str))
-        return report()
     if step == "lakes":
         return {"lake": lake_test(log), "rotorua": rotorua_test(log)}
-    raise ValueError(step)
+    raise ValueError(f"{step}: not a bench step ({' | '.join(STEPS)}; compare, profiles and report were retired in "
+                     f"rf-ek5.2: they read the 8 m tile x05y07's reaches)")
