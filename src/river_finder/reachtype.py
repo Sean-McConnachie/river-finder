@@ -16,8 +16,8 @@ for every class, so we run **Track B with the two inputs we have**:
   DEM reaches still get a value);
 - ``confinement`` from the ratio valley-floor width / bankfull width, with the spec's operational
   thresholds (< 2 confined, 2-4 moderately confined, > 4 unconfined). Valley-floor width is
-  ``valley_width_m`` from ``reaches.py`` (ground within 5 m height of its channel, per metre of
-  channel). Bankfull width is not measured, so we estimate it from downstream hydraulic geometry,
+  ``valley_width_m`` from the 1 m tile job (``nz1m``: 2 m ground within 5 m height of its channel,
+  per metre of channel). Bankfull width is not measured, so we estimate it from downstream hydraulic geometry,
   ``w_bf = BANKFULL_A * MAF ** 0.5`` with the mean annual flood standing in for bankfull flow.
   ``BANKFULL_A`` = 4.0 is our operational choice (recorded in every report).
 

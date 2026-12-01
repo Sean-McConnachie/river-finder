@@ -898,8 +898,10 @@ renders.docs = () => {
 
   <div id="doc-repro"><h2>Reproduce</h2>
   <pre>uv sync
-uv run river-finder nz fetch            # REC2, floods, geology, boundaries -> data/nz/
-uv run river-finder nz tiles            # 115 tiles, ~4 h, ~12 GB peak; resumes
+uv run river-finder nz fetch            # REC2, floods, geology, boundaries -> the national root (data/nz1m/)
+uv run river-finder nz1m plan           # the 32 km land tiles of the 1 m LiDAR rebuild
+uv run river-finder nz1m tile &lt;qid...&gt;  # the tile job, ~6 min and &lt; 8 GB per tile; resumes
+uv run river-finder nz1m merge          # national network, lakes as nodes
 uv run river-finder nz score
 uv run river-finder models table        # national reach table cache
 uv run river-finder external fetch      # OSM via Overture

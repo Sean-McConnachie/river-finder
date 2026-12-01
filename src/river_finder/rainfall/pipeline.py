@@ -315,9 +315,10 @@ def _weights_file(cfg: RainConfig) -> Path:
 
 
 def load_network(cfg: RainConfig, rebuild: bool = False, log=print):
-    """``<rain>/network.npz``, rebuilt from the segment table, weights and relink logs when it is missing,
-    older than the table (size or mtime differ) or for other rows than the weights. Without the table
-    (an hourly job elsewhere) the saved network is used as long as its rows match the weights."""
+    """``<rain>/network.npz``, rebuilt from the segment table (with the 1 m merge's ``outlet_kind`` and ``stitch``)
+    and the weights when it is missing, older than the table (size or mtime differ) or for other rows than the
+    weights. Without the table (an hourly job elsewhere) the saved network is used as long as its rows match the
+    weights."""
     from .upstream import Network, network_from_files
 
     wpath = _weights_file(cfg)
@@ -341,8 +342,7 @@ def load_network(cfg: RainConfig, rebuild: bool = False, log=print):
     if not table.exists():
         raise SystemExit(f"{why}, and no {table} to build it from")
     log(f"network: building from {table.name} ({why})")
-    net = network_from_files(wpath, table, cfg.nz_data / "relink_log.csv", cfg.nz_data / "unresolved_gt200.csv",
-                             log=log)
+    net = network_from_files(wpath, table, log=log)
     if net.rows_digest != w_digest:
         raise SystemExit(f"{table} rows differ from {wpath}: rebuild the weights (river-finder rain weights)")
     net.save(path)

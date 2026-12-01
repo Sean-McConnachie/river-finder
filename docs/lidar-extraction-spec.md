@@ -1,5 +1,10 @@
 # One-pass extraction spec for the 1 m rebuild (rf-lxa.3)
 
+> **Since rf-ek5 / rf-ek5.1 (2026-12-01)** the 8 m scan and the 5 m reference areas are retired. This page stays the
+> design record of 2026-11-27: "today" means the 8 m scan then, and the consumer inventory below is that day's.
+> `lidarspec.CONSUMERS` / `FILE_CONSUMERS` now list the live consumers only; `REPLACED`, `DROPPED` and
+> `FILES_REPLACED` keep what replaced the 8 m columns and files. The field tables follow the code.
+
 The rule: before any national computation on the 1 m LiDAR DEM, settle everything, so that **one pass over the 1 m
 data extracts all the information we need**. This page lists every per-reach field the national pass produces,
 where each one is computed, the raw data each tile stores so that later features need no second pass, the files each
@@ -172,8 +177,8 @@ cells/s). Country: ~200 tiles x ~75 s = **~4 h** on top of the ~15 h of streamin
 | `exits_core` |  | bool | 2m | the reach drains out of the tile's core | same | merge |
 | `inflow` |  | bool | 2m | a REC2 point inflow enters on the reach (in-tile area only) | lidarpipe.segments | area check |
 | `truncated` |  | bool | merge | part of the upstream network enters a tile's core (from its halo or a REC2 inflow, 0.25 km2 or more) where no reach of another tile links in, and that missing area (missing_up_km2) is more than 10 % of the true area (nz1mmerge.truncation) | cell flag at the reach middle (truncated.tif) | viewer, rain flag 16 |
-| `outlet_kind` |  | uint8 | merge | 0 not an outlet, 1 sea (ends at no data in its tile: the sea or tidal water), 2 inland sink or lake without an outlet, 3 unresolved box edge (no link into the next tile, or that tile is not merged) | relink_log.csv / unresolved_gt200.csv | rain, QA |
-| `stitch` |  | uint8 | merge | how down_gid was set: 0 inside the tile, 1 stitched at a tile edge (the same 2 m cell on the next tile's line, or that tile's first reach within 600 m), 2 through a lake node, 3 REC2 relink (fallback), 4 none | relink_log.csv status | rain, QA |
+| `outlet_kind` |  | uint8 | merge | 0 not an outlet, 1 sea (ends at no data in its tile: the sea or tidal water), 2 inland sink or lake without an outlet, 3 unresolved box edge (no link into the next tile, or that tile is not merged) | 8 m relink logs (retired) | rain, QA |
+| `stitch` |  | uint8 | merge | how down_gid was set: 0 inside the tile, 1 stitched at a tile edge (the same 2 m cell on the next tile's line, or that tile's first reach within 600 m), 2 through a lake node, 3 REC2 relink (fallback), 4 none | 8 m relink log status (retired) | rain, QA |
 | `lake_id` |  | int32 | merge | the national lake table's lake (lakes.gpkg) the reach lies in or ends in; -1 none (tidal water is not a lake) | new | merge, hydro, viewer |
 | `geometry` | m | line | 2m | the reach's 2 m cell-centre path (upstream to downstream, ending on the next reach's first cell), simplified at 1 m | 8 m D8 path, a vertex every ~25 m | viewer, external, aerial, lidar, labels, sections |
 | `region` |  | str | merge | river-guide region of the line midpoint (national.assign_regions) | same | nz score, viewer, rain, hydro |
@@ -187,7 +192,7 @@ cells/s). Country: ~200 tiles x ~75 s = **~4 h** on top of the ~15 h of streamin
 | `area_mid_km2` | km2 | float32 | merge | mean area along the reach: area_tile_mid_km2 x area_km2 / area_tile_km2 | in-tile mean | ksn, melton, MAF and name matching |
 | `area_tile_km2` | km2 | float32 | 2m | in-tile area at the reach bottom with REC2 inflows (today's method; kept as a check) | area_km2 | area_check |
 | `area_tile_mid_km2` | km2 | float32 | 2m | in-tile mean area along the reach body | area_mid_km2 | area_mid_km2 |
-| `local_km2` | km2 | float32 | 2m | area of the box cells (core and halo) that first drain into the reach; each cell is counted once, by the tile whose core holds the reach (lidarpipe.local_areas) | relink.tile_local_km2 (pixels of the core only) | merge, relink, rain |
+| `local_km2` | km2 | float32 | 2m | area of the box cells (core and halo) that first drain into the reach; each cell is counted once, by the tile whose core holds the reach (lidarpipe.local_areas) | 8 m relink's pixel count (core only; retired) | merge, REC2 relink, ml, geology |
 | `area_check` | ratio | float32 | merge | area_tile_km2 / area_km2 (flag reaches off by > 10 %) | new | QA |
 | `missing_up_km2` | km2 | float32 | merge | area that enters a tile's core upstream of the reach with no reach of another tile linked in (a tile not merged, a failed link), summed down the network | new | truncated, QA |
 
@@ -282,8 +287,8 @@ cells/s). Country: ~200 tiles x ~75 s = **~4 h** on top of the ~15 h of streamin
 | `river_linz` |  | str | ext | name of the LINZ river line (LDS 103632) within 30 m over most of the reach | new | river |
 | `linz_dist_m` | m | float32 | ext | median distance from the reach's 25 m sample points to the nearest LINZ river line, capped at 500 m | new | QA, rf-3ri.7 check |
 | `linz_section_id` |  | int64 | ext | river_section_id of that LINZ line | new | web |
-| `rec2_nzsegment` |  | int64 | merge | REC2 reach matched along the network (area ratio + line distance, rf-33a.4) | not kept (validate.py snaps at outlets) | validation, relink, names |
-| `rec2_area_km2` | km2 | float32 | ext | REC2 CUM_AREA of that reach | validate.py (reference areas) | validation |
+| `rec2_nzsegment` |  | int64 | merge | REC2 reach matched along the network (area ratio + line distance, rf-33a.4) | not kept (the retired 5 m validation snapped at outlets) | validation, names |
+| `rec2_area_km2` | km2 | float32 | ext | REC2 CUM_AREA of that reach | the retired 5 m reference-area validation | validation |
 | `rec2_dist_m` | m | float32 | ext | distance from the reach midpoint to that REC2 line | new | validation |
 | `rec2_area_at_km2` | km2 | float32 | ext | REC2's area where the reach midpoint projects onto that REC2 line (its upstream end + the share of its own catchment): what the REC2 agreement compares with area_mid_km2 (rf-33a.4) | new | validation |
 
@@ -600,7 +605,8 @@ Steps by catchment size:
 2. **`truncated_core.tif`** is not kept: `viewer_nz.region_files` and `nz.export_gis` paint the truncation mask from
    the reaches' `truncated` and the local-catchment raster.
 3. **`relink_log.csv`, `unresolved_gt200.csv`**: `rainfall.upstream.network_from_files` reads them for rain flag 16;
-   it must read `stitch` and `outlet_kind` (or `truncated`).
+   it must read `stitch` and `outlet_kind` (or `truncated`). Done: since rf-ek5.1 it reads only those and refuses a
+   table without them.
 4. **Reference areas** (`data/kaimai`, `karangahake`, `tutamoe`): with the areas in the national run, their 5 m
    products, `xsec_8m.pkl`, `validate.py`'s `area_km2.tif` and the three reference viewer entries have no 1 m
    successor. `models.reference_frame`, `write_viewer_scores`, `webdata`, `hydro` and `external` handle reference

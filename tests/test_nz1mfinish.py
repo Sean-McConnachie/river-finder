@@ -144,13 +144,16 @@ def test_rain_network_from_outlet_kind(tmp_path):
                          np.ones(4, np.float32))
     wp = w.save(tmp_path / "weights_toy.npz")
     t = pd.DataFrame({"gid": gid, "down": down, "area_km2": [1.0, 2.0, 300.0, 1.0], "vi": -1,
-                      "outlet_kind": [0, 3, 3, 1], "truncated": [True, False, False, False]})
+                      "outlet_kind": [0, 3, 3, 1], "stitch": [0, 4, 4, 4], "truncated": [True, False, False, False]})
     t.to_pickle(tmp_path / "segments_table.pkl")
-    pd.DataFrame({"gid": [13], "status": ["unlinked"]}).to_csv(tmp_path / "relink_log.csv", index=False)
-    net = network_from_files(wp, tmp_path / "segments_table.pkl", tmp_path / "relink_log.csv", log=lambda m: None)
-    assert [bool(f & EDGE) for f in net.flags] == [False, True, True, False]   # outlet_kind 3, not the old log
+    net = network_from_files(wp, tmp_path / "segments_table.pkl", log=lambda m: None)
+    assert [bool(f & EDGE) for f in net.flags] == [False, True, True, False]   # outlet_kind 3
     assert bool(net.flags[2] & EDGE_BIG) and bool(net.flags[0] & AREA_SHORT)
-    assert net.meta["sources"]["merge"]["outlet_kind_3_edge"] == 2 and "relink_log" not in net.meta["sources"]
+    assert net.meta["sources"] == {"merge": {"outlet_kind_3_edge": 2, "outlet_kind": {"3": 2, "1": 1},
+                                             "truncated": 1, "stitch": {"0": 1, "4": 3}}}
+    t.drop(columns=["stitch"]).to_pickle(tmp_path / "segments_table.pkl")   # no merge fields: refused (rf-ek5.1)
+    with pytest.raises(ValueError, match="no stitch column"):
+        network_from_files(wp, tmp_path / "segments_table.pkl", log=lambda m: None)
 
 
 def test_weights_land_on_the_box_grid(tmp_path):
@@ -397,9 +400,6 @@ def test_x1_features_recipes_and_card(tmp_path, monkeypatch):
     assert ml.sections_of(ml.XSEC) == "1m" and not ml.sections_of(ml.BASE)
     for name in ml.XSEC1M_ALL:
         assert name in ml.EXTRA and ml.EXTRA[name][2] == "x1" and ml.describe(name)
-    from river_finder import xsec1mstudy as XS1
-
-    assert all(XS1.FEATURES1M[k][0] is ml.EXTRA[k][0] for k in XS1.KEEP1M)   # one builder, the study's groups
     root = _one_m_root(tmp_path)
     t = _synthetic_table().assign(gid=lambda f: 13224 * 10**6 + np.arange(len(f)))
     x1 = _with_x1(t)

@@ -35,21 +35,21 @@ the area above it. ``derive`` adds the Manning flood hydraulics on the reach's m
 both as measured and with an estimated under-water rectangle (the water width times the Manning depth of a capture
 flow of ``CAPTURE_SHARE`` of the mean annual flood; an estimate, labelled ``_est``).
 
-Inputs and outputs
-------------------
-The 1 m mosaic (``lidar.MOSAIC``) is read at full resolution only, in the 512 m blocks within ``OUTER_M`` +
-``SEARCH_M`` of the stations (corridor reads, ``corridor_jobs``), 16 km chunks at a time, many threads in parallel
-(``lidarpipe.stream``). Per tile: ``<out>/tiles/<tile>_sec.parquet`` (one row per section), ``<tile>_reach.pkl``
-(one row per reach, key ``gid``), ``<tile>.json`` (stats) and, with ``keep_profiles``, ``<tile>_prof.npz`` (the
-stored profiles as the national pass would keep them). ``merge`` joins the tiles into ``<out>/reach1m.pkl``.
+Where it runs
+-------------
+In the 1 m tile job (``nz1m.extract_1m``, rf-lxa.6): ``stations`` on the 2 m lines of the core reaches of 1 km2
+or more, ``extract`` (10 m search) on the 1 m blocks the job re-reads (``corridor_mask`` / ``mask_jobs``) and its
+2 m grid, ``measure``, ``section_table``, ``long_profiles`` and ``reach_table``; the raw sections are stored as
+``quantise`` + ``encode`` (``tiles/<t>/xsec.arrow``, ``lidarspec.SECTION_STORE``; ``decode`` / ``dequantise``
+read them back) and the reach summaries in ``x1_reach.arrow``. ``derive`` (``hydraulics``, ``manning``) adds the
+flood hydraulics to the ML table (``ml.join_x1``, ``ml.sync_xsec``). ``read_corridor`` serves ``nz1m check``.
+The rf-lxa.4 study that chose the method and the keep list ran on 14 sample tiles of the retired 8 m scan; its
+commands (``xsec1m tiles | study | ...``) were retired in rf-ek5.1 (results in ``docs/cross-sections-1m.md``).
 """
 
 from __future__ import annotations
 
-import json
 import math
-import time
-from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -66,9 +66,6 @@ EDGE_M = 10            # beyond the window: a lower point there means the channe
 RIDGE_M = 1.5          # a second channel lies behind a rise of at least this ...
 TWIN_M = 0.5           # ... and within this height of the lowest point
 LOW_M = 2.0            # a bottom more than max(LOW_M, 4 MAD) off the reach's robust line: another channel
-MIN_AREA_KM2 = 2.0
-MIN_LIDAR_SHARE = 0.5
-CHUNK_M = 16_000.0
 BLOCK = 512
 CAPTURE_SHARE = 0.05   # capture flow / mean annual flood for the under-water estimate (assumed, not measured)
 MANNING_N = 0.045      # roughness for the flood-stage hydraulics (``manning``; mountain rivers)
@@ -229,26 +226,6 @@ def _water_at(z, r, c, flat_tol=0.002, planar_tol=0.01):
         lx = z[rr - 1, cc - 1] + z[rr + 1, cc + 1] + z[rr - 1, cc + 1] + z[rr + 1, cc - 1] - 4 * v
         if np.isfinite(l4) and np.isfinite(lx) and abs(l4) < planar_tol and abs(lx) < planar_tol:
             out[i] = 2
-    return out
-
-
-@njit(cache=True, nogil=True)
-def block_mean2(z):
-    """2 m block mean of a 1 m grid (even shape), NaN where fewer than 2 of the 4 cells are valid."""
-    H, W = z.shape
-    out = np.full((H // 2, W // 2), np.nan, np.float32)
-    for r in range(H // 2):
-        for c in range(W // 2):
-            s = 0.0
-            k = 0
-            for dr in range(2):
-                for dc in range(2):
-                    v = z[2 * r + dr, 2 * c + dc]
-                    if np.isfinite(v):
-                        s += v
-                        k += 1
-            if k >= 2:
-                out[r, c] = s / k
     return out
 
 
@@ -833,14 +810,6 @@ def derive(f: pd.DataFrame) -> pd.DataFrame:
 
 
 # ---------------------------------------------------------------------------------------------- reading
-def out_dir(out: Path | None = None) -> Path:
-    from .regions import REPO_ROOT
-
-    d = Path(out) if out is not None else REPO_ROOT / "data" / "analysis" / "lidar-xsec"
-    d.mkdir(parents=True, exist_ok=True)
-    return d
-
-
 def corridor_jobs(sheets: list[dict], box, px: np.ndarray, py: np.ndarray, radius: float, win: int = 2048,
                   block: int = BLOCK, cell: int = 64) -> list[tuple]:
     """Read jobs (as ``lidarpipe.sheet_windows``) for the 1 m blocks within ``radius`` of the points ``px, py``
@@ -922,145 +891,6 @@ def read_corridor(sheets, box, px, py, radius: float, threads: int = 32, log=Non
     return z, from_origin(bx0, by1, 1, 1), st
 
 
-def tile_sheets(tile, out: Path) -> list[dict]:
-    """The mosaic sheets intersecting a tile's core plus 1 km (cached in ``<out>/sheets/<tile>.json``)."""
-    from . import lidarpipe as LP
-    from .regions import REPO_ROOT
-
-    p = out / "sheets" / f"{tile.id}.json"
-    if p.exists():
-        return json.loads(p.read_text())
-    x0, y0, x1, y1 = tile.core
-    sh = LP.mosaic_sheets((x0 - 1000, y0 - 1000, x1 + 1000, y1 + 1000), REPO_ROOT / "data" / "_stac")
-    p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text(json.dumps(sh))
-    return sh
-
-
-def tile_reaches(tile, min_area_km2: float = MIN_AREA_KM2, min_lidar: float = MIN_LIDAR_SHARE):
-    """The tile's core reaches of ``min_area_km2`` or more with at least ``min_lidar`` of the line under LiDAR
-    (``data/analysis/lidar/reach_coverage.pkl``)."""
-    import pyogrio
-
-    from .national import nz_dir
-    from .regions import REPO_ROOT
-
-    g = pyogrio.read_dataframe(nz_dir() / "tiles" / tile.id / "segments_core.gpkg",
-                               columns=["gid", "area_km2", "length_m"])
-    g = g[g["area_km2"] >= min_area_km2].reset_index(drop=True)
-    cov = REPO_ROOT / "data" / "analysis" / "lidar" / "reach_coverage.pkl"
-    if cov.exists():
-        c = pd.read_pickle(cov).set_index("gid")["lidar_share"]
-        g["lidar_share"] = c.reindex(g["gid"].to_numpy()).fillna(0.0).to_numpy()
-        g = g[g["lidar_share"] >= min_lidar].reset_index(drop=True)
-    return g
-
-
-def _maxrss_gb() -> float:
-    import resource
-
-    return resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1e6
-
-
-def run_tile(tile_id: str, out: Path | None = None, threads: int = 32, keep_profiles: bool = False,
-             chunk_m: float = CHUNK_M, refine: bool = True, log=print) -> dict | None:
-    """Sections of one national tile's LiDAR-covered core reaches of 2 km2 or more (see the module doc). Skips a
-    tile whose ``<tile>_reach.pkl`` exists."""
-    from concurrent.futures import ThreadPoolExecutor
-
-    import shapely
-
-    from .nz import Tile
-
-    od = out_dir(out) / "tiles"
-    od.mkdir(parents=True, exist_ok=True)
-    dst = od / f"{tile_id}_reach.pkl"
-    if dst.exists():
-        return None
-    tile = Tile.parse(tile_id)
-    t0 = time.time()
-    g = tile_reaches(tile)
-    stats = {"tile": tile_id, "reaches": int(len(g))}
-    if not len(g):
-        pd.DataFrame({"gid": []}).to_pickle(dst)
-        (od / f"{tile_id}.json").write_text(json.dumps(stats))
-        log(f"[{tile_id}] no LiDAR-covered reaches")
-        return stats
-    sheets = tile_sheets(tile, out_dir(out))
-    geoms = g.geometry.to_numpy()
-    ri, s, x, y, nx, ny = stations(geoms, SPACING_M, TANGENT_M)
-    mid = shapely.get_coordinates(shapely.line_interpolate_point(geoms, 0.5, normalized=True))
-    cx0, cy0, _, _ = tile.core
-    nch = int(round((tile.core[2] - tile.core[0]) / chunk_m))
-    kx = np.clip(((mid[:, 0] - cx0) // chunk_m).astype(int), 0, nch - 1)
-    ky = np.clip(((mid[:, 1] - cy0) // chunk_m).astype(int), 0, nch - 1)
-    chunk_of = (ky * nch + kx)[ri]
-    reach_r = OUTER_M + SEARCH_M + 15.0
-    chunks = [k for k in range(nch * nch) if (chunk_of == k).any()]
-
-    def chunk_box(sel):
-        ex = np.concatenate([x[sel] - reach_r, x[sel] + reach_r])
-        ey = np.concatenate([y[sel] - reach_r, y[sel] + reach_r])
-        bx0, by0 = 2 * math.floor(ex.min() / 2) - 2, 2 * math.floor(ey.min() / 2) - 2
-        bx1, by1 = 2 * math.ceil(ex.max() / 2) + 2, 2 * math.ceil(ey.max() / 2) + 2
-        return (bx0, by0, bx1, by1)
-
-    def load(k):
-        sel = chunk_of == k
-        box = chunk_box(sel)
-        shs = [sh for sh in sheets if not (sh["bounds"][2] <= box[0] or sh["bounds"][0] >= box[2]
-                                           or sh["bounds"][3] <= box[1] or sh["bounds"][1] >= box[3])]
-        return (sel, box) + read_corridor(shs, box, x[sel], y[sel], reach_r, threads=threads)
-
-    secs, profs, longs, rd = [], [], [], []
-    t_read = t_meas = 0.0
-    with ThreadPoolExecutor(1) as ex:
-        nxt = ex.submit(load, chunks[0])
-        for q in range(len(chunks)):
-            tr = time.time()
-            sel, box, z1, tf1, st = nxt.result()
-            t_read += time.time() - tr
-            nxt = ex.submit(load, chunks[q + 1]) if q + 1 < len(chunks) else None
-            tm = time.time()
-            from rasterio.transform import from_origin
-
-            z2 = block_mean2(z1)
-            tf2 = from_origin(tf1.c, tf1.f, 2, 2)
-            idx = np.flatnonzero(sel)
-            sec = extract(z1, tf1, z2, tf2, ri[idx], s[idx], x[idx], y[idx], nx[idx], ny[idx], refine=refine)
-            del z2
-            m = measure(sec["prof"])
-            tab = section_table(sec, m)
-            tab["sec_id"] = idx
-            secs.append(tab)
-            ok = (sec["flags"] & DROP) == 0
-            longs.append(long_profiles(z1, tf1, sec["reach"], sec["s"], sec["cx"], sec["cy"], ok))
-            if keep_profiles:
-                profs.append((idx, sec["z0"], sec["flags"], sec["prof"]))
-            del z1, sec, m
-            t_meas += time.time() - tm
-            rd.append(st)
-            log(f"[{tile_id}] chunk {q + 1}/{len(chunks)}: {int(sel.sum())} sections, read {st['cells'] / 1e6:.0f} "
-                f"of {st['box_cells'] / 1e6:.0f} M cells in {st['seconds']:.0f} s, max RSS {_maxrss_gb():.1f} GB")
-    sec = pd.concat(secs, ignore_index=True).sort_values("sec_id").reset_index(drop=True)
-    lp = pd.concat(longs, ignore_index=True)
-    rt = reach_table(sec, len(g), lp)
-    rt.insert(0, "gid", g["gid"].to_numpy())
-    sec.insert(0, "gid", g["gid"].to_numpy()[sec["reach"].to_numpy()])
-    sec.to_parquet(od / f"{tile_id}_sec.parquet", compression="zstd")
-    if keep_profiles:
-        write_profiles(od / f"{tile_id}_prof.npz", profs, sec, g)
-    rt.to_pickle(dst)
-    stats.update(sections=int(len(sec)), valid=int(((sec["flags"].to_numpy() & DROP) == 0).sum()),
-                 cells_read=int(sum(r["cells"] for r in rd)), read_s=round(sum(r["seconds"] for r in rd), 1),
-                 wait_read_s=round(t_read, 1), measure_s=round(t_meas, 1), total_s=round(time.time() - t0, 1),
-                 maxrss_gb=round(_maxrss_gb(), 2), chunks=len(chunks))
-    (od / f"{tile_id}.json").write_text(json.dumps(stats, indent=1))
-    log(f"[{tile_id}] {stats['reaches']} reaches, {stats['sections']} sections ({stats['valid']} valid): read "
-        f"{stats['cells_read'] / 1e9:.2f} G cells in {stats['read_s']:.0f} s, total {stats['total_s']:.0f} s")
-    return stats
-
-
 def quantise(prof: np.ndarray) -> np.ndarray:
     """Heights above the channel as int16 centimetres (clipped to +-327.67 m; no data = -32768): the stored form."""
     q = np.clip(np.round(prof * 100.0), -32767, 32767)
@@ -1104,34 +934,3 @@ def decode(d: np.ndarray, mask: np.ndarray, ci: int = CI) -> np.ndarray:
     nd = np.unpackbits(mask, axis=1, count=q.shape[1]).astype(bool)
     q[nd] = NODATA_I16
     return q
-
-
-def write_profiles(path: Path, parts, sec: pd.DataFrame, g) -> None:
-    idx = np.concatenate([p[0] for p in parts])
-    o = np.argsort(idx)
-    prof = np.concatenate([p[3] for p in parts])[o]
-    np.savez_compressed(path, gid=g["gid"].to_numpy()[sec["reach"].to_numpy()], s=sec["s"].to_numpy(np.float32),
-                        cx=sec["cx"].to_numpy(), cy=sec["cy"].to_numpy(), nx=sec["nx"].to_numpy(np.float32),
-                        ny=sec["ny"].to_numpy(np.float32), z0=sec["z0"].to_numpy(np.float32),
-                        flags=sec["flags"].to_numpy(np.uint8), prof=quantise(prof), u=U.astype(np.float32))
-
-
-def run_tiles(tiles: list[str], out: Path | None = None, threads: int = 32, keep_profiles: list[str] | None = None,
-              log=print) -> Path:
-    for t in tiles:
-        try:
-            run_tile(t, out, threads=threads, keep_profiles=t in (keep_profiles or []), log=log)
-        except Exception as e:  # keep going; a failed tile is re-run next time
-            log(f"[{t}] FAILED: {e!r}")
-    return merge(out, log=log)
-
-
-def merge(out: Path | None = None, log=print) -> Path:
-    od = out_dir(out)
-    paths = sorted((od / "tiles").glob("*_reach.pkl"))
-    parts = [pd.read_pickle(p) for p in paths]
-    df = pd.concat([p for p in parts if len(p)], ignore_index=True) if parts else pd.DataFrame()
-    dst = od / "reach1m.pkl"
-    df.to_pickle(dst)
-    log(f"xsec1m: {len(df)} reaches from {len(paths)} tiles -> {dst}")
-    return dst

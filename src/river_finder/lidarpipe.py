@@ -19,7 +19,8 @@ Pieces:
   uint8 direction codes and no n-sized int64 arrays: about 11-15 bytes per cell instead of ~66, so a 64 km tile with
   a 3 km halo fits at 5 m (196 M cells, ~3 GB) and a 20 km window at 1 m (~6 GB).
 - **Inflows** (``inject``): point inflows (REC2 areas where rivers enter the box) added along the downstream path.
-- **Channels** (``channel_links``, ``segments``): links and ~250 m reaches from the direction codes, as ``reaches.py``.
+- **Channels** (``channel_links``, ``segments``): links and ~250 m reaches from the direction codes (the rule of the
+  retired per-region and 8 m pipeline, rf-ek5).
 - **Lakes, seams, burning** (``fill_lakes``, ``seam_correct``, ``burn``): lake holes filled flat at the LiDAR water
   level of their rim; the 8 m fallback corrected towards the LiDAR across a seam; LINZ lines burnt into the DEM.
 - **Profiles** (``running_min``, ``steepest``, ``longest_flat``): long-profile metrics on the 1 m water surface.
@@ -997,14 +998,13 @@ def _seg_of_cell(d: np.ndarray, seg) -> np.ndarray:
 
 
 def local_catchment(d: np.ndarray, seg) -> np.ndarray:
-    """int32 raster: the row of ``seg`` (``segments(...)``) each cell first drains into (-1 none), as
-    ``reaches.py``'s ``local_catchment.tif``."""
+    """int32 raster: the row of ``seg`` (``segments(...)``) each cell first drains into (-1 none)."""
     return _targets(d, _seg_of_cell(d, seg))
 
 
 def local_areas(d: np.ndarray, seg, cellsize: float, mask: np.ndarray | None = None) -> tuple[np.ndarray, float]:
     """Local catchment area (km2) of each segment of ``segments(...)`` (its ``cells`` column): the cells that first
-    drain into its body (all its cells but the bottom one, as ``reaches.py``). ``mask`` limits the cells counted.
+    drain into its body (all its cells but the bottom one). ``mask`` limits the cells counted.
     Returns (km2 per segment, km2 that reaches no segment)."""
     soc = _seg_of_cell(d, seg)
     m = np.ones(d.shape, np.bool_) if mask is None else np.ascontiguousarray(mask, np.bool_)

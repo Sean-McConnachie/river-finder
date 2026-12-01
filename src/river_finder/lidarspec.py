@@ -39,7 +39,7 @@ class Field:
     stage: str
     group: str
     what: str
-    today: str = "new"       # today's 8 m equivalent: "same" (same definition), a note, or "new"
+    today: str = "new"       # the 8 m scan's equivalent at the spec (retired in rf-ek5): "same", a note, or "new"
     used_by: str = ""        # consumers (short)
     store: bool = False      # can be recomputed from the stored raw data (profiles, sections, lines)
 
@@ -81,10 +81,10 @@ FIELDS: list[Field] = [
        "cell flag at the reach middle (truncated.tif)", "viewer, rain flag 16"),
     _f("outlet_kind", "", "uint8", "merge", "id", "0 not an outlet, 1 sea (ends at no data in its tile: the sea or "
        "tidal water), 2 inland sink or lake without an outlet, 3 unresolved box edge (no link into the next tile, or "
-       "that tile is not merged)", "relink_log.csv / unresolved_gt200.csv", "rain, QA"),
+       "that tile is not merged)", "8 m relink logs (retired)", "rain, QA"),
     _f("stitch", "", "uint8", "merge", "id", "how down_gid was set: 0 inside the tile, 1 stitched at a tile edge "
        "(the same 2 m cell on the next tile's line, or that tile's first reach within 600 m), 2 through a lake node, "
-       "3 REC2 relink (fallback), 4 none", "relink_log.csv status", "rain, QA"),
+       "3 REC2 relink (fallback), 4 none", "8 m relink log status (retired)", "rain, QA"),
     _f("lake_id", "", "int32", "merge", "id", "the national lake table's lake (lakes.gpkg) the reach lies in or "
        "ends in; -1 none (tidal water is not a lake)", used_by="merge, hydro, viewer"),
     _f("geometry", "m", "line", "2m", "id", "the reach's 2 m cell-centre path (upstream to downstream, ending on the "
@@ -107,7 +107,7 @@ FIELDS: list[Field] = [
        "area_mid_km2", "area_mid_km2"),
     _f("local_km2", "km2", "float32", "2m", "area", "area of the box cells (core and halo) that first drain into "
        "the reach; each cell is counted once, by the tile whose core holds the reach (lidarpipe.local_areas)",
-       "relink.tile_local_km2 (pixels of the core only)", "merge, relink, rain"),
+       "8 m relink's pixel count (core only; retired)", "merge, REC2 relink, ml, geology"),
     _f("area_check", "ratio", "float32", "merge", "area", "area_tile_km2 / area_km2 (flag reaches off by > 10 %)",
        used_by="QA"),
     _f("missing_up_km2", "km2", "float32", "merge", "area", "area that enters a tile's core upstream of the reach "
@@ -254,9 +254,9 @@ FIELDS: list[Field] = [
        "nearest LINZ river line, capped at 500 m", used_by="QA, rf-3ri.7 check"),
     _f("linz_section_id", "", "int64", "ext", "names", "river_section_id of that LINZ line", used_by="web"),
     _f("rec2_nzsegment", "", "int64", "merge", "names", "REC2 reach matched along the network (area ratio + line "
-       "distance, rf-33a.4)", "not kept (validate.py snaps at outlets)", "validation, relink, names"),
+       "distance, rf-33a.4)", "not kept (the retired 5 m validation snapped at outlets)", "validation, names"),
     _f("rec2_area_km2", "km2", "float32", "ext", "names", "REC2 CUM_AREA of that reach",
-       "validate.py (reference areas)", "validation"),
+       "the retired 5 m reference-area validation", "validation"),
     _f("rec2_dist_m", "m", "float32", "ext", "names", "distance from the reach midpoint to that REC2 line",
        used_by="validation"),
     _f("rec2_area_at_km2", "km2", "float32", "ext", "names", "REC2's area where the reach midpoint projects onto "
@@ -432,19 +432,21 @@ for _h in _XS_STAGES:
         REPLACED[f"xs_{_k}{_t}_med"] = f"x1_{_k}{_t}_med"
     REPLACED[f"xs_w{_t}_min"] = f"x1_w{_t}_min"
     REPLACED[f"xs_cens{_t}"] = f"x1_cens{_t}"
-DROPPED: dict[str, str] = {k: "8 m sections only (no consumer outside xsec.py); recomputable from the stored 1 m "
-                            "sections" for k in ("xs_bank_lo_p90", "xs_bank_hi_med", "xs_gorge_lo_min", "xs_flat_frac",
-                                                 "xs_a_q")}
+DROPPED: dict[str, str] = {k: "8 m sections only (read only by the 8 m section code, retired in rf-ek5); "
+                            "recomputable from the stored 1 m sections"
+                            for k in ("xs_bank_lo_p90", "xs_bank_hi_med", "xs_gorge_lo_min", "xs_flat_frac", "xs_a_q")}
 
-# --- today's consumers (step 1 of rf-lxa.3): the per-reach columns each one reads. The feature builders
-# (scoring.FEATURES, ml.EXTRA, the rf-lxa.4 keep list, reachtype.nz_inputs) are read from the code by
-# ``consumer_fields`` so this list cannot drift from them.
+# --- the consumers (step 1 of rf-lxa.3, the live ones since rf-ek5.1): the per-reach columns each one reads. The
+# feature builders (scoring.FEATURES, ml.EXTRA, the rf-lxa.4 keep list, reachtype.nz_inputs) are read from the code
+# by ``consumer_fields`` so this list cannot drift from them. REPLACED / DROPPED / FILES_REPLACED record what the
+# retired 8 m consumers read and what took its place.
 CONSUMERS: dict[str, tuple[str, ...]] = {
     "scoring (prepare, label, runs)": ("gradient_m_per_km", "ksn", "length_m", "down_seg", "area_km2", "maf_m3s",
                                        "z_top", "z_bot", "steepest_50m_m_per_km", "gorge_depth_m", "melton",
                                        "height_to_width", "bed_hard", "river", "up_seg", "grad_s"),
-    "nz score + nz.merge_segments": ("gid", "down_gid", "exits_core", "end_x", "end_y", "tile", "area_km2",
-                                     "length_m", "geometry", "river", "grad_s", "region", "seg_id", "down_seg"),
+    "nz1m merge + nz score (nz1mmerge.read_tile, nzscore.reaches_1m)": (
+        "gid", "down_gid", "exits_core", "end_x", "end_y", "tile", "area_km2", "length_m", "geometry", "river",
+        "grad_s", "region", "seg_id", "down_seg"),
     "models (national_table, map_section, cards)": (
         "seg_id", "gid", "down_gid", "river", "area_km2", "length_m", "score_regression", "label", "holdout",
         "grad_s", "steepest_50m_m_per_km", "ksn_s", "power_kw_m", "maf_m3s", "gorge_depth_m", "head_m",
@@ -455,31 +457,23 @@ CONSUMERS: dict[str, tuple[str, ...]] = {
         "down", "x", "y", "area_km2", "seg_id", "gid", "maf_m3s", "style", "guide_region", "outlet", "rockclass",
         "rockgroup", "mainrock", "rock_age_ma", "karst_bed", "karst_up_frac", "falls_n", "falls_max_h_m", "rapids_n",
         "d_road_m", "hydro", "hydro_scheme", "lon", "lat", "up", "river", "region", "steepest_50m_m_per_km",
-        "gorge_depth_m", "grad_s", "length_m", "valley_width_m", "confinement_ratio", "xs_n", "x1_n", "rf_lith"),
+        "gorge_depth_m", "grad_s", "length_m", "valley_width_m", "confinement_ratio", "x1_n", "rf_lith"),
     "geology (rf_lith side table, geology.build)": ("gid", "down", "local_km2", "x", "y", "area_km2",
                                                     "upstream_hard_frac"),
-    "ml.EXTRA xs_* builders (8 m sections)": ("xs_w10_med", "xs_w20_med", "xs_gorge_lo_med", "xs_a20_med",
-                                              "xs_w20_min", "xs_omega10_wm2", "xs_v_q", "xs_omega_q"),
-    "xsec.reach_table / hydraulics / derive (xsec.pkl)": tuple(
-        [f"xs_{k}{stage_tag(h)}_med" for h in _XS_STAGES for k in ("w", "a", "p")]
-        + [f"xs_w{stage_tag(h)}_min" for h in _XS_STAGES] + [f"xs_cens{stage_tag(h)}" for h in _XS_STAGES]
-        + ["xs_n", "xs_res_m", "xs_bank_lo_med", "xs_bank_lo_p90", "xs_bank_hi_med", "xs_gorge_lo_med",
-           "xs_gorge_lo_min", "xs_gorge_hi_med", "xs_flat_frac", "xs_nodata", "xs_omega10_wm2", "xs_h_q", "xs_w_q",
-           "xs_a_q", "xs_v_q", "xs_omega_q", "gid", "area_km2", "geometry", "maf_m3s", "grad_s"]),
+    "xsec1m.derive / hydraulics (ml.join_x1, ml.sync_xsec)": tuple(
+        [f"x1_{k}{stage_tag(h)}_med" for h in X1_STAGES for k in ("w", "a", "p")]
+        + ["x1_w0_med", "x1_n", "gid", "maf_m3s", "grad_s"]),
     "maf (correction)": ("area_km2", "maf_m3s", "maf_raw_m3s", "specific_maf_matched", "specific_maf", "down",
                          "down_seg", "grad_s", "power_kw_m", "gid"),
-    "labels (section placement)": ("down_seg", "up_seg", "length_m", "area_km2", "grad_s", "gradient_m_per_km",
-                                   "river", "geometry"),
     "hydro (hydro.pkl)": ("x", "y", "river", "rnorm", "area_km2", "down", "up", "length_m", "grad_s", "seg_id",
                           "region", "gid", "vi"),
     "external (OSM attach, waterfall check)": ("seg_id", "area_km2", "steepest_50m_m_per_km", "knick_ratio",
                                                "grad_s", "geometry", "region"),
     "lidar (coverage)": ("gid", "geometry", "down", "lidar_slug", "source", "lidar_share", "lidar_year",
                          "lidar_year_start", "catch_lidar_share"),
-    "xsec1m (rf-lxa.4 study)": ("gid", "area_km2", "length_m", "geometry", "lidar_share", "maf_m3s", "grad_s"),
     "rainfall (weights, network, zones, live)": ("gid", "down", "area_km2", "region", "lon", "lat", "x", "y", "vi",
-                                                 "relink_status", "unresolved_outlet"),
-    "viewer_nz + viewer (map data)": ("gid", "seg_id", "down_seg", "up_seg", "area_km2", "length_m", "grad_s",
+                                                 "outlet_kind", "stitch", "truncated"),
+    "viewer_nz (map data)": ("gid", "seg_id", "down_seg", "up_seg", "area_km2", "length_m", "grad_s",
                                       "steepest_50m_m_per_km", "maf_m3s", "gorge_depth_m", "z_top", "z_bot",
                                       "bed_hard", "ksn_s", "power_kw_m", "head_m", "melton", "height_to_width",
                                       "river", "label", "holdout", "score_regression", "score_signature", "geometry",
@@ -497,7 +491,7 @@ TILE_FILES: list[dict] = [
     {"name": "segments_core.gpkg", "res_m": None, "dtype": "vector", "kept": "yes", "mb": 7.5,
      "what": "core reaches: every stage-1m/2m field but the x1_* section summaries (in x1_reach.arrow), line "
              "simplified at 1 m (``FIELDS``, ``tile_columns``)",
-     "used_by": "merge, lidar, maf, xsec1m"},
+     "used_by": "merge, lidar, maf, steprule, nz1m check"},
     {"name": "local_catchment_core.tif", "res_m": 10.0, "dtype": "int64", "kept": "yes", "mb": 1.5,
      "what": "gid of the reach each 10 m cell first drains into (centre 2 m cell), over the box cells the tile "
              "owns (core, plus halo cells draining to its core reaches), -1 elsewhere",
@@ -537,7 +531,7 @@ NATIONAL_FILES: list[dict] = [
                                         "(GeoParquet, streamed tile by tile; rf-lxa.5)", "used_by": "nz score, GIS",
      "mb": 1500},
     {"name": "merge.json", "what": "the merge report: links by kind, outlets by kind, unresolved exits, cycles, lake "
-                                   "nodes, timings (replaces relink_log.csv, unresolved_gt200.csv)", "used_by": "QA",
+                                   "nodes, timings (replaces the 8 m relink logs)", "used_by": "QA",
      "mb": 0.1},
     {"name": "x1.arrow", "what": "all tiles' x1_reach.arrow (replaces xsec.pkl)", "used_by": "ml_table", "mb": 300},
     {"name": "steps.arrow", "what": "all tiles' steps", "used_by": "web, ML", "mb": 55},
@@ -555,23 +549,19 @@ NATIONAL_FILES: list[dict] = [
      "used_by": "every consumer", "mb": 2500},
 ]
 FILE_CONSUMERS: dict[str, tuple[str, ...]] = {
-    "tiles/<t>/segments_core.gpkg": ("nz.merge_segments", "lidar.tile_coverage", "maf.matched_from_tiles",
-                                     "xsec.run_tile", "xsec1m.tile_reaches"),
-    "tiles/<t>/local_catchment_core.tif": ("rainfall.weights", "relink.tile_local_km2", "lidar.tile_coverage",
+    "tiles/<t>/segments_core.gpkg": ("nz1mmerge.read_tile", "lidar.tile_coverage", "maf.matched_from_tiles",
+                                     "steprule.load_tile", "nz1mcheck"),
+    "tiles/<t>/local_catchment_core.tif": ("rainfall.weights", "nz1mmerge.stitch_catchments", "lidar.tile_coverage",
                                            "viewer_nz.region_files", "nz.export_gis", "geology.local_counts"),
     "geology_rf.parquet": ("ml.ml_table", "ml.enrich", "webdata.write_geology"),
     "falls1m.parquet": ("ml.ml_table", "ml.enrich"),
     "tiles/<t>/profiles.arrow": ("steprule.build (spread drops)",),
     "tiles/<t>/area_code.tif": ("viewer_nz.region_files", "rainfall.weights (land)", "nz.export_gis"),
     "tiles/<t>/hillshade_24m.tif": ("viewer_nz.region_files", "nz.export_gis"),
-    "tiles/<t>/truncated_core.tif": ("viewer_nz.region_files", "nz.export_gis"),
-    "tiles/<t>/tile.json": ("nz.process_tile (resume)", "viewer_nz (stats)"),
-    "relink_log.csv": ("rainfall.upstream.network_from_files",),
-    "unresolved_gt200.csv": ("rainfall.upstream.network_from_files",),
-    "xsec.pkl": ("ml.ml_table", "ml.sync_xsec"),
-    "analysis/lidar/reach_coverage.pkl": ("xsec1m.tile_reaches",),
-    "<region>/area_km2.tif": ("validate.validate", "export.export_region"),
+    "tiles/<t>/tile.json": ("nz1m.is_done (resume)", "nz1mmerge.read_tile", "viewer_nz (stats)"),
+    "x1.arrow": ("ml.join_x1",),
 }
+# the 8 m scan's files and what replaced them (their readers were retired in rf-ek5 and rf-ek5.1)
 FILES_REPLACED: dict[str, str] = {
     "tiles/<t>/truncated_core.tif": "reach field truncated + local_catchment_core.tif (viewer_nz paints the mask)",
     "relink_log.csv": "reach fields stitch, outlet_kind (network.parquet)",
@@ -660,7 +650,7 @@ def consumer_fields() -> dict[str, set[str]]:
     import numpy as np
     import pandas as pd
 
-    from . import ml, reachtype, scoring, xsec1mstudy
+    from . import ml, reachtype, scoring
 
     class Rec(dict):
         def __init__(self):
@@ -682,10 +672,7 @@ def consumer_fields() -> dict[str, set[str]]:
     out = {k: set(v) for k, v in CONSUMERS.items()}
     out["scoring.FEATURES (cards v1-v4, logit13)"] = set().union(*(reads(v[0]) for v in scoring.FEATURES.values()))
     out["ml.EXTRA"] = set().union(*(reads(v[0]) for v in ml.EXTRA.values()))
-    keep = ("x1_w10", "x1_w20", "x1_wall", "x1_vf", "x1_b", "x1_ffbf", "x1_bank", "x1_steep", "x1_rough",
-            "x1_dropconc", "x1_vel")
-    out["rf-lxa.4 keep list (xsec1mstudy.FEATURES1M)"] = set().union(
-        *(reads(xsec1mstudy.FEATURES1M[k][0]) for k in keep))
+    out["rf-lxa.4 keep list (ml.XSEC1M_ALL)"] = set().union(*(reads(ml.EXTRA[k][0]) for k in ml.XSEC1M_ALL))
     out["reachtype.nz_inputs"] = reads(reachtype.nz_inputs)
     return out
 

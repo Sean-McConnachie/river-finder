@@ -82,15 +82,18 @@ The ten items of the spec's "What consumers lose or must change":
 
 1. **Sections.** `ml.ml_table` joins `x1.arrow` by `gid` (`ml.join_x1`) and derives the 1 m flood hydraulics.
    The rf-lxa.4 keep list is in `ml.EXTRA` (`x1_w10`, `x1_w20`, `x1_wall`, `x1_vf`, `x1_b`, `x1_ffbf`,
-   `x1_bank`, `x1_steep`, `x1_rough`, `x1_dropconc`; `x1_vel` registry only); `xsec1mstudy.FEATURES1M` takes those
-   builders from there. `gbm_xsec` and `logit_xsec` now read the keep list; the 8 m versions (`gbm_xsec8`,
-   `logit_xsec8`, the `xs_*`) and `nz xsec`, `nz tiles`, `nz relink` were retired in rf-ek5 ("Retired" below).
+   `x1_bank`, `x1_steep`, `x1_rough`, `x1_dropconc`, `ml.XSEC`; `x1_vel` registry only). `gbm_xsec` and
+   `logit_xsec` read the keep list; the 8 m versions (`gbm_xsec8`, `logit_xsec8`, the `xs_*`) and `nz xsec`,
+   `nz tiles`, `nz relink` were retired in rf-ek5, the rf-lxa.4 study's commands (`xsec1m ...`) in rf-ek5.1
+   ("Retired" below).
 2. **Truncation mask.** `viewer_nz` paints `_trunc.png` from the local catchments of the reaches with
    `truncated`; `nz export` writes one 10 m mask per tile (`gis/truncated/`) from `network.parquet`. VRTs of the
    1 m tiles (their rasters span the box) draw no-data as transparent.
 3. **Rain network.** `rainfall.upstream.network_from_files` reads `outlet_kind` (3: an unresolved box edge, flag
-   `tile_edge_outlet`) and `truncated` (flag 16, `area_short`) from the table, and records the `stitch` counts; the
-   relink logs are not read. The weights read the land mask on the box grid of the 1 m local catchments.
+   `tile_edge_outlet`) and `truncated` (flag 16, `area_short`) from the table, and records the `stitch` counts. A
+   table without `outlet_kind` and `stitch` is refused: the 8 m relink logs (`relink_log.csv`,
+   `unresolved_gt200.csv`) are no longer read (rf-ek5.1). The weights read the land mask on the box grid of the 1 m
+   local catchments.
 4. **Reference areas.** Not rebuilt: the national run covers them. The `compare` step made the one comparison
    ("The national finish and the switch" below) before their outputs were deleted; the 1 m viewer left the three areas
    out (a 5 m frame has no `x1_*`, so v5 cannot score it). Both were retired in rf-ek5.
@@ -235,7 +238,8 @@ v5 against v4 on the 49 guides-v1 test rivers (`models/evaluations-1m.json`, `mo
 | median percentile | 98.9 | 99.4 |
 | test reaches in the top 10 % / 5 % | 84.6 % / 73.8 % | 91.7 % / 80.4 % |
 
-The reference areas (`analysis/reference_compare.json`): areas agree (median 1 m / 5 m ratio 1.00, Spearman
+The reference areas (`analysis/reference_compare.json` of that run; the file now holds only the "no 5 m outputs" of a
+later run, a leftover nothing reads, see "Retired"): areas agree (median 1 m / 5 m ratio 1.00, Spearman
 0.997), 86-91 % of the 5 m reaches of 1 km2 or more matched, 9-11 % fewer km of channel of 1 km2 or more on
 the 1 m network, no truncated reach, named runs within 2 % of REC2. The section audit
 (`analysis/sections_audit.json`): of 346 sections 247 same, 82 changed, 16 moved, 1 new; the moved ones are
@@ -375,8 +379,8 @@ before rf-ek5.**
   `check_network`); `xsec.py` (the 8 m sections, the `xs_*` features of `ml.EXTRA`, the recipes `gbm_xsec8` and
   `logit_xsec8`); the `truncated_core.tif` readers (viewer and GIS export); the 8 m branches of `nz score` (merge),
   `models table` (relink), `ml table`, `nz viewer` and `nz export`, which now refuse a root without
-  `network.parquet`. The rain network still reads `relink_log.csv` when a table has no `stitch` column (never on the
-  1 m root).
+  `network.parquet`. The rain network's fallback to `relink_log.csv` / `unresolved_gt200.csv` followed in rf-ek5.1
+  (below).
 - **Kept, because the live path uses it.** `nz.py`: the tile grid (`Tile`, `X0`, `Y0`, `SEG_BASE`, `DEM_8M`),
   `inflow_points`, `border_exits` and `border_outlets` (the 1 m tile job and its outlet check) and the GIS export.
   `relink.py`: the REC2 relink (`relink_outlets`, `Rec2Graph`, `RelinkParams`), the 1 m merge's last fallback
@@ -387,7 +391,7 @@ before rf-ek5.**
   `bed_hard` and `upstream_hard_frac` read: the 13 features of v1-v5 and the `nz score` regression); the reach-table
   builder (`_segments`, `ReachLabels`, `feature_columns`) from `viewer.py` to `viewer_nz.py`; the rf-lxa.4 study's 8 m
   reference features to `xsec1mstudy.py` (`FEATURES8`, `join8` on `data/analysis/xsec/nz.pkl`; the study's inputs,
-  the 8 m tiles and `data/analysis/lidar-xsec/`, are gone, so `xsec1m tiles | study | ...` cannot run as they are).
+  the 8 m tiles and `data/analysis/lidar-xsec/`, were gone, so its commands were retired in rf-ek5.1, below).
   `nz1m finish --ref8m` (the section audit) and `nz1m switch --back` stay.
 - **Cards.** v1-v4 (8 m) stay listed and selectable as archived on the site with their 8 m results
   (`models/evaluations.json`, `models/cv/`); none of them reads `xs_*`. Training or scoring them again needs an 8 m
@@ -396,6 +400,35 @@ before rf-ek5.**
   it now follows the rf_lith rule (`viewer_nz.bed_strong`: the bed unit's strength band >= 4, 50 MPa and more, as the
   site's Rock block and `hard_up_s4`) instead of `bed_hard` (the old word list). The `viewer` step therefore needs
   `geology`, which now runs before it. `bed_hard` itself is unchanged (v5 reads it).
+
+### Leftovers (rf-ek5.1, 2026-12-01)
+
+**The last version of everything removed here is in commit `1e071bf` (rf-ek5; the code was unchanged until
+rf-ek5.1).** Nothing under `data/` was deleted.
+
+- **The rf-lxa.4 study's commands.** `river-finder xsec1m tiles | merge | check | study | select | spacing | storage |
+  figure` are gone, with `xsec1mstudy.py` (the study, its 8 m reference features `FEATURES8` / `join8`),
+  `xsec1mfig.py` (the figure of `cross-sections-1m.md`) and the study's tile run in `xsec1m.py` (`run_tile`,
+  `run_tiles`, `merge`, `tile_reaches`, `tile_sheets`, `out_dir`, `write_profiles`, `block_mean2`): every one read
+  the 8 m scan's 64 km tiles (`data/nz/tiles/`, gone, and `nz tiles` no longer exists to remake them) or the study's
+  outputs in `data/analysis/lidar-xsec/` (gone), so none could run, and remaking the inputs would mean bringing the
+  8 m tile run back. `xsec1m.py` keeps what the 1 m tile job (`nz1m.extract_1m`), `nz1m check` (`read_corridor`) and
+  the ML table (`derive`) use; `cross-sections-1m.md` stays as the record of the study.
+- **The rain network** (`rainfall.upstream.network_from_files`, called by `rain inputs` and `rain totals` when
+  `network.npz` is missing or stale) reads only the table's merge fields `outlet_kind`, `stitch` and `truncated`; a
+  table without `outlet_kind` and `stitch` is refused instead of falling back to the 8 m relink logs. Checked on the
+  live root: `rain inputs` with the network built from the table, `rain totals` and `rain publish` (one ECMWF fetch
+  shared by both runs), old code against new: `network.npz` and `totals.npz` hold the same arrays and the same
+  metadata apart from times and paths; the 16 region files and 10 rain-map images are byte-identical with the
+  publish time pinned, and `index.json` differs only in the times.
+- **`lidarspec.py`**: `CONSUMERS` and `FILE_CONSUMERS` list the live consumers (the 8 m and 5 m ones went:
+  `nz.merge_segments`, the `xs_*` builders, `xsec.py`, the study, `viewer.py`, `validate.py`, `export.py`, the relink
+  logs, `xsec.pkl`, `truncated_core.tif`); `REPLACED`, `DROPPED` and `FILES_REPLACED` keep the record of what replaced
+  the 8 m files and columns, and the field table's "today (8 m)" column names the retired equivalents.
+- **`analysis/reference_compare.json`** and the `compare` record in `finish.json` are leftovers of the retired
+  `compare` step (its last run, with no 5 m outputs left, wrote only "no 5 m outputs"; the results are in "The
+  national finish and the switch" above). Nothing reads them: `nz1m status` and the finish list only the current
+  steps, and the site does not show them. They were left on disk (no data deleted).
 
 ### The packed hard bed on rf_lith (rf-ek5, 2026-12-01)
 

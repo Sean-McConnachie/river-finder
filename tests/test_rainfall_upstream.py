@@ -381,10 +381,11 @@ def _write_inputs(root):
                          (AREA_M2 / 1e6).astype(np.float32))
     (root / "rain").mkdir(parents=True)
     w.save(root / "rain" / "weights_ecmwf.npz")
+    okind = np.where(DOWN_ROWS < 0, 1, 0)       # the merge's outlet kinds: I is an unresolved box edge (3)
+    okind[ROW["I"]] = 3
     pd.DataFrame({"gid": GID, "down": DOWN_ROWS, "vi": _col(VI, np.int64), "area_km2": tab,
-                  "region": [REGIONS[r] for r in REGION_OF]}).to_pickle(root / "segments_table.pkl")
-    pd.DataFrame({"gid": [GID[ROW["I"]], GID[ROW["E"]]], "status": ["no reach on the REC2 path", "linked"]}).to_csv(
-        root / "relink_log.csv", index=False)
+                  "region": [REGIONS[r] for r in REGION_OF], "outlet_kind": okind.astype(np.uint8),
+                  "stitch": np.where(DOWN_ROWS < 0, 4, 0).astype(np.uint8)}).to_pickle(root / "segments_table.pkl")
     obs = HourlyBuffer.for_weights(w, "observed")
     for h in range(H0, H0 + 24):
         obs.put(h, w.mm(np.array([[1.0, 2.0]])), "ECMWF_OBS", run_hour=h - 3, lead=3)

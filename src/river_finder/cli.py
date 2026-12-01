@@ -309,7 +309,7 @@ def main(argv: list[str] | None = None) -> None:
     pg0.add_argument("--refresh", action="store_true", help="build: fetch the NZ RiverGuide list and Overpass again")
     pg0.add_argument("--dry-run", action="store_true", help="build: print what would be written, write nothing")
     ph = sub.add_parser("hydro", help="hydro-diverted, regulated and reservoir reaches from config/hydro.toml: "
-                                      "check (where each point snaps) | attach (data/nz/hydro.pkl; see "
+                                      "check (where each point snaps) | attach (<root>/hydro.pkl; see "
                                       "src/river_finder/hydro.py, docs/hydro.md)")
     ph.add_argument("step", choices=["check", "attach"])
     pli = sub.add_parser("lidar", help="1 m LiDAR DEM coverage from the nz-elevation STAC: fetch (survey table and "
@@ -514,23 +514,11 @@ def main(argv: list[str] | None = None) -> None:
                          "index.json and <region>.bin.gz (the rain branch); validate: directory for the report "
                          "(default <data>/rain/validation)")
     pr.add_argument("--viewer", type=Path, default=None,
-                    help="inputs: viewer data with regions_index.json (default: <data>/../viewer_nz)")
+                    help="inputs: viewer data with regions_index.json (default: <data>/viewer_nz)")
     pr.add_argument("--data", type=Path, default=None,
                     help="national data directory with tiles/ and segments_table.pkl (default: paths.nz_data in "
-                         "config/rainfall.toml, i.e. data/nz)")
+                         "config/rainfall.toml, else the national root of config/national.toml, data/nz1m)")
     pr.add_argument("--config", type=Path, default=None, help="rainfall config (default config/rainfall.toml)")
-    p1 = sub.add_parser("xsec1m", help="1 m LiDAR cross-sections (rf-lxa.4): tiles (sections of national tiles' "
-                                       "LiDAR reaches >= 2 km2, resumable) | merge | check (re-centring against the "
-                                       "1 m channel, bench sub-area) | study (feature separation, CV, LORO) | select "
-                                       "(backward elimination by group) | spacing (25 vs 50 m) | storage (bytes per "
-                                       "section) | figure -> data/analysis/lidar-xsec (src/river_finder/xsec1m.py, "
-                                       "docs/cross-sections-1m.md)")
-    p1.add_argument("step", choices=["tiles", "merge", "check", "study", "select", "spacing", "storage", "figure"])
-    p1.add_argument("tiles", nargs="*", help="tiles: national tile ids (default: the 14 sample tiles of rf-zmy.10)")
-    p1.add_argument("--keep-profiles", nargs="*", default=["x05y07", "x12y16"],
-                    help="tiles: keep the stored profiles (<tile>_prof.npz) of these tiles")
-    p1.add_argument("--threads", type=int, default=32, help="tiles: read threads")
-    p1.add_argument("--repeats", type=int, default=10, help="study: CV repeats")
     for name, p in sub.choices.items():
         if name in ("nz", "models", "ml"):
             p.add_argument("--maf-correction", choices=["on", "off"], default=None,
@@ -681,30 +669,6 @@ def main(argv: list[str] | None = None) -> None:
         return
     if args.cmd == "steprule":
         _steprule(args)
-        return
-    if args.cmd == "xsec1m":
-        from . import xsec1m, xsec1mstudy
-
-        if args.step == "tiles":
-            xsec1m.run_tiles(args.tiles or xsec1mstudy.SAMPLE_TILES, threads=args.threads,
-                             keep_profiles=args.keep_profiles)
-        elif args.step == "merge":
-            xsec1m.merge()
-        elif args.step == "check":
-            xsec1mstudy.check()
-        elif args.step == "storage":
-            xsec1mstudy.storage()
-        elif args.step == "select":
-            xsec1mstudy.select(repeats=args.repeats)
-            xsec1mstudy.select({k: xsec1mstudy.PRUNED[k] for k in xsec1mstudy.ROUND2}, repeats=args.repeats)
-        elif args.step == "spacing":
-            xsec1mstudy.spacing(xsec1mstudy.VALLEY + xsec1mstudy.KEEP_LOW, repeats=args.repeats)
-        elif args.step == "figure":
-            from . import xsec1mfig
-
-            print(xsec1mfig.figure(REPO_ROOT / "docs" / "img" / "cross-sections-1m.png"))
-        else:
-            xsec1mstudy.study(repeats=args.repeats)
         return
 
 

@@ -48,28 +48,25 @@ equals its tributaries plus its own local volume, and the outlets hold all local
 
 **Network flags per reach** (``flags``, uint8; :class:`Network`):
 
-- ``OUTLET`` (1): ``down < 0`` (6,824 nationally).
-- ``EDGE`` (2): an outlet that leaves its tile at a tile edge and that the relink (rf-t26.8,
-  ``relink_log.csv``, status other than ``linked``) could not reconnect: the river goes on in the
-  next tile, but its totals stop here. 175 outlets holding 34,564 km² of pixels. On the 1 m rebuild: the
-  outlets with ``outlet_kind`` 3 (an unresolved box edge, from the merge; ``stitch`` and ``outlet_kind`` replace the
-  relink logs).
-- ``EDGE_BIG`` (4): the ``EDGE`` outlets over 200 km², the 26 big rivers of rf-t26.11
-  (``unresolved_gt200.csv``): the upper Whanganui, the Tongariro/Taupo system, the Ruamahanga, lakes
-  Hawea, Wakatipu and Te Anau split by tiles. The rivers below them miss that water: the Clutha
-  mouth counts 18,924 km² of pixels for 20,904 km² in the table, without Lake Hawea (1,304 km²,
-  outlet 503016542) and part of Wakatipu (587 km², 403018735).
+- ``OUTLET`` (1): ``down < 0`` (6,393 nationally on the 1 m rebuild).
+- ``EDGE`` (2): an outlet with ``outlet_kind`` 3 in the table (an unresolved box edge, from the 1 m merge,
+  ``nz1mmerge``): the river goes on in the next tile, but its totals stop here. None on the 1 m rebuild (the
+  8 m scan had 175, holding 34,564 km² of pixels, from its relink logs; those are no longer read, rf-ek5.1).
+- ``EDGE_BIG`` (4): the ``EDGE`` outlets over 200 km² (the 8 m scan had 26, rf-t26.11: the upper Whanganui,
+  the Tongariro/Taupo system, the Ruamahanga, lakes Hawea, Wakatipu and Te Anau split by tiles).
 - ``ABOVE_EDGE`` (8): the reach drains to an ``EDGE`` outlet (its own total is complete as far as it
   goes; it is the rivers below the edge that lack it).
-- ``AREA_SHORT`` (16): ``A_up`` is short of the table's ``area_km2`` by at least 5 % and 1 km²: the
-  tile added REC2 inflow area at an edge whose pixels drain to an ``EDGE`` outlet in another tile.
-  Such a reach's ``mm_up`` is the depth over the part that was counted; ``m3_up`` misses the rest. On the 1 m
-  rebuild also every reach the merge marks ``truncated`` (area enters a tile's core where no reach links in).
+- ``AREA_SHORT`` (16): ``A_up`` is short of the table's ``area_km2`` by at least 5 % and 1 km² (area counted in
+  the table whose pixels drain elsewhere), or the merge marks the reach ``truncated`` (area enters a tile's core
+  where no reach links in; 7 reaches on the 1 m rebuild). Such a reach's ``mm_up`` is the depth over the part
+  that was counted; ``m3_up`` misses the rest.
 
 **Consistency** (:meth:`Network.area_check`, in ``totals.json``): ``A_up`` against the table's
-``area_km2`` by size class. The median ratio is 0.999-1.000 in every class; 92-96 % of reaches below
-1,000 km² are within 5 %, but only 64 % of those above (the big rivers cross tile edges). At the
-outlets the table holds 278,599 km², the pixels 257,985 km²: 9,491 km² of land pixels drain into no
+``area_km2`` by size class. On the 1 m rebuild (areas accumulated down the merged network) the outlets
+hold 262,367 km² of pixels and of table area and 99.5 % or more of the reaches of every class are within
+1 %. On the 8 m scan the median ratio was 0.999-1.000 in every class; 92-96 % of reaches below
+1,000 km² were within 5 %, but only 64 % of those above (the big rivers cross tile edges). At the
+outlets the table held 278,599 km², the pixels 257,985 km²: 9,491 km² of land pixels drain into no
 kept reach (``land_unassigned`` of the weights build), and the other ~11,100 km² of table area lies
 beyond the land pixels: mostly REC2 inflow counted twice, in the tile that added it at its edge and at
 the unresolved outlet whose pixels it stands for. The
@@ -80,9 +77,9 @@ relinked pixels did not).
 **Files** (in ``<rain>``):
 
 - ``network.npz``: the :class:`Network` (gid, down, vi, regions, local and upstream pixel areas,
-  flags, topological order), built from ``segments_table.pkl``, the weights and the relink logs, and
-  rebuilt when the table changes (size or mtime). An hourly job can run from it without the 300 MB
-  table.
+  flags, topological order), built from ``segments_table.pkl`` (with the merge's ``outlet_kind``,
+  ``stitch`` and ``truncated``) and the weights, and rebuilt when the table changes (size or mtime). An
+  hourly job can run from it without the 680 MB table.
 - ``totals.npz`` (+ ``totals.json``): :class:`UpstreamTotals`, a self-contained snapshot: the
   per-reach network fields (gid, down, vi, region, upstream pixel and table areas, flags,
   up_regions) plus, per kind (``obs_*``, ``fc_*``), ``mm``, ``miss_hours``, ``miss_frac``,
@@ -290,9 +287,10 @@ class Network:
     @classmethod
     def build(cls, gid, down, area_m2, region_of, regions, table_area_km2, vi=None, edge_gids=(),
               edge_big_gids=None, meta: dict | None = None, truncated=None) -> Network:
-        """A network from arrays. ``edge_gids``: tile-edge outlets the relink could not reconnect;
-        ``edge_big_gids``: rf-t26.11's list (default: the ``edge_gids`` over 200 km²); ``truncated``: reaches whose
-        catchment is cut off at a tile edge (the 1 m merge), flagged ``AREA_SHORT`` whatever their pixel area."""
+        """A network from arrays. ``edge_gids``: tile-edge outlets nothing links on from (the merge's
+        ``outlet_kind`` 3); ``edge_big_gids``: an explicit list (default: the ``edge_gids`` over 200 km²);
+        ``truncated``: reaches whose catchment is cut off at a tile edge (the 1 m merge), flagged ``AREA_SHORT``
+        whatever their pixel area."""
         gid = np.asarray(gid, dtype=np.int64)
         n = gid.size
         down = _check_down(down)
@@ -405,12 +403,20 @@ def read_weights_network(path: Path) -> dict:
     return out
 
 
-def network_from_files(weights_path: Path, table_path: Path, relink_log: Path | None = None,
-                       unresolved: Path | None = None, log=print) -> Network:
-    """Build the :class:`Network` from a weights file, the segment table and the relink logs (8 m scan), or the
-    table's ``outlet_kind`` and ``truncated`` (the 1 m rebuild's merge; the relink logs are then not read)."""
+MERGE_COLUMNS = ("outlet_kind", "stitch")   # the 1 m merge's network fields (nz1mmerge) the network needs
+
+
+def network_from_files(weights_path: Path, table_path: Path, log=print) -> Network:
+    """Build the :class:`Network` from a weights file and the segment table of the 1 m rebuild: ``down``, and the
+    merge's ``outlet_kind`` (3 = unresolved box edge: ``EDGE``), ``stitch`` (how each link was made, recorded in
+    the metadata) and ``truncated`` (``AREA_SHORT``). A table without the merge fields (the retired 8 m scan, whose
+    relink logs are no longer read, rf-ek5.1) is refused."""
     w = read_weights_network(weights_path)
     t = pd.read_pickle(table_path)
+    missing = [c for c in MERGE_COLUMNS if c not in t]
+    if missing:
+        raise ValueError(f"{table_path} has no {' / '.join(missing)} column: not a table of the 1 m merge (the 8 m "
+                         f"scan's relink logs are no longer read); rebuild it on the 1 m root (nz1m finish)")
     if "vi" not in t:
         t = t.assign(vi=-1)
     gid = t["gid"].to_numpy(np.int64)
@@ -420,33 +426,20 @@ def network_from_files(weights_path: Path, table_path: Path, relink_log: Path | 
     if not np.array_equal(down, w["down"]):
         log(f"note: {weights_path.name} holds an older down link; using {table_path.name}'s "
             f"({int((down != w['down']).sum())} links differ; rain weights refreshes the copy)")
-    edge, big, src, trunc = [], None, {}, None
-    if "outlet_kind" in t:
-        ok = t["outlet_kind"].fillna(0).to_numpy(np.int64)
-        edge = gid[(down < 0) & (ok == 3)]
-        trunc = t["truncated"].fillna(False).to_numpy(bool) if "truncated" in t else None
-        src["merge"] = {"outlet_kind_3_edge": int(edge.size),
-                        "outlet_kind": {str(k): int(v) for k, v in pd.Series(ok[down < 0]).value_counts().items()},
-                        "truncated": int(trunc.sum()) if trunc is not None else None}
-        if "stitch" in t:   # how each down link was made (0 in tile, 1 edge, 2 lake, 3 REC2 relink, 4 none)
-            src["merge"]["stitch"] = {str(k): int(v) for k, v in t["stitch"].value_counts().sort_index().items()}
-        relink_log = unresolved = None
-    if relink_log is not None and Path(relink_log).exists():
-        lg = pd.read_csv(relink_log, usecols=["gid", "status"])
-        unlinked = lg[lg["status"] != "linked"]
-        edge = unlinked["gid"].to_numpy(np.int64)
-        src["relink_log"] = {"path": str(relink_log), "outlets_logged": int(len(lg)),
-                             "not_linked_by_status": {str(k): int(v) for k, v in
-                                                      unlinked["status"].value_counts().items()}}
-    if unresolved is not None and Path(unresolved).exists():
-        big = pd.read_csv(unresolved, usecols=["gid"])["gid"].to_numpy(np.int64)
-        src["unresolved"] = {"path": str(unresolved), "outlets": int(big.size)}
+    ok = t["outlet_kind"].fillna(0).to_numpy(np.int64)
+    edge = gid[(down < 0) & (ok == 3)]
+    trunc = t["truncated"].fillna(False).to_numpy(bool) if "truncated" in t else None
+    src = {"merge": {"outlet_kind_3_edge": int(edge.size),
+                     "outlet_kind": {str(k): int(v) for k, v in pd.Series(ok[down < 0]).value_counts().items()},
+                     "truncated": int(trunc.sum()) if trunc is not None else None,
+                     # how each down link was made (0 in tile, 1 edge, 2 lake, 3 REC2 relink, 4 none)
+                     "stitch": {str(k): int(v) for k, v in t["stitch"].value_counts().sort_index().items()}}}
     st = Path(table_path).stat()
     meta = {"table": str(table_path), "table_mtime": st.st_mtime, "table_size": st.st_size,
             "weights": str(weights_path), "pixel_area_m2": w["pixel_area_m2"],
             "land_unassigned_km2": w["land_unassigned_km2"], "sources": src}
     return Network.build(gid, down, w["npix"] * w["pixel_area_m2"], w["region_of"], w["regions"],
-                         t["area_km2"].to_numpy(np.float32), t["vi"].to_numpy(np.int32), edge, big, meta,
+                         t["area_km2"].to_numpy(np.float32), t["vi"].to_numpy(np.int32), edge_gids=edge, meta=meta,
                          truncated=trunc)
 
 

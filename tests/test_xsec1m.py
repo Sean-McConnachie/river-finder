@@ -1,7 +1,6 @@
 """1 m cross-sections (xsec1m.py): stations, shape exponent and form factor of V, parabola and box sections, the
 bankfull break and entrenchment, banks, re-centring on an offset channel, the ambiguity flags, the stored int16 profile,
-the long profile, the corridor reads, the Manning flood stage and hydraulics, and the rf-lxa.4 study's 8 m reference
-sections (xsec1mstudy.join8)."""
+the long profile, the corridor reads, and the Manning flood stage and hydraulics."""
 
 import math
 
@@ -13,7 +12,6 @@ from shapely.geometry import LineString
 
 from river_finder import ml
 from river_finder import xsec1m as X
-from river_finder import xsec1mstudy as XST
 
 U = X.U
 A = np.abs(U)
@@ -121,10 +119,18 @@ TF1 = from_origin(X0, Y1, 1, 1)
 COLX = X0 + np.arange(W) + 0.5
 
 
+def block_mean2(z):
+    """2 m block mean of a 1 m grid (even shape; the tile job takes its own 2 m grid), NaN where fewer than 2 of the 4
+    cells are valid."""
+    b = z.reshape(z.shape[0] // 2, 2, z.shape[1] // 2, 2)
+    n = np.isfinite(b).sum(axis=(1, 3))
+    return np.where(n >= 2, np.nansum(b, axis=(1, 3)) / np.maximum(n, 1), np.nan).astype(np.float32)
+
+
 def dem(z_of_x) -> tuple[np.ndarray, np.ndarray]:
     z = np.tile(z_of_x(COLX).astype(np.float32), (H, 1))
     z += np.linspace(2.0, 0.0, H, dtype=np.float32)[:, None]        # 5 m/km downstream (southwards)
-    return z, X.block_mean2(z)
+    return z, block_mean2(z)
 
 
 def run(z1, z2, xline, search=X.SEARCH_M):
@@ -201,10 +207,13 @@ def test_reach_table_and_spacing():
     assert X.reach_table(sec, 2, every=2).loc[0, "x1_n"] == 3
 
 
+STAGES5 = (1.0, 2.0, 5.0, 10.0, 20.0)   # any stage set: manning reads the xs_<w|a|p><tag>_med columns of these
+
+
 def test_manning_flood_stage_on_a_trapezoid():
     B, m, Q, S, n = 32.0, 1.0, 200.0, 0.01, X.MANNING_N   # floor B m, walls rising 1 m per m
     t = pd.DataFrame({"maf_m3s": [Q], "grad_s": [S * 1000]})
-    for h in XST.STAGES8:
+    for h in STAGES5:
         tg = X.stage_tag(h)
         t[f"xs_w{tg}_med"] = B + 2 * h / m
         t[f"xs_a{tg}_med"] = B * h + h * h / m
@@ -219,7 +228,7 @@ def test_manning_flood_stage_on_a_trapezoid():
     for _ in range(80):
         mid = (lo + hi) / 2
         lo, hi = (mid, hi) if q(mid) < Q else (lo, mid)
-    h = X.manning(t, stages=XST.STAGES8).iloc[0]
+    h = X.manning(t, stages=STAGES5).iloc[0]
     assert h["xs_h_q"] == pytest.approx(lo, rel=0.01)
     assert h["xs_v_q"] == pytest.approx(Q / (B * lo + lo * lo / m), rel=0.01)
     assert h["xs_omega_q"] == pytest.approx(1000 * 9.81 * Q * S / (B + 2 * lo / m), rel=0.01)
@@ -243,28 +252,5 @@ def test_hydraulics_measured_and_estimated():
     assert {"x1_v_q", "x1_omega_q", "x1_v_q_est", "x1_omega_q_est"} <= set(t.columns)
 
 
-def test_feature_registry_is_temporary():
-    before = dict(ml.EXTRA)
-    with XST.registered():
-        assert all(k in ml.EXTRA for k in XST.FEATURES1M) and all(k in ml.EXTRA for k in XST.FEATURES8)
-    assert ml.EXTRA == before
-    assert not any(k.startswith("xs_") for k in ml.EXTRA)        # the 8 m sections are the study's reference only
-    assert set(XST.GROUPS) >= {"hyd", "shape", "bankfull", "entrench", "banks", "var", "rough", "valley"}
-
-
-def test_join8_reads_the_8m_sections(tmp_path):
-    xs = pd.DataFrame({"gid": [7, 9], "xs_n": [3, 2]})
-    for h in XST.STAGES8:
-        tg = X.stage_tag(h)
-        xs[f"xs_w{tg}_med"] = [50.0 + 10 * h, 400.0]
-        xs[f"xs_a{tg}_med"] = [50.0 * h, 400.0 * h]
-        xs[f"xs_p{tg}_med"] = [50.0 + 2 * h, 400.0 + 2 * h]
-    xs.to_pickle(tmp_path / "nz.pkl")
-    f = pd.DataFrame({"gid": [9, 7, 8], "maf_m3s": 50.0, "grad_s": 20.0})
-    assert XST.join8(f, tmp_path / "nz.pkl", log=lambda m: None) is f
-    assert list(f["xs_n"]) == [2, 3, 0] and np.isnan(f.loc[2, "xs_w10_med"])
-    assert f.loc[0, "xs_omega10_wm2"] == pytest.approx(1000 * 9.81 * 50.0 * 0.02 / 400.0, rel=1e-3)
-    assert np.isfinite(f.loc[:1, "xs_h_q"]).all() and np.isnan(f.loc[2, "xs_h_q"])
-    assert XST.col(f, "xs_w10")[2] == pytest.approx(3.0)        # a reach with no section counts as wide open
-    g = pd.DataFrame({"gid": [1]})
-    assert XST.join8(g, tmp_path / "none.pkl", log=lambda m: None) is g and "xs_n" not in g
+def test_ml_extra_has_no_8m_section_features():
+    assert not any(k.startswith("xs_") for k in ml.EXTRA)        # the 8 m sections were retired (rf-ek5)

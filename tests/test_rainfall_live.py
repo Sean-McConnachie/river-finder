@@ -151,7 +151,8 @@ def test_region_file_without_forecast_and_bad_input():
 
 # --- inputs, totals and publish through the CLI ------------------------------------------------------
 def _national(root, grid=ECMWF):
-    """A national data directory: weights, segment table, relink log, viewer index; no network.npz."""
+    """A national data directory: weights, segment table (with the merge's outlet_kind and stitch: I is an unresolved
+    box edge), viewer index; no network.npz."""
     px = 1e4
     npix = (AREA_M2 / px).astype(np.int64)
     counts = sp.csr_matrix((npix.astype(np.int32), (np.arange(N), np.arange(N) % 2)), shape=(N, grid.size))
@@ -161,10 +162,11 @@ def _national(root, grid=ECMWF):
     data = root / "data" / "nz"
     (data / "rain").mkdir(parents=True)
     w.save(data / "rain" / "weights_ecmwf.npz")
+    okind = np.where(DOWN_ROWS < 0, 1, 0)
+    okind[ROW["I"]] = 3
     pd.DataFrame({"gid": GID, "down": DOWN_ROWS, "vi": VI_COL.astype(np.int64), "area_km2": tab,
-                  "region": [REGIONS[r] for r in REGION_OF]}).to_pickle(data / "segments_table.pkl")
-    pd.DataFrame({"gid": [GID[ROW["I"]]], "status": ["no reach on the REC2 path"]}).to_csv(
-        data / "relink_log.csv", index=False)
+                  "region": [REGIONS[r] for r in REGION_OF], "outlet_kind": okind.astype(np.uint8),
+                  "stitch": np.where(DOWN_ROWS < 0, 4, 0).astype(np.uint8)}).to_pickle(data / "segments_table.pkl")
     viewer = root / "data" / "viewer_nz"
     viewer.mkdir()
     index = [{"id": "bay-of-plenty", "title": "Bay of Plenty", "group": "River-guide regions", "segments": 3},

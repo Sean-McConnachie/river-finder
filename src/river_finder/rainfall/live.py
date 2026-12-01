@@ -231,8 +231,7 @@ def _network_for_inputs(cfg: RainConfig, wpath: Path, dst: Path, log) -> Network
     if not table.exists():
         raise SystemExit(f"{why}, and no {table} to build it from")
     log(f"network: building from {table.name} into {dst} ({why})")
-    net = network_from_files(wpath, table, cfg.nz_data / "relink_log.csv", cfg.nz_data / "unresolved_gt200.csv",
-                             log=log)
+    net = network_from_files(wpath, table, log=log)
     if net.rows_digest != w_digest:
         raise SystemExit(f"{table} rows differ from {wpath}: rebuild the weights (river-finder rain weights)")
     net.save(dst)

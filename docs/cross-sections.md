@@ -7,9 +7,10 @@
 > `src/river_finder/xsec.py`, `river-finder nz xsec`, `river-finder xsec <region>`, the `xs_*` features and the
 > recipes `gbm_xsec8` / `logit_xsec8` (no registry card used them). The commands below no longer exist; the last
 > version is in the commit before rf-ek5. The page stays as the record of the method and its results. What lives on:
-> the stations and the Manning flood stage (`xsec1m.stations`, `xsec1m.manning`, used by the 1 m sections), and the
-> rf-lxa.4 study's 8 m reference features (`xsec1mstudy.FEATURES8`, read from `data/analysis/xsec/nz.pkl` by
-> `xsec1mstudy.join8`). See [`nz1m-finish.md`](nz1m-finish.md), "Retired".
+> the stations and the Manning flood stage (`xsec1m.stations`, `xsec1m.manning`, used by the 1 m sections). The
+> rf-lxa.4 study's 8 m reference features (`xsec1mstudy.FEATURES8` / `join8` on `data/analysis/xsec/nz.pkl`) went
+> with the study's commands in rf-ek5.1 (last version in commit `1e071bf`). See [`nz1m-finish.md`](nz1m-finish.md),
+> "Retired".
 
 The question: does a reach's cross-section (how high and how narrow the channel is, as opposed to the valley-floor
 width the model already has) add information? A constricted channel carries the same flood faster and deeper than a

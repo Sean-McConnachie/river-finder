@@ -438,7 +438,7 @@ EXTRA: dict[str, tuple] = {
     "rapids": (lambda g: np.log1p(g["rapids_n"].fillna(0)), "OSM rapids within 150 m of the reach midpoint, log",
                "osm"),
     # 1 m LiDAR sections of the rebuild (x1.arrow; the rf-lxa.4 keep list, docs/cross-sections-1m.md). Fills: what a
-    # reach without kept sections (under 1 km2, all dropped) reads, as in xsec1mstudy
+    # reach without kept sections (under 1 km2, all dropped) reads, as in the rf-lxa.4 study
     "x1_w10": (lambda g: _log10(g["x1_w10_med"], 2, 1000, 1000), "Width at the 10 m stage (2 m DEM beyond 150 m), "
                "log10 m", "x1"),
     "x1_w20": (lambda g: _log10(g["x1_w20_med"], 2, 1000, 1000), "Width at the 20 m stage, log10 m", "x1"),

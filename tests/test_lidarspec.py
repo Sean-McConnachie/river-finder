@@ -32,7 +32,7 @@ def test_consumer_lists_follow_the_code():
     assert set(ml.GEO_COLS) <= have["ml (ml_table, labels, strata, audit)"]
     feats = have["scoring.FEATURES (cards v1-v4, logit13)"]
     assert {"grad_s", "steepest_50m_m_per_km", "melton", "height_to_width"} <= feats
-    assert {"x1_ffbf_med", "x1_wall_lo_med", "x1_rough"} <= have["rf-lxa.4 keep list (xsec1mstudy.FEATURES1M)"]
+    assert {"x1_ffbf_med", "x1_wall_lo_med", "x1_rough"} <= have["rf-lxa.4 keep list (ml.XSEC1M_ALL)"]
     from river_finder import geology
 
     assert set(geology.SIDE_COLS) <= set(S.BY_NAME)                  # the rf_lith side table (card v6)

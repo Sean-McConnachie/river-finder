@@ -6,10 +6,21 @@ The candidates were the flood hydraulics of rf-zmy.10 (`xs_vel`, `xs_omega_q`) a
 This page measures them on 1 m sections of the 14 sample tiles of rf-zmy.10 and tests each with the protocol of
 [`cross-sections.md`](cross-sections.md).
 
-Code: `src/river_finder/xsec1m.py` (sampler, measures, storage encoding), `xsec1mstudy.py` (check, study, storage
-sizes), `xsec1mfig.py` (the figure); tests in `tests/test_xsec1m.py`. Outputs (gitignored):
-`data/analysis/lidar-xsec/` (`tiles/<tile>_sec.parquet` one row per section, `tiles/<tile>_reach.pkl` one row per reach,
-`reach1m.pkl`, `check_s1.json`, `study.json`, `select_*.json`, `spacing.json`, `storage.json`, `tables.md`).
+> **Retired (rf-ek5.1, 2026-12-01).** The study's commands (`river-finder xsec1m tiles | merge | check | study |
+> select | spacing | storage | figure`), `xsec1mstudy.py`, `xsec1mfig.py` and the study's tile run in `xsec1m.py`
+> (`run_tile`, `run_tiles`, `merge`, `tile_reaches`, `tile_sheets`, `out_dir`) are gone: they ran on the 64 km tiles
+> of the 8 m scan (`data/nz/tiles/`, deleted with the 8 m path in rf-ek5, and `nz tiles` no longer exists to remake
+> them), compared with its 8 m sections and wrote `data/analysis/lidar-xsec/` (also gone). The last version of the
+> code is in commit `1e071bf` (rf-ek5; unchanged until rf-ek5.1). This page stays as the record of the study's method
+> and results. What lives on in `xsec1m.py` is what the 1 m tile job uses (`nz1m.extract_1m`: stations, re-centring,
+> measures, long profiles, the reach table, the stored-section codec, the corridor reads) and the flood hydraulics
+> of the ML table (`derive`); the keep list is `ml.XSEC` (+ `x1_vel`, registry only).
+
+Code (at the time of the study): `src/river_finder/xsec1m.py` (sampler, measures, storage encoding),
+`xsec1mstudy.py` (check, study, storage sizes), `xsec1mfig.py` (the figure); tests in `tests/test_xsec1m.py`. Outputs
+(gitignored, since deleted): `data/analysis/lidar-xsec/` (`tiles/<tile>_sec.parquet` one row per section,
+`tiles/<tile>_reach.pkl` one row per reach, `reach1m.pkl`, `check_s1.json`, `study.json`, `select_*.json`,
+`spacing.json`, `storage.json`, `tables.md`).
 
 ## Summary
 
@@ -372,7 +383,8 @@ which both share; median values):
 ## Verdict and keep list
 
 The 1 m sections add information the terrain features and the 8 m sections do not have, and it is about channel shape,
-not flood hydraulics. Keep for the rebuild (feature names as in `xsec1mstudy.FEATURES1M`):
+not flood hydraulics. Keep for the rebuild (feature names as in `xsec1mstudy.FEATURES1M`, now `ml.XSEC` in
+`ml.EXTRA`):
 
 | feature | what | why |
 |---|---|---|
@@ -476,6 +488,9 @@ corridors at 1 m because it had no 2 m DEM: 42 G cells for 14 tiles in 20 min, p
 memory.)
 
 ## Reproduce
+
+Retired in rf-ek5.1 (see the note at the top): these commands ran with the code of commit `1e071bf` and its 8 m
+inputs, and no longer exist.
 
 ```bash
 uv run river-finder xsec1m tiles             # the 14 sample tiles (~25 min, peak 5.6 GB; resumable per tile) ->
