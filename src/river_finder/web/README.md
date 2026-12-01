@@ -197,12 +197,17 @@ Publishing:
 - claude.ai artifact (private to the owner until shared): https://claude.ai/artifact/EhgWyCEjHYFHAY5235CHcu.
   Publish `data/web/artifact.html` with every other file in `data/web/` (not `index.html`) as
   supporting files at the same relative paths.
-- Standalone site (GitHub Pages): https://sean-mcconnachie.github.io/river-finder/ (public repository,
-  Settings → Pages → Deploy from a branch → `gh-pages` / root). Deploy from a machine with the data:
-  `uv run river-finder models viewer` (per-model scores), `web build`, then `web pages --push`. That
-  stages `data/web_pages/` (`index.html`, data files, glyphs, the logo icons from `icons/`, `.nojekyll`; not the
-  artifact files or `<region>_sat.jpg`) as a single orphan commit and force-pushes it to `gh-pages`, which only ever
-  holds the latest build. The satellite base map is Sentinel-2 cloudless 2025 (EOX, CC BY-NC-SA 4.0):
+- Standalone site: https://river-finder.jmcc.nz/ (hostedslop; its deploy copies the `site` branch,
+  `apps/river-finder/app.conf` `REF=site`, so a push goes live at the owner's next `bin/deploy river-finder`). Deploy
+  from a machine with the data: `uv run river-finder models viewer` (per-model scores), `web build`, then
+  `web pages --push`. That stages `data/web_pages/` (`index.html`, data files, glyphs, the logo icons from `icons/`,
+  `.nojekyll`; not the artifact files or `<region>_sat.jpg`) as a single orphan commit and force-pushes it to `site`
+  (`webapp.SITE_BRANCH`), which only ever holds the latest build. The site loads the GoatCounter analytics from
+  stats.jmcc.nz (`webapp.GOATCOUNTER_HEAD`): the first view and each page change, as `<host>/#<page>`; the rest of the
+  hash (map view, areas) is never counted. The artifact loads none.
+- Old address: https://sean-mcconnachie.github.io/river-finder/ (Settings → Pages → `gh-pages` / root) now serves
+  only the redirect stub `web/redirect/index.html` (as `index.html` and `404.html`, with `.nojekyll`), which keeps the
+  path, query and hash. Never push a site build to `gh-pages`. The satellite base map is Sentinel-2 cloudless 2025 (EOX, CC BY-NC-SA 4.0):
   live tiles on the site, `<region>_sat.jpg` (from `web data`) on the artifact. The topographic and
   the Aerial base maps need a LINZ Basemaps API key at build time (`--basemaps-key` or
   `$LINZ_BASEMAPS_KEY`; Basemaps keys are public by design and end up in the page). Without one both

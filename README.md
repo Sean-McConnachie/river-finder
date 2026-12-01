@@ -47,7 +47,7 @@ uv run river-finder web serve            # http://localhost:8000/
 ```
 
 The web app ([`src/river_finder/web/`](src/river_finder/web/README.md)) is the main interface, published at
-https://sean-mcconnachie.github.io/river-finder/. It replaced the single-file Leaflet viewers, which were removed
+https://river-finder.jmcc.nz/ (the old GitHub Pages address redirects there). It replaced the single-file Leaflet viewers, which were removed
 on 2026-11-27 (rf-aq6.18, see `docs/PLAN.md`).
 
 Whole country (the 1 m LiDAR rebuild in 32 km tiles; [`docs/nz1m-tile-job.md`](docs/nz1m-tile-job.md),

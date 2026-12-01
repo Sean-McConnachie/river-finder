@@ -85,8 +85,8 @@ rf-ek5 / rf-ek5.1 / rf-ek5.2 (what went and what moved: `docs/nz1m-finish.md` "R
 - Known runnability labels (status, grade, extent): `labels/known_runs.toml` (`labels.py`)
 - National data root: `config/national.toml` (`nz_dir()`; `data/nz1m` since the 1 m switch on 2026-11-28; `data/nz` holds the retired 8 m scan, kept only as input
   layers and the section audit's reference; `$RIVER_FINDER_NZ` overrides)
-- `data/` is gitignored, so a fresh clone has no data (the national root is ~19 GB). The site (gh-pages) and the
-  hourly live rain (branches `rain-inputs` and `rain`, run by GitHub Actions) keep working without it. Rebuilding the
+- `data/` is gitignored, so a fresh clone has no data (the national root is ~19 GB). The site (branch `site`, served at
+  https://river-finder.jmcc.nz; `gh-pages` is only a redirect stub) and the hourly live rain (branches `rain-inputs` and `rain`, run by GitHub Actions) keep working without it. Rebuilding the
   root needs `nz fetch`, the 378 1 m tiles (~26 h: only with the user's go-ahead), the lake table, `nz1m merge` and
   `nz1m finish` (docs/nz1m-tile-job.md, docs/nz1m-merge.md, docs/nz1m-finish.md)
 - Country profile: `config/country.toml` (`country.py`; New Zealand by default; `$RIVER_FINDER_COUNTRY` points at
@@ -127,7 +127,7 @@ uv run river-finder nz1m outlets          # dry run of the REC2 border-exit chec
 uv run river-finder web data|tiles|build|serve|pages  # web app (Map, Top rivers, Models, Info) -> data/web/; tiles: zoom-11
                                           # viewport tiles + overview + index (webtiles.py; build re-cuts them when stale)
 # Deploy: LINZ_BASEMAPS_KEY=<key> uv run river-finder web build (the public Basemaps key: read basemapsKey from the
-# deployed gh-pages index.html; never commit it; without it the LINZ basemaps vanish), then web pages --push
+# deployed site-branch index.html; never commit it; without it the LINZ basemaps vanish), then web pages --push
 uv run river-finder ml table|explore|cv|page|audit  # ML: features, grouped repeated 5-fold OOF + LORO, ML page (~10 min);
                                           # audit: top unlisted runs of a model -> models/audits/
 uv run river-finder models train --kind gbm --recipe gbm_terrain --name v3  # LightGBM registry card (+ v3.lgb.txt);

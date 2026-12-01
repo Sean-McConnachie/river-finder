@@ -379,8 +379,8 @@ def main(argv: list[str] | None = None) -> None:
                          "aerial photo coverage, rock type) into "
                          "--data; tiles: cut the viewport tiles the site's map loads (<data>/tiles/, ~2 min; build "
                          "does it when they are stale); build: the pages; serve: localhost; pages: stage the site for "
-                         "GitHub Pages (--push to publish)")
-    pw.add_argument("--push", action="store_true", help="pages: force-push the staged site to the gh-pages branch")
+                         "the site branch river-finder.jmcc.nz deploys (--push to publish)")
+    pw.add_argument("--push", action="store_true", help="pages: force-push the staged site to the site branch")
     pw.add_argument("--only", nargs="+",
                     choices=["sections", "access", "gauges", "linz", "satellite", "hydro", "aerial", "geology", "nogo"],
                     help="data: run only these steps (e.g. --only linz rebuilds <region>_linz.json from the cached "

@@ -125,6 +125,9 @@ def test_cv_explore_and_page_end_to_end(tmp_path, monkeypatch):
     html = page.read_text()
     assert "River Finder ML" in html and "%%DATA%%" not in html
     assert (tmp_path / "page" / mlpage.PDF).exists()
+    # the site's analytics in the full page only, never in the artifact's fragment
+    assert 'data-goatcounter="https://stats.jmcc.nz/count"' in html.split("</head>", 1)[0]
+    assert "goatcounter" not in (tmp_path / "page" / "ml_fragment.html").read_text()
 
 
 def _synthetic_table(n_catch=120, length=12, seed=11):

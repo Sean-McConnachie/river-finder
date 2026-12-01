@@ -82,6 +82,38 @@ def test_build_gives_the_site_the_logo_icon(tmp_path):
         assert f'd="{d}"' in svg
 
 
+def test_site_counts_page_views_with_goatcounter_and_the_artifact_does_not(tmp_path):
+    res = webapp.build(tmp_path / "web", None, basemaps_key="")
+    site, art = res["site"].read_text(), res["artifact"].read_text()
+    head, body = site.split("</head>", 1)
+    assert 'data-goatcounter="https://stats.jmcc.nz/count"' in head
+    assert 'src="https://stats.jmcc.nz/count.js"' in head and "async" in head
+    assert "location.host + p" in head   # one dashboard for several apps: every path starts with the host
+    # page changes: counted after the app started (RF exists), as host + path + "#<page>" only (no map view or area)
+    assert body.index("window.RF._start()") < body.index('RF.on("page"')
+    assert 'location.host + location.pathname + "#" + e.id' in body
+    assert "location.hash" not in webapp.GOATCOUNTER_HEAD + webapp.GOATCOUNTER_PAGES
+    assert "goatcounter" not in art and "stats.jmcc.nz" not in art
+
+
+def test_redirect_stub_keeps_path_query_and_hash_and_counts_nothing():
+    stub = (webapp.web_root() / "redirect" / "index.html").read_text()
+    assert 'location.replace(to)' in stub
+    assert '"https://" + HOST + path + location.search + location.hash' in stub
+    assert 'replace(/^\\/river-finder(?=\\/|$)/, "")' in stub
+    assert "if (location.host === HOST) return;" in stub   # deployed on the new host by mistake: no loop
+    assert '<meta name="robots" content="noindex">' in stub and '<link rel="canonical"' in stub
+    assert "<noscript><meta http-equiv=\"refresh\"" in stub   # a bare refresh would loop on the new host
+    assert "goatcounter" not in stub.lower()
+
+
+def test_pages_push_the_site_branch_not_gh_pages():
+    import inspect
+
+    assert webapp.SITE_BRANCH == "site"
+    assert inspect.signature(webapp.deploy_pages).parameters["branch"].default == "site"
+
+
 def test_stage_pages_keeps_only_the_site(tmp_path):
     out = tmp_path / "web"
     (out / "glyphs").mkdir(parents=True)

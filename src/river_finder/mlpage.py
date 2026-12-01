@@ -282,8 +282,10 @@ def _spec_digest() -> dict:
 
 
 def build(out_dir: Path, log=print) -> Path:
-    """``ml.html`` (full document, for local use) and ``ml_fragment.html`` (for the artifact host),
-    plus a copy of the MB1997 spec PDF next to them."""
+    """``ml.html`` (full document, for local use and the site, with the site's GoatCounter analytics) and
+    ``ml_fragment.html`` (for the artifact host: no analytics), plus a copy of the MB1997 spec PDF next to them."""
+    from .webapp import GOATCOUNTER_HEAD
+
     out_dir.mkdir(parents=True, exist_ok=True)
     tpl = (resources.files("river_finder") / "assets" / "ml_template.html").read_text()
     data = json.dumps(page_data(), ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
@@ -292,8 +294,8 @@ def build(out_dir: Path, log=print) -> Path:
     head, _, body = page.partition("<!--BODY-->")
     (out_dir / "ml.html").write_text("<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n"
                                      "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1, "
-                                     "viewport-fit=cover\">\n" + head + "\n</head>\n<body>\n" + body
-                                     + "\n</body>\n</html>\n")
+                                     "viewport-fit=cover\">\n" + head + "\n" + GOATCOUNTER_HEAD
+                                     + "</head>\n<body>\n" + body + "\n</body>\n</html>\n")
     (out_dir / PDF).write_bytes((REPO_ROOT / "docs" / PDF).read_bytes())
     log(f"ml page -> {out_dir / 'ml.html'} ({(out_dir / 'ml.html').stat().st_size / 1e6:.1f} MB)")
     return out_dir / "ml.html"

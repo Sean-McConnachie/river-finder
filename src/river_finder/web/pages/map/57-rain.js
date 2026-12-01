@@ -10,7 +10,7 @@
   "use strict";
   const RF = window.RF, M = RF.mapkit, Rn = RF.rain, { el } = RF.util;
   const WINDOWS = Rn.windows, KINDS = ["run", "section", "reach"], EMPTY = { type: "FeatureCollection", features: [] };
-  const SITE_URL = "https://sean-mcconnachie.github.io/river-finder/";
+  const SITE_URL = "https://river-finder.jmcc.nz/";
   // Classes by lower bound, mm: trace (0.1, faint), then 0.5, 2, 5, 10, 25, 50, 100+. Values are in tenths.
   const LABELS = ["0.1", "0.5", "2", "5", "10", "25", "50", "100+"];
   const TENTHS = [1, 5, 20, 50, 100, 250, 500, 1000];

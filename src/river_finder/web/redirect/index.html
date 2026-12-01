@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>River Finder has moved to river-finder.jmcc.nz</title>
+<meta name="robots" content="noindex">
+<link rel="canonical" href="https://river-finder.jmcc.nz/">
+<!-- The gh-pages redirect stub (index.html and 404.html; web/README.md "Publishing"). It sends
+     https://sean-mcconnachie.github.io/river-finder/<path>?<query>#<hash> to https://river-finder.jmcc.nz/<path>?<query>#<hash>.
+     No analytics here (hostedslop docs/ANALYTICS.md). The refresh is for browsers without JavaScript only: on the new
+     host itself (this stub deployed there by mistake) the script stops, so the page cannot redirect to itself. -->
+<noscript><meta http-equiv="refresh" content="0; url=https://river-finder.jmcc.nz/"></noscript>
+<script>
+(function () {
+  var HOST = "river-finder.jmcc.nz";
+  if (location.host === HOST) return;
+  var path = location.pathname.replace(/^\/river-finder(?=\/|$)/, "") || "/";
+  var to = "https://" + HOST + path + location.search + location.hash;
+  window.rfRedirect = to;
+  location.replace(to);
+})();
+</script>
+<style>
+  body { font: 16px/1.5 system-ui, sans-serif; margin: 3rem auto; max-width: 34rem; padding: 0 1rem; }
+</style>
+</head>
+<body>
+<h1>River Finder has moved</h1>
+<p>River Finder is now at <a id="to" href="https://river-finder.jmcc.nz/">river-finder.jmcc.nz</a>. Please update your bookmarks.</p>
+<script>
+  if (window.rfRedirect) document.getElementById("to").href = window.rfRedirect;
+</script>
+</body>
+</html>

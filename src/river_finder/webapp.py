@@ -14,7 +14,8 @@ the shared contract is ``window.RF`` (see ``web/README.md``).
 ``models viewer`` and ``external attach``, default ``data/viewer_nz``), and cuts the viewport tiles (``webtiles``) the
 site's map loads for whatever is in view when they are missing or stale:
 
-- ``index.html``: standalone document for GitHub Pages or local serving (LINZ Basemaps and live rain enabled);
+- ``index.html``: standalone document for https://river-finder.jmcc.nz or local serving (LINZ Basemaps, live rain
+  and the GoatCounter analytics enabled);
 - ``artifact.html``: body-only fragment for a claude.ai artifact, whose host adds the document
   skeleton and blocks every external request (no tile servers, no live rain), so the page uses its own terrain.
 
@@ -59,6 +60,9 @@ ARTIFACT_ONLY = ("_sat.jpg", "_fragment.html")
 # Pages site when it has tiles; the artifact (no tiles: one region at a time) still reads them.
 TILED_ONLY_ARTIFACT = ("_linz.json", "_access.json")
 TILES_DIR = "tiles"
+# The branch `web pages --push` writes: https://river-finder.jmcc.nz deploys it (hostedslop apps/river-finder REF).
+# gh-pages only holds the redirect stub (web/redirect/index.html) that sends the old GitHub Pages address there.
+SITE_BRANCH = "site"
 
 
 def web_root():
@@ -153,14 +157,35 @@ def render(data: dict) -> str:
 ICON_FILES = ("favicon.svg", "favicon-32.png", "apple-touch-icon.png")   # web/icons: the logo (core/rf.js ICONS.logo)
 
 
+# Analytics (site only, never the artifact): the hosted GoatCounter at stats.jmcc.nz (hostedslop docs/ANALYTICS.md).
+# One dashboard serves several apps, so every path starts with the host. Only the page name of the hash is counted
+# (#map, #top, #models, #info): the rest of it holds map views and drawn areas, which would fill the dashboard with
+# one-off paths. count.js counts the first view itself (not on localhost or 127.x); GOATCOUNTER_PAGES counts each
+# later page change (RF.on("page"): the router uses pushState, which fires no hashchange).
+GOATCOUNTER = "https://stats.jmcc.nz"
+GOATCOUNTER_HEAD = (
+    "<script>\nwindow.goatcounter = { path: function (p) {\n"
+    "  var pg = window.RF && window.RF.current && window.RF.current();\n"
+    "  return location.host + p + (pg ? \"#\" + pg : \"\");\n} };\n</script>\n"
+    f"<script data-goatcounter=\"{GOATCOUNTER}/count\" async src=\"{GOATCOUNTER}/count.js\"></script>\n")
+GOATCOUNTER_PAGES = (
+    "<script>\n(function () {\n"
+    "  var RF = window.RF;\n  if (!RF || !RF.on) return;\n  var last = RF.current();\n"
+    "  RF.on(\"page\", function (e) {\n    if (e.id === last) return;\n    last = e.id;\n"
+    "    var gc = window.goatcounter;\n"
+    "    if (gc && gc.count) gc.count({ path: location.host + location.pathname + \"#\" + e.id });\n  });\n"
+    "})();\n</script>\n")
+
+
 def document(body: str) -> str:
-    """The standalone site's document skeleton, with the logo as its tab and home-screen icon (``ICON_FILES``)."""
+    """The standalone site's document skeleton, with the logo as its tab and home-screen icon (``ICON_FILES``) and the
+    GoatCounter analytics (``GOATCOUNTER_HEAD``, ``GOATCOUNTER_PAGES``)."""
     return ("<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n"
             "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1, viewport-fit=cover\">\n"
             "<link rel=\"icon\" href=\"favicon.svg\" type=\"image/svg+xml\">\n"
             "<link rel=\"icon\" href=\"favicon-32.png\" type=\"image/png\" sizes=\"32x32\">\n"
             "<link rel=\"apple-touch-icon\" href=\"apple-touch-icon.png\">\n"
-            "</head>\n<body>\n" + body + "\n</body>\n</html>\n")
+            + GOATCOUNTER_HEAD + "</head>\n<body>\n" + body + "\n" + GOATCOUNTER_PAGES + "</body>\n</html>\n")
 
 
 def write_icons(out_dir: Path) -> int:
@@ -286,7 +311,7 @@ def stage_pages(out_dir: Path, stage: Path) -> Path:
     return stage
 
 
-def deploy_pages(out_dir: Path, stage: Path, remote_url: str, branch: str = "gh-pages", push: bool = False) -> str:
+def deploy_pages(out_dir: Path, stage: Path, remote_url: str, branch: str = SITE_BRANCH, push: bool = False) -> str:
     """Commit the staged site as a single orphan commit on ``branch``; push (force: the branch only
     ever holds the latest build) when ``push`` is set. Returns the commit id."""
     stage_pages(out_dir, stage)
