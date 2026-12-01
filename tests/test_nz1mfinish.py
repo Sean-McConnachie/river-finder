@@ -187,7 +187,6 @@ def test_viewer_lookup_stats_and_pack():
     s = V._tile_stats([{"cells": 100, "nodata_cells": 10, "cell_m": 2.0, "routing": {"flood_s": 3.0, "d8_s": 1.5,
                                                                                      "flat_cells": 7}}])
     assert s == {"valid_cells": 90, "cellsize_m": 2.0, "routing_seconds": 4}
-    assert V._tile_stats([{"valid_cells": 5, "routing_seconds": 2.0}])["cellsize_m"] == 8.0
     n = 2
     S = {k: [0] * n for k in V.PACK} | {"features": [], "z": [[]] * n, "c": [[[176.0, -38.0], [176.001, -38.0]]] * n,
                                          "gr": [None] * n}
@@ -283,13 +282,12 @@ def test_gid_map_from_merge_json(tmp_path):
 
 
 def test_readers_map_dropped_gids(tmp_path):
-    """Rain weights, the pixel local areas, the gauge locator, the GIS truncation mask and local-catchment mosaic
-    and the viewer lookups count a dropped gid's cells for the reach that took them (none for a lost one)."""
+    """Rain weights, the gauge locator, the GIS truncation mask and local-catchment mosaic and the viewer lookups count
+    a dropped gid's cells for the reach that took them (none for a lost one)."""
     from river_finder import viewer_nz as V
     from river_finder.rainfall.config import load_config
     from river_finder.rainfall.validate import locate_gauges
     from river_finder.rainfall.weights import build_weights, tile_paths
-    from river_finder.relink import tile_local_km2
 
     root, raw = _dropped_root(tmp_path)
     gmap = national.merged_gids(root)
@@ -304,9 +302,6 @@ def test_readers_map_dropped_gids(tmp_path):
     assert s1["pixels_assigned"] == 680 and s1["gids_mapped"] == 3
     np.testing.assert_allclose(new["ecmwf"].area_m2 / 1e6, table["area_km2"])      # pixel areas = local areas
     np.testing.assert_allclose(np.asarray(new["ecmwf"].W.sum(axis=1)).ravel(), 1.0)
-    np.testing.assert_allclose(tile_local_km2(root / "tiles", table["gid"].to_numpy()), [0.01, 0.015, 0.043])
-    np.testing.assert_allclose(tile_local_km2(root / "tiles", table["gid"].to_numpy(), gid_map=national.GidMap()),
-                               [0.01, 0.01, 0.038])
     # gauges on an A3 and an A4 cell, and on A5 (lost: the nearest catchment, A3's cells -> A2)
     x = np.array([X0 + 25, X0 + 155, X0 + 25])
     y = np.array([Y0 + 200 - 115, Y0 + 200 - 125, Y0 + 200 - 165])
@@ -399,7 +394,7 @@ def test_x1_features_recipes_and_card(tmp_path, monkeypatch):
 
     assert ml.spec_by_id("gbm_xsec").features == ml.BASE + ml.TERRAIN + ml.XSEC
     assert ml.spec_by_id("logit_xsec").features == ml.spec_by_id("logit_plus").features + ml.XSEC
-    assert ml.sections_of(ml.XSEC) == "1m" and ml.sections_of(ml.XSEC8) == "8m" and not ml.sections_of(ml.BASE)
+    assert ml.sections_of(ml.XSEC) == "1m" and not ml.sections_of(ml.BASE)
     for name in ml.XSEC1M_ALL:
         assert name in ml.EXTRA and ml.EXTRA[name][2] == "x1" and ml.describe(name)
     from river_finder import xsec1mstudy as XS1
@@ -413,7 +408,7 @@ def test_x1_features_recipes_and_card(tmp_path, monkeypatch):
     assert (j["x1_n"].iloc[-10:] == 0).all() and np.isfinite(j["x1_v_q"].iloc[:5]).all()
     for name in ml.XSEC1M_ALL:
         assert np.isfinite(ml.column(j, name)).all(), name       # fills for reaches without sections
-    assert ml.available(j, ml.spec_by_id("gbm_xsec")) and not ml.available(j, ml.spec_by_id("gbm_xsec8"))
+    assert ml.available(j, ml.spec_by_id("gbm_xsec")) and not ml.available(t, ml.spec_by_id("gbm_xsec"))
     mapped = []
     for c in range(0, 120, 3):
         rows = np.arange(c * 12 + 6, c * 12 + 11)
@@ -529,17 +524,7 @@ def test_inputs_links_layers_merge_and_tiles(tmp_path):
         F.step_inputs(ctx)
 
 
-def test_compare_helpers():
-    g1 = gpd.GeoDataFrame({"area_km2": [10.0, 50.0], "river": ["A", "B"]},
-                          geometry=[shapely.LineString([(0, 0), (500, 0)]), shapely.LineString([(0, 20), (500, 20)])],
-                          crs="EPSG:2193")
-    g5 = gpd.GeoDataFrame({"area_km2": [11.0, 45.0, 10.0]},
-                          geometry=[shapely.LineString([(100, 5), (200, 5)]),
-                                    shapely.LineString([(100, 15), (200, 15)]),
-                                    shapely.LineString([(100, 500), (200, 500)])], crs="EPSG:2193")
-    assert C.match_reaches(g5, g1).tolist() == [0, 1, -1]
-    r = C.rec2_agreement(pd.DataFrame({"area_mid_km2": [10.0, 30.0, 0.5], "rec2_area_at_km2": [10.5, 20.0, 0.5]}))
-    assert r["all"]["n"] == 2 and r["all"]["within_10pct"] == 0.5 and r["gt_5km2"]["n"] == 2
+def test_section_audit_helpers():
     t = pd.DataFrame({"down": [1, 2, -1, 2], "up": [-1, 0, 1, -1], "x": [0.0, 100, 200, 0], "y": 0.0,
                       "length_m": 100.0})
     s = C.subset(t, np.array([False, True, True, True]))

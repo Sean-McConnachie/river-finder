@@ -1,16 +1,11 @@
-"""Reconnect national reaches that stop at a tile edge (rf-t26.8).
+"""Reconnect reaches that leave their tile's core and find no reach to stitch to, along REC2 (rf-t26.8).
 
-``nz.merge_segments`` stitches a reach that leaves its tile's core to the nearest reach of another
-tile within ``stitch_m`` (24 m) whose area is 0.7 to 3 times its own. About 640 of the 7,300
-national outlets fail that test although the river goes on:
-
-- the reach joins a much bigger river just across the edge (area ratio above 3);
-- the two tiles route the river along different lines, mostly across lakes and flat valley floors
-  (Lake Wakatipu's Frankton Arm at the head of the Kawarau: 25 m; the Waikato at Horotiu: 500 m), or
-  the next tile's version of the reach ends in its halo, so nothing of that tile is within 24 m;
-- the next tile's version of the river has much less area (ratio below 0.7).
-
-Every other outlet drains into the sea (DEM nodata, which is all connected to the open sea).
+Written for the 8 m scan's tile merge (retired in rf-ek5; the last version, with the table relink ``nz relink`` and
+its checks, is in the commit before rf-ek5), where about 640 of the 7,300 national outlets left a tile although the
+river goes on: the reach joined a much bigger river just across the edge, the two tiles routed the river along
+different lines (lakes, flat valley floors), or the next tile's version of the river had much less area. The 1 m merge
+(``nz1mmerge``) uses it as its last fallback (``relink_rec2``, stitch kind 3), and its REC2 path stitch borrows
+``RelinkParams`` and ``Rec2Graph``.
 
 The fix follows REC2. For each outlet that left its tile's core:
 
@@ -25,10 +20,9 @@ The fix follows REC2. For each outlet that left its tile's core:
 3. climb from that reach to the top of the continuation, following the missing area, to the reach
    where the inflow came in.
 
-"Lacks" uses the pixel local areas (``local_km2``: area of the cells that first drain into each reach,
-from the tiles' ``local_catchment_core.tif``): missing(x) = area_km2(x) - local areas summed over x's
-catchment. A link is never made into the outlet's own catchment (no cycles), and every link and every
-refusal is logged with its reason.
+"Lacks" uses the pixel local areas (``local_km2``: area of the cells that first drain into each reach):
+missing(x) = area_km2(x) - local areas summed over x's catchment. A link is never made into the outlet's own
+catchment (no cycles), and every link and every refusal is logged with its reason.
 
 Areas do not change: each tile already added the REC2 inflow at its edge, so a reach's ``area_km2``
 includes its whole catchment. What was wrong is only which reach drains into which.
@@ -37,13 +31,13 @@ includes its whole catchment. What was wrong is only which reach drains into whi
 from __future__ import annotations
 
 import math
-from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 import shapely
+from numba import njit
 from scipy.spatial import cKDTree
 
 
@@ -82,10 +76,36 @@ def local_area(down: np.ndarray, area: np.ndarray) -> np.ndarray:
     return area - np.bincount(down[ok], weights=area[ok], minlength=len(down))
 
 
+@njit(cache=True)
+def upstream_order(rec):
+    """Kahn topological order of all nodes (``rec``: the downstream node of each, -1 none), upstream first; nodes on a
+    cycle are left out."""
+    n = rec.size
+    indeg = np.zeros(n, dtype=np.int32)
+    for i in range(n):
+        if rec[i] >= 0:
+            indeg[rec[i]] += 1
+    order = np.empty(n, dtype=np.int64)
+    head = 0
+    tail = 0
+    for i in range(n):
+        if indeg[i] == 0:
+            order[tail] = i
+            tail += 1
+    while head < tail:
+        v = order[head]
+        head += 1
+        r = rec[v]
+        if r >= 0:
+            indeg[r] -= 1
+            if indeg[r] == 0:
+                order[tail] = r
+                tail += 1
+    return order[:tail]
+
+
 def accumulate(down: np.ndarray, values: np.ndarray) -> np.ndarray:
     """``values`` summed over each reach's catchment (the reach and everything upstream of it)."""
-    from .reaches import upstream_order
-
     acc = np.asarray(values, dtype=float).copy()
     for i in upstream_order(np.asarray(down, dtype=np.int64)):
         if down[i] >= 0:
@@ -312,154 +332,3 @@ def relink_outlets(down: np.ndarray, area: np.ndarray, end_xy: np.ndarray, eligi
                    snap_m=float(dj), up_m=float(walked), via_head=bool(target != j), area_ratio=float(area[target] / A),
                    target_missing_km2=float(missing[target] + claimed))
     return new, pd.DataFrame(recs)
-
-
-# ---------------------------------------------------------------------------- checks
-def check_network(down: np.ndarray, area: np.ndarray, local_km2: np.ndarray | None = None,
-                  tol: float = 0.01) -> dict:
-    """Outlets by size, cycles, reaches that reach no outlet, area decreases downstream and, with
-    ``local_km2`` (pixel local areas), local areas summed down the network against ``area``."""
-    from .reaches import upstream_order
-
-    down = np.asarray(down, dtype=np.int64)
-    area = np.asarray(area, dtype=float)
-    n = len(down)
-    order = upstream_order(down)
-    out = down < 0
-    bins = [0, 1, 10, 100, 200, 1000, 1e9]
-    sizes = pd.cut(pd.Series(area[out]), bins, right=False).value_counts().sort_index()
-    ok = down >= 0
-    dec = np.flatnonzero(ok & (area[np.maximum(down, 0)] < area * (1 - tol)))
-    la = local_area(down, area)
-    res = {
-        "reaches": n, "outlets": int(out.sum()),
-        "outlets_by_area_km2": {f"{int(b.left)}-{int(b.right) if b.right < 1e9 else 'inf'}": int(v)
-                                for b, v in sizes.items()},
-        "outlet_area_km2_total": round(float(area[out].sum()), 1),
-        "in_cycles": int(n - len(order)),
-        "reach_no_outlet": int((roots(down) < 0).sum()),
-        "decreases": int(len(dec)),
-        "local_km2_total": round(float(la.sum()), 1),
-        "local_km2_negative": int((la < -1e-6).sum()),
-    }
-    if local_km2 is not None:
-        acc = accumulate(down, local_km2)
-        big = area >= 10.0
-        ratio = acc[big] / area[big]
-        q = np.quantile(ratio, [0.01, 0.05, 0.25, 0.5, 0.75, 0.95, 0.99])
-        res["summed_local_vs_area"] = {
-            "reaches_ge_10km2": int(big.sum()),
-            "ratio_q01_q05_q25_q50_q75_q95_q99": [round(float(v), 4) for v in q],
-            "within_5pct": round(float((np.abs(ratio - 1) <= 0.05).mean()), 4),
-            "within_10pct": round(float((np.abs(ratio - 1) <= 0.10).mean()), 4),
-            "below_50pct": int((ratio < 0.5).sum()),
-            "above_110pct": int((ratio > 1.1).sum()),
-        }
-        res["pixel_km2_total"] = round(float(np.sum(local_km2)), 1)
-        res["_summed_local_km2"] = acc
-    res["_decreases"] = dec
-    return res
-
-
-# ---------------------------------------------------------------------------- the national tiles
-def tile_segments(tiles_dir: Path, gids: np.ndarray, log=print):
-    """End points, ``exits_core``, lengths and line vertices of the tiles' core segments, aligned to
-    ``gids``. Returns (end_xy, exits_core, length_m, seg_xy, seg_row)."""
-    import pyogrio
-
-    n = len(gids)
-    pos = pd.Series(np.arange(n), index=np.asarray(gids))
-    end = np.full((n, 2), np.nan)
-    exits = np.zeros(n, dtype=bool)
-    length = np.full(n, np.nan)
-    xs, rows = [], []
-    paths = sorted(Path(tiles_dir).glob("*/segments_core.gpkg"))
-    for p in paths:
-        g = pyogrio.read_dataframe(p, columns=["gid", "end_x", "end_y", "exits_core", "length_m"])
-        r = pos.reindex(g["gid"].to_numpy()).to_numpy()
-        ok = ~np.isnan(r)
-        r = r[ok].astype(np.int64)
-        end[r, 0], end[r, 1] = g["end_x"].to_numpy()[ok], g["end_y"].to_numpy()[ok]
-        exits[r] = g["exits_core"].to_numpy(dtype=bool)[ok]
-        length[r] = g["length_m"].to_numpy()[ok]
-        xy, ix = shapely.get_coordinates(g.geometry.to_numpy()[ok], return_index=True)
-        xs.append(xy)
-        rows.append(r[ix])
-    missing = int(np.isnan(end[:, 0]).sum())
-    if missing:
-        raise ValueError(f"{missing} reaches of the table are in no tile's segments_core.gpkg")
-    log(f"relink: {len(paths)} tiles, {n} reaches")
-    return end, exits, length, np.concatenate(xs), np.concatenate(rows)
-
-
-def tile_local_km2(tiles_dir: Path, gids: np.ndarray, strip_rows: int = 1024, workers: int = 4,
-                   gid_map=None) -> np.ndarray:
-    """Pixel local area (km2) of each reach: the cells of the tiles' ``local_catchment_core.tif`` that
-    hold its gid. Aligned to ``gids``; reaches with no cell get 0. Gids the 1 m merge dropped count for the reach
-    that took them (``gid_map``, default ``national.merged_gids`` of the tiles' root; none on the 8 m scan)."""
-    import rasterio
-    from rasterio.windows import Window
-
-    from .national import merged_gids
-
-    gmap = merged_gids(Path(tiles_dir).parent) if gid_map is None else gid_map
-    gids = np.asarray(gids, dtype=np.int64)
-    order = np.argsort(gids)
-    sg = gids[order]
-
-    def one(path: Path) -> np.ndarray:
-        out = np.zeros(len(gids))
-        with rasterio.open(path) as ds:
-            px = abs(ds.transform.a * ds.transform.e) / 1e6
-            for r0 in range(0, ds.height, strip_rows):
-                a = ds.read(1, window=Window(0, r0, ds.width, min(strip_rows, ds.height - r0))).ravel()
-                v, c = np.unique(a[a >= 0], return_counts=True)
-                v = gmap(v)
-                k = np.searchsorted(sg, v)
-                ok = (k < len(sg)) & (sg[np.minimum(k, len(sg) - 1)] == v)
-                np.add.at(out, order[k[ok]], c[ok] * px)
-        return out
-
-    paths = sorted(Path(tiles_dir).glob("*/local_catchment_core.tif"))
-    with ThreadPoolExecutor(workers) as ex:
-        return np.sum(list(ex.map(one, paths)), axis=0) if paths else np.zeros(len(gids))
-
-
-def relink_table(t: pd.DataFrame, tiles_dir: Path, rec2_path: Path, local_km2: np.ndarray | None = None,
-                 params: RelinkParams | None = None, log=print) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """The national table with outlets that left their tile reconnected. Only ``down``, ``down_gid`` and
-    ``up`` change; rows, gids and every other column stay as they are. ``local_km2`` (pixel local areas,
-    table order) is read from the tiles when not given. Returns (table, log)."""
-    from .models import _upstream_main
-
-    gid = t["gid"].to_numpy(np.int64)
-    end, exits, length, seg_xy, seg_row = tile_segments(tiles_dir, gid, log=log)
-    if local_km2 is None:
-        local_km2 = tile_local_km2(tiles_dir, gid)
-        log(f"relink: pixel local areas, {local_km2.sum():.0f} km2")
-    rec2 = Rec2Graph.read(rec2_path)
-    down, lg = relink_outlets(t["down"].to_numpy(np.int64), t["area_km2"].to_numpy(float), end, exits, seg_xy,
-                              seg_row, rec2, local_km2=local_km2, key=gid, length=length, params=params)
-    t = t.copy()
-    t["down"] = down
-    t["down_gid"] = np.where(down >= 0, gid[np.maximum(down, 0)], -1)
-    t["up"] = _upstream_main(down, t["area_km2"].to_numpy())
-    lg = describe_log(lg, t)
-    log(f"relink: {int((lg['status'] == 'linked').sum())} of {len(lg)} outlets that left their tile reconnected")
-    return t, lg
-
-
-def describe_log(lg: pd.DataFrame, t: pd.DataFrame) -> pd.DataFrame:
-    """Add gids, names and coordinates to a ``relink_outlets`` log."""
-    lg = lg.copy()
-    gid = t["gid"].to_numpy()
-    r = lg["row"].to_numpy(dtype=np.int64)
-    lg.insert(0, "gid", gid[r])
-    tg = lg["target"].to_numpy(dtype=np.int64)
-    lg["target_gid"] = np.where(tg >= 0, gid[np.maximum(tg, 0)], -1)
-    for c in ("river", "region", "lon", "lat"):
-        if c in t:
-            lg[c] = t[c].to_numpy()[r]
-    if "area_km2" in t:
-        lg["target_area_km2"] = np.where(tg >= 0, t["area_km2"].to_numpy()[np.maximum(tg, 0)], np.nan)
-    return lg

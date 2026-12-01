@@ -1,6 +1,7 @@
-"""1 m cross-sections (xsec1m.py): shape exponent and form factor of V, parabola and box sections, the bankfull break
-and entrenchment, banks, re-centring on an offset channel, the ambiguity flags, the stored int16 profile, the long
-profile, the corridor reads and the flood hydraulics."""
+"""1 m cross-sections (xsec1m.py): stations, shape exponent and form factor of V, parabola and box sections, the
+bankfull break and entrenchment, banks, re-centring on an offset channel, the ambiguity flags, the stored int16 profile,
+the long profile, the corridor reads, the Manning flood stage and hydraulics, and the rf-lxa.4 study's 8 m reference
+sections (xsec1mstudy.join8)."""
 
 import math
 
@@ -11,7 +12,6 @@ from rasterio.transform import from_origin
 from shapely.geometry import LineString
 
 from river_finder import ml
-from river_finder import xsec as XS
 from river_finder import xsec1m as X
 from river_finder import xsec1mstudy as XST
 
@@ -21,6 +21,15 @@ A = np.abs(U)
 
 def one(P):
     return {k: (v[0] if np.ndim(v) else v) for k, v in X.measure(P[None, :]).items()}
+
+
+def test_stations_spacing_and_normals():
+    lines = [LineString([(0, 400), (0, 0)]), LineString([(0, 16), (0, 0)]), LineString([(5, 5), (5, 5)])]
+    ri, s, x, y, nx, ny = X.stations(lines, 50.0)
+    assert list(np.bincount(ri)) == [8, 1]                       # 400 m -> 8 sections, 16 m -> one at the middle,
+    assert np.allclose(s[:8], np.arange(25.0, 400.0, 50.0))      # zero length -> none
+    assert s[8] == pytest.approx(8.0)
+    assert np.allclose(np.abs(nx), 1.0) and np.allclose(ny, 0.0)  # perpendicular to a north-south line
 
 
 def test_grid():
@@ -120,7 +129,7 @@ def dem(z_of_x) -> tuple[np.ndarray, np.ndarray]:
 
 def run(z1, z2, xline, search=X.SEARCH_M):
     g = [LineString([(xline, Y1 - 50), (xline, Y1 - 350)])]
-    ri, s, x, y, nx, ny = XS.stations(g, X.SPACING_M, X.TANGENT_M)
+    ri, s, x, y, nx, ny = X.stations(g, X.SPACING_M, X.TANGENT_M)
     sec = X.extract(z1, TF1, z2, from_origin(X0, Y1, 2, 2), ri, s, x, y, nx, ny, search=search)
     return sec, X.measure(sec["prof"])
 
@@ -192,6 +201,30 @@ def test_reach_table_and_spacing():
     assert X.reach_table(sec, 2, every=2).loc[0, "x1_n"] == 3
 
 
+def test_manning_flood_stage_on_a_trapezoid():
+    B, m, Q, S, n = 32.0, 1.0, 200.0, 0.01, X.MANNING_N   # floor B m, walls rising 1 m per m
+    t = pd.DataFrame({"maf_m3s": [Q], "grad_s": [S * 1000]})
+    for h in XST.STAGES8:
+        tg = X.stage_tag(h)
+        t[f"xs_w{tg}_med"] = B + 2 * h / m
+        t[f"xs_a{tg}_med"] = B * h + h * h / m
+        t[f"xs_p{tg}_med"] = B + 2 * h * math.sqrt(1 + 1 / m ** 2)
+
+    def q(h):
+        A = B * h + h * h / m
+        P = B + 2 * h * math.sqrt(1 + 1 / m ** 2)
+        return A * (A / P) ** (2 / 3) * math.sqrt(S) / n
+
+    lo, hi = 0.01, 50.0                         # exact stage by bisection
+    for _ in range(80):
+        mid = (lo + hi) / 2
+        lo, hi = (mid, hi) if q(mid) < Q else (lo, mid)
+    h = X.manning(t, stages=XST.STAGES8).iloc[0]
+    assert h["xs_h_q"] == pytest.approx(lo, rel=0.01)
+    assert h["xs_v_q"] == pytest.approx(Q / (B * lo + lo * lo / m), rel=0.01)
+    assert h["xs_omega_q"] == pytest.approx(1000 * 9.81 * Q * S / (B + 2 * lo / m), rel=0.01)
+
+
 def test_hydraulics_measured_and_estimated():
     # a 20 m box channel: A = 20 h, P = 20 + 2 h (from the water surface)
     t = pd.DataFrame({"maf_m3s": [50.0], "grad_s": [10.0], "x1_w0_med": [20.0]})
@@ -202,7 +235,7 @@ def test_hydraulics_measured_and_estimated():
         t[f"x1_w{tg}_med"] = 20.0
     h = X.hydraulics(t)
     hq = h["xs_h_q"].iloc[0]
-    q = 20 * hq * (20 * hq / (20 + 2 * hq)) ** (2 / 3) * math.sqrt(0.01) / XS.MANNING_N
+    q = 20 * hq * (20 * hq / (20 + 2 * hq)) ** (2 / 3) * math.sqrt(0.01) / X.MANNING_N
     assert q == pytest.approx(50, rel=0.05)
     e = X.hydraulics(t, estimate=True)
     assert e["xs_h_q"].iloc[0] < hq and e["xs_d_u"].iloc[0] > 0
@@ -213,6 +246,25 @@ def test_hydraulics_measured_and_estimated():
 def test_feature_registry_is_temporary():
     before = dict(ml.EXTRA)
     with XST.registered():
-        assert all(k in ml.EXTRA for k in XST.FEATURES1M)
+        assert all(k in ml.EXTRA for k in XST.FEATURES1M) and all(k in ml.EXTRA for k in XST.FEATURES8)
     assert ml.EXTRA == before
+    assert not any(k.startswith("xs_") for k in ml.EXTRA)        # the 8 m sections are the study's reference only
     assert set(XST.GROUPS) >= {"hyd", "shape", "bankfull", "entrench", "banks", "var", "rough", "valley"}
+
+
+def test_join8_reads_the_8m_sections(tmp_path):
+    xs = pd.DataFrame({"gid": [7, 9], "xs_n": [3, 2]})
+    for h in XST.STAGES8:
+        tg = X.stage_tag(h)
+        xs[f"xs_w{tg}_med"] = [50.0 + 10 * h, 400.0]
+        xs[f"xs_a{tg}_med"] = [50.0 * h, 400.0 * h]
+        xs[f"xs_p{tg}_med"] = [50.0 + 2 * h, 400.0 + 2 * h]
+    xs.to_pickle(tmp_path / "nz.pkl")
+    f = pd.DataFrame({"gid": [9, 7, 8], "maf_m3s": 50.0, "grad_s": 20.0})
+    assert XST.join8(f, tmp_path / "nz.pkl", log=lambda m: None) is f
+    assert list(f["xs_n"]) == [2, 3, 0] and np.isnan(f.loc[2, "xs_w10_med"])
+    assert f.loc[0, "xs_omega10_wm2"] == pytest.approx(1000 * 9.81 * 50.0 * 0.02 / 400.0, rel=1e-3)
+    assert np.isfinite(f.loc[:1, "xs_h_q"]).all() and np.isnan(f.loc[2, "xs_h_q"])
+    assert XST.col(f, "xs_w10")[2] == pytest.approx(3.0)        # a reach with no section counts as wide open
+    g = pd.DataFrame({"gid": [1]})
+    assert XST.join8(g, tmp_path / "none.pkl", log=lambda m: None) is g and "xs_n" not in g

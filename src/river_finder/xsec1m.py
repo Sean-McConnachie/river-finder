@@ -3,7 +3,7 @@ and the flood hydraulics (rf-lxa.4, ``docs/cross-sections-1m.md``).
 
 Method
 ------
-- **Stations** every ``SPACING_M`` (25 m) along each reach line (``xsec.stations``: centred, perpendicular to the
+- **Stations** every ``SPACING_M`` (25 m) along each reach line (``stations``: centred, perpendicular to the
   chord from 40 m above to 40 m below the station).
 - **Re-centring, pass 1**: the 1 m DEM is sampled every 1 m along the normal, ``SEARCH_M`` (100 m) to each side of
   the line; the channel is the lowest point (3-sample mean, then the lowest raw sample next to it). The national 8 m
@@ -19,19 +19,19 @@ Method
   (bilinear) every 1 m within +-``INNER_M`` (150 m) and a 2 m block mean of the 1 m cells every 2 m from 152 m to
   ``OUTER_M`` (500 m): 651 samples, heights above the channel ``z0``.
 - **Measures** (``measure``, from the profile only): on each side, walk out from the channel until the ground first
-  rises above the stage ``h``; width ``w(h)`` = both distances, flow area ``A(h)``, wetted perimeter ``P(h)`` (as
-  ``xsec.py``), at ``STAGES`` (0.1-20 m) and on a 0.1 m grid to 5 m for the shape fits. No-data samples count as
-  ground at ``z0`` (water). From them: the shape exponents (``w ~ h^b``, ``A ~ h^m`` over 0.2-2 m), the form factor
-  ``A / (w h)``, the bankfull stage (Wolman: the minimum of ``w(h) / h`` over 0.3-5 m, a break only where the ratio
-  rises by 20 % above it), bankfull width, area, perimeter and the flood-prone width at twice the bankfull stage
-  (entrenchment ratio), the bank angle of each side (0.25-3 m), the share of the bank rise (0.25-5 m) in 1 m steps
-  steeper than 60 degrees, and the highest ground within 50, 150 and 500 m of each side.
+  rises above the stage ``h``; width ``w(h)`` = both distances, flow area ``A(h)``, wetted perimeter ``P(h)`` (as the
+  8 m sections of rf-zmy.10 did), at ``STAGES`` (0.1-20 m) and on a 0.1 m grid to 5 m for the shape fits. No-data
+  samples count as ground at ``z0`` (water). From them: the shape exponents (``w ~ h^b``, ``A ~ h^m`` over 0.2-2 m),
+  the form factor ``A / (w h)``, the bankfull stage (Wolman: the minimum of ``w(h) / h`` over 0.3-5 m, a break only
+  where the ratio rises by 20 % above it), bankfull width, area, perimeter and the flood-prone width at twice the
+  bankfull stage (entrenchment ratio), the bank angle of each side (0.25-3 m), the share of the bank rise (0.25-5 m)
+  in 1 m steps steeper than 60 degrees, and the highest ground within 50, 150 and 500 m of each side.
 - **Long profile**: through the final channel points of a reach, every 1 m, the lowest 1 m cell within 2 m; its
   linear-detrended spread (bed roughness), the share of its drop in the steepest 10 % of its length (running
   minimum) and its gradient.
 
 LiDAR does not see below the water: every stage is a height above the water surface at capture and every area is
-the area above it. ``derive`` adds the Manning flood hydraulics on the reach's median section (as ``xsec.hydraulics``)
+the area above it. ``derive`` adds the Manning flood hydraulics on the reach's median section (``manning``)
 both as measured and with an estimated under-water rectangle (the water width times the Manning depth of a capture
 flow of ``CAPTURE_SHARE`` of the mean annual flood; an estimate, labelled ``_est``).
 
@@ -55,8 +55,6 @@ import numpy as np
 import pandas as pd
 from numba import njit
 
-from . import xsec as XS
-
 SPACING_M = 25.0
 TANGENT_M = 40.0
 INNER_M = 150          # 1 m samples within this distance of the channel
@@ -73,6 +71,8 @@ MIN_LIDAR_SHARE = 0.5
 CHUNK_M = 16_000.0
 BLOCK = 512
 CAPTURE_SHARE = 0.05   # capture flow / mean annual flood for the under-water estimate (assumed, not measured)
+MANNING_N = 0.045      # roughness for the flood-stage hydraulics (``manning``; mountain rivers)
+RHO_G = 1000.0 * 9.81
 TAN60 = math.tan(math.radians(60.0))
 STAGES = (0.1, 0.25, 0.5, 0.75, 1.0, 1.5, 2.0, 2.5, 3.0, 4.0, 5.0, 7.5, 10.0, 15.0, 20.0)
 FINE = np.round(0.1 * np.arange(1, 51), 2)       # 0.1 ... 5.0 m
@@ -95,7 +95,49 @@ N_OUT = (OUTER_M - INNER_M) // OUTER_DU
 
 
 def stage_tag(h: float) -> str:
-    return XS.stage_tag(h)
+    return f"{h:g}".replace(".", "p")
+
+
+# ---------------------------------------------------------------------------------------------- stations
+def stations(geoms, spacing: float = SPACING_M, tangent: float = TANGENT_M):
+    """Section stations along each line: (reach index, along-line distance, x, y, unit normal nx, ny). Every
+    ``spacing`` m, centred (a 60 m reach at 25 m spacing gets sections at 15 and 45 m; a reach shorter than one spacing
+    gets one at its midpoint), perpendicular to the chord from ``tangent`` m above to ``tangent`` m below the station
+    (which smooths the zig-zag of a routed line). Lines of zero length get no station."""
+    import shapely
+
+    geoms = np.asarray(geoms, dtype=object)
+    length = shapely.length(geoms)
+    n = np.where(length > 0, np.maximum(1, np.round(length / spacing)), 0).astype(np.int64)
+    ri = np.repeat(np.arange(len(geoms)), n)
+    k = np.arange(n.sum()) - np.repeat(np.cumsum(n) - n, n)
+    s = (k + 0.5) * length[ri] / np.maximum(n[ri], 1)
+    g = geoms[ri]
+    p = shapely.get_coordinates(shapely.line_interpolate_point(g, s))
+    a = shapely.get_coordinates(shapely.line_interpolate_point(g, np.maximum(s - tangent, 0.0)))
+    b = shapely.get_coordinates(shapely.line_interpolate_point(g, np.minimum(s + tangent, length[ri])))
+    t = b - a
+    norm = np.hypot(t[:, 0], t[:, 1])
+    ok = norm > 0
+    t[ok] /= norm[ok, None]
+    t[~ok] = (1.0, 0.0)
+    return ri, s, p[:, 0], p[:, 1], -t[:, 1], t[:, 0]
+
+
+def sample_profiles(z: np.ndarray, transform, x, y, nx, ny, half_samples: int, du: float) -> np.ndarray:
+    """DEM profiles along the normals, bilinear, ``2 * half_samples + 1`` samples ``du`` apart (NaN off the grid
+    or next to no-data)."""
+    from scipy.ndimage import map_coordinates
+
+    cs = transform.a
+    u = np.arange(-half_samples, half_samples + 1) * du
+    px = x[:, None] + u[None, :] * nx[:, None]
+    py = y[:, None] + u[None, :] * ny[:, None]
+    cols = (px - transform.c) / cs - 0.5
+    rows = (transform.f - py) / cs - 0.5
+    out = map_coordinates(z, [rows.ravel(), cols.ravel()], order=1, mode="constant", cval=np.nan,
+                          prefilter=False, output=np.float32)
+    return out.reshape(px.shape)
 
 
 # ---------------------------------------------------------------------------------------------- re-centring
@@ -509,7 +551,7 @@ def long_profiles(z1, tf1, reach: np.ndarray, s: np.ndarray, cx: np.ndarray, cy:
 
 # ---------------------------------------------------------------------------------------------- extraction
 def _sample(z, tf, x, y, nx, ny, half: int, du: float) -> np.ndarray:
-    return XS.sample_profiles(z, tf, x, y, nx, ny, half, du)
+    return sample_profiles(z, tf, x, y, nx, ny, half, du)
 
 
 def refine_normals(reach, s, cx, cy, ok, nx, ny, reach_span: float = 50.0, max_turn: float = 75.0):
@@ -709,10 +751,51 @@ def reach_table(sec: pd.DataFrame, n_reaches: int, profiles: pd.DataFrame | None
 
 
 # ---------------------------------------------------------------------------------------------- hydraulics
+def manning(t: pd.DataFrame, q_col: str = "maf_m3s", s_col: str = "grad_s", stages=STAGES, n: float = MANNING_N,
+            h_min: float = 0.25, h_max: float = 60.0) -> pd.DataFrame:
+    """Flood stage, width, mean velocity and unit stream power at the reach's flood ``q_col`` (m3/s) on its median
+    section, by Manning: ``Q(h) = A(h) R(h)^(2/3) S^(1/2) / n`` with ``R = A / P`` from the median area and wetted
+    perimeter per stage (columns ``xs_a<tag>_med``, ``xs_p<tag>_med``, ``xs_w<tag>_med`` for each of ``stages``),
+    ``S`` = gradient (``s_col``, m/km; floored at 0.1 m/km). The stage where ``Q(h)`` reaches the flood is found by
+    log-log interpolation between stages (extrapolated beyond them, clipped to ``h_min``-``h_max``).
+    Returns ``xs_h_q`` (m), ``xs_w_q`` (m), ``xs_a_q`` (m2), ``xs_v_q`` = Q / A (m/s) and ``xs_omega_q`` =
+    rho g Q S / w (W/m2)."""
+    hs = np.log(np.asarray(stages, dtype=float))
+    tags = [stage_tag(h) for h in stages]
+    A = np.column_stack([t[f"xs_a{g}_med"].to_numpy(dtype=float) for g in tags])
+    P = np.column_stack([t[f"xs_p{g}_med"].to_numpy(dtype=float) for g in tags])
+    W = np.column_stack([t[f"xs_w{g}_med"].to_numpy(dtype=float) for g in tags])
+    S = np.maximum(t[s_col].to_numpy(dtype=float), 0.1) / 1000.0
+    Q = t[q_col].to_numpy(dtype=float)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        K = A * (A / P) ** (2.0 / 3.0) / n
+        lq = np.log(np.maximum.accumulate(np.maximum(K, 1e-9), axis=1) * np.sqrt(S)[:, None])
+        lq = lq + np.arange(len(tags)) * 1e-9          # strictly increasing for the interpolation
+        lQ = np.log(np.maximum(Q, 1e-6))
+        # segment j between stages j and j+1 (j = 0 below the first, last beyond the last)
+        j = np.clip((lq < lQ[:, None]).sum(axis=1) - 1, 0, len(tags) - 2)
+        r = np.arange(len(t))
+        f = (lQ - lq[r, j]) / (lq[r, j + 1] - lq[r, j])
+        lh = hs[j] + f * (hs[j + 1] - hs[j])
+        lh = np.clip(lh, math.log(h_min), math.log(h_max))
+        f = (lh - hs[j]) / (hs[j + 1] - hs[j])
+
+        def at(M):
+            lm = np.log(np.maximum(M, 1e-6))
+            return np.exp(lm[r, j] + f * (lm[r, j + 1] - lm[r, j]))
+
+        a_q, w_q = at(A), at(W)
+        out = pd.DataFrame({"xs_h_q": np.exp(lh), "xs_w_q": w_q, "xs_a_q": a_q, "xs_v_q": Q / a_q,
+                            "xs_omega_q": RHO_G * Q * S / w_q}, index=t.index)
+    bad = ~np.isfinite(A).all(axis=1) | ~np.isfinite(P).all(axis=1) | ~np.isfinite(Q)
+    out.loc[bad] = np.nan
+    return out
+
+
 def hydraulics(t: pd.DataFrame, q_col: str = "maf_m3s", s_col: str = "grad_s", estimate: bool = False,
-               n: float = XS.MANNING_N) -> pd.DataFrame:
+               n: float = MANNING_N) -> pd.DataFrame:
     """Manning flood stage, width, area, velocity and unit stream power on the reach's median 1 m section
-    (``xsec.hydraulics`` on the ``x1_*_med`` stage tables, stage floor 0.1 m). With ``estimate``, an under-water
+    (``manning`` on the ``x1_*_med`` stage tables, stage floor 0.1 m). With ``estimate``, an under-water
     rectangle is added to every stage's area and perimeter: water width ``w_u = max(x1_w0_med, 1 m)`` times the
     Manning depth of a capture flow of ``CAPTURE_SHARE`` x the flood (an estimate; LiDAR sees only the surface)."""
     tags = [stage_tag(h) for h in STAGES]
@@ -731,7 +814,7 @@ def hydraulics(t: pd.DataFrame, q_col: str = "maf_m3s", s_col: str = "grad_s", e
         tmp[f"xs_w{g}_med"] = t[f"x1_w{g}_med"].to_numpy(dtype=float)
     tmp["q"] = Q
     tmp["s"] = t[s_col].to_numpy(dtype=float)
-    h = XS.hydraulics(tmp, q_col="q", s_col="s", stages=STAGES, n=n, h_min=0.1)
+    h = manning(tmp, q_col="q", s_col="s", stages=STAGES, n=n, h_min=0.1)
     if estimate:
         h["xs_d_u"] = du
     return h
@@ -905,7 +988,7 @@ def run_tile(tile_id: str, out: Path | None = None, threads: int = 32, keep_prof
         return stats
     sheets = tile_sheets(tile, out_dir(out))
     geoms = g.geometry.to_numpy()
-    ri, s, x, y, nx, ny = XS.stations(geoms, SPACING_M, TANGENT_M)
+    ri, s, x, y, nx, ny = stations(geoms, SPACING_M, TANGENT_M)
     mid = shapely.get_coordinates(shapely.line_interpolate_point(geoms, 0.5, normalized=True))
     cx0, cy0, _, _ = tile.core
     nch = int(round((tile.core[2] - tile.core[0]) / chunk_m))

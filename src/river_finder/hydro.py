@@ -239,7 +239,7 @@ def snap(f: pd.DataFrame, cfg: HydroConfig, index=None) -> list[Snap]:
 def classify(f: pd.DataFrame, cfg: HydroConfig | None = None, snaps: list[Snap] | None = None) -> pd.DataFrame:
     """Per-reach ``hydro``, ``hydro_scheme``, ``hydro_point``, ``hydro_share`` (and the raw ``div_share`` /
     ``reg_share``) for a reach frame with ``down``, ``area_km2``, ``length_m``, ``grad_s``, ``x``, ``y``,
-    ``river`` and ``rnorm`` (``models.national_table`` or ``models.reference_frame``). Same index as ``f``."""
+    ``river`` and ``rnorm`` (``models.national_table``). Same index as ``f``."""
     from .models import norm_river
 
     cfg = cfg or load_config()

@@ -41,7 +41,8 @@ the map (`RF.state.area`: a drawn box or shape, the map view, a region or a catc
 - "Show the area on the map" goes to the map fitted to the area; each row's Map button opens the run on the map (its
   tiles load if the map dropped them); with no area, "Choose an area on the map" opens the map's area menu;
 - links: `#top?area=<area>` (the area), `#top?r=<region id>` and `#top?r=all`; plain `#top` still opens the last
-  region or All regions. The artifact has no areas (one region at a time).
+  region or All regions; Back and Forward restore them (a new area on the map is a history entry, bead rf-7e7.1). The
+  artifact has no areas (one region at a time).
 
 ## What you can use
 
@@ -72,8 +73,7 @@ Loading a national region fetches several MB; load regions on demand, not all at
 
 ```bash
 uv sync
-uv run river-finder run kaimai karangahake tutamoe   # once, ~15 min: reference-region data
-uv run river-finder nz viewer                        # region files -> data/viewer_nz/
+uv run river-finder nz viewer                        # region files -> <root>/viewer_nz/ (data/nz1m; needs the 1 m finish)
 uv run river-finder web build && uv run river-finder web serve
 uv run pytest -q tests/test_webapp.py && uv run ruff check src tests
 ```

@@ -1,4 +1,4 @@
-"""National tiling: REC2 inflows and outlets at the box edge, and the viewer's segment packing."""
+"""National tiles: REC2 inflows and outlets at the box edge (the 1 m tile job's), and the viewer's segment packing."""
 
 import geopandas as gpd
 import numpy as np
@@ -96,18 +96,19 @@ def test_viewer_build_writes_data_files_only(tmp_path):
     from river_finder import cli, national, viewer_nz
 
     out = tmp_path / "viewer_nz"
-    with national.using_root(tmp_path / "nz"):   # no scored region, no reference area
-        p = viewer_nz.build(out, refs=[])
+    with national.using_root(tmp_path / "nz"):   # no scored region
+        p = viewer_nz.build(out)
     assert p == out / "regions_index.json" and json.loads(p.read_text()) == []
     assert [f.name for f in out.iterdir()] == ["regions_index.json"]
-    for argv in (["nz", "viewer", "--page-only"], ["viewer", "kaimai"]):
+    for argv in (["nz", "viewer", "--page-only"], ["viewer", "kaimai"], ["run", "kaimai"], ["xsec", "kaimai"],
+                 ["nz", "tiles"], ["nz", "relink"], ["nz", "xsec"]):   # the legacy page and the retired commands
         with pytest.raises(SystemExit):
             cli.main(argv)
 
 
 def test_packed_features_leave_out_the_end_elevations():
     """rf-aq6.35: z_top / z_bot (reach end elevations) share the z_ prefix of the standardised features."""
-    from river_finder.viewer import feature_columns
+    from river_finder.viewer_nz import feature_columns
 
     cols = ["seg_id", "z_top", "z_bot", "z_grad_s", "z_maf_m3s", "gorge_depth_m", "z_height_to_width"]
     assert feature_columns(cols) == ["z_grad_s", "z_maf_m3s", "z_height_to_width"]

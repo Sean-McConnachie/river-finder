@@ -5,7 +5,7 @@ The tile job ([`nz1m-tile-job.md`](nz1m-tile-job.md)) and the merge ([`nz1m-merg
 Everything the site reads is still built from the 8 m scan in `data/nz/`. This page is the step from one to the
 other: one resumable command that rebuilds every consumer into `data/nz1m/`, and one command that points the code
 at it. Code: `src/river_finder/nz1mfinish.py` (steps, state, switch), `nz1mjoin.py` (joins), `nz1mcompare.py`
-(reference comparison, section audit). Tests: `tests/test_nz1mfinish.py`.
+(section audit). Tests: `tests/test_nz1mfinish.py`.
 
 ```bash
 uv run river-finder nz1m finish                     # every step not done yet, into data/nz1m (~3-4 h, < 8 GB)
@@ -18,8 +18,7 @@ uv run river-finder nz1m switch                     # config/national.toml -> da
 Options: `--root` (default `data/nz1m`), `--merge DIR` and `--tiles-dir DIR` (link a merge and its tiles from
 elsewhere into the root), `--inputs` (national layers, default `data/nz`), `--models-dir` (model registry, default
 `models/`), `--ref8m` (the 8 m scan for the section audit, default `data/nz`), `--repeats` and `--cv-models` (CV),
-`--v5-id`, `--v5-recipe` (default `gbm_xsec`), `--v6-id`, `--v6-recipe` (default `gbm_xsec_geo2`), `--refs` (keep the
-5 m reference areas in the 1 m viewer),
+`--v5-id`, `--v5-recipe` (default `gbm_xsec`), `--v6-id`, `--v6-recipe` (default `gbm_xsec_geo2`),
 `--web-only` (some web data steps), `--force` (re-run done steps).
 
 ## How the code chooses the data
@@ -42,7 +41,8 @@ elsewhere into the root), `--inputs` (national layers, default `data/nz`), `--mo
 ## Steps
 
 In the order of [`lidar-extraction-spec.md`](lidar-extraction-spec.md) ("Rebuild order after the pass"), except that
-the viewer comes before `external attach` (which writes its viewer files) and the ML steps. A step that is done is
+the viewer comes before `external attach` (which writes its viewer files) and the ML steps, and after `geology` (the
+packed hard bed, rf-ek5). A step that is done is
 skipped; a step that runs again resets the steps that need it.
 
 | step | needs | what it writes (in the root) | sample s / peak GB | country (estimate) |
@@ -51,11 +51,11 @@ skipped; a step that runs again resets the steps that need it.
 | `joins` | inputs | `joins.parquet`: `bed_hard`, `bed_rock`, `river_linz`, `linz_dist_m`, `linz_section_id`, `river` (REC2, else LINZ), `lidar_survey`, `lidar_year(_start)`, `sinuosity` | 5.7 / 0.4 | 6-15 min, < 1 GB (one tile at a time) |
 | `score` | joins | `regions/<slug>/segments_scored.gpkg` (every tile, merge and join field), `runs.geojson`, `candidates.csv`, `model.json` | 2.1 / 0.5 | 10-20 min, 5-7 GB |
 | `table` | score | `segments_table.pkl` with `models.FIELDS_1M` (58 more columns) | 0.5 / 0.5 | 2-4 min, 2-3 GB |
-| `viewer` | table | `viewer_nz/`: region files, `regions_index.json` (no 5 m reference areas unless `--refs`) | 40 / 1.5 | 35-50 min, 3 GB |
+| `geology` | table | `geology_rf.parquet`: the rf_lith class, strength, consolidated and karst flags of the unit at each reach midpoint, the nearest valley-wall bedrock within 500 m, the catchment shares on strong, consolidated and karst rock from the tiles' 10 m local catchments ([`geology-rf-lith.md`](geology-rf-lith.md)); `analysis/geology-rf_lith/features.json` | | national: 3.7 min, 3.4 GB |
+| `viewer` | table, geology | `viewer_nz/`: region files (the packed hard bed from `geology_rf.parquet`), `regions_index.json` | 40 / 1.5 | 35-50 min, 3 GB |
 | `external` | viewer | `external.pkl`, `waterfall_check.json`, `<region>_x.txt`, `_falls.json` | 18 / 1.3 | 10-15 min, 3 GB |
 | `hydro` | table | `hydro.pkl`, `hydro_summary.json` | 0.1 / 1.1 | 1 min, 3 GB |
 | `lidar` | table | `analysis/lidar/`: coverage per reach and catchment, gap grid, summary | 5.3 / 1.5 | 8-12 min, 3 GB |
-| `geology` | table | `geology_rf.parquet`: the rf_lith class, strength, consolidated and karst flags of the unit at each reach midpoint, the nearest valley-wall bedrock within 500 m, the catchment shares on strong, consolidated and karst rock from the tiles' 10 m local catchments ([`geology-rf-lith.md`](geology-rf-lith.md)); `analysis/geology-rf_lith/features.json` | | national: 3.7 min, 3.4 GB |
 | `spread` | inputs | `spread.arrow`, `falls1m.parquet`: the spread drops of every tile's stored 1 m profiles (the second step rule, rf-lxa.9, [`step-rule.md`](step-rule.md)); `analysis/steprule/summary.json` (hit rates on the OSM waterfalls, false-positive proxies) | | national: 2 min, 3 processes < 1 GB each |
 | `ml` | external, geology, spread | `ml_table.pkl` with every `x1_*` of `x1.arrow`, the 1 m hydraulics, the rf_lith columns of `geology_rf.parquet` and the spread-drop fields of `falls1m.parquet` | 0.9 / 1.1 | 5-10 min, 5-7 GB |
 | `cv` | ml | `models/cv-1m/results.json`, `explore.json`, `ml_oof.npz`, `viewer_nz/ml.html` | 29 / 1.1 | 20-40 min, 6-8 GB |
@@ -66,7 +66,6 @@ skipped; a step that runs again resets the steps that need it.
 | `web` | scores, external, hydro | web data (sections, access, gauges, LINZ, hydro, rock type (`<region>_geo.json`), aerial, satellite) into `viewer_nz/`, then a preview site in `web/` (no Basemaps key, no live rain) | 52 / 1.2 | 20-40 min, 4 GB |
 | `rain` | viewer | `rain/weights_gsmap/ecmwf.npz`, `scaling_zones.npz`, `network.npz`; `rain-inputs/` (what the `rain-inputs` branch holds) | 2.8 / 1.0 | 5-8 min, 2-3 GB |
 | `export` | score | `gis/`: GeoPackage, VRTs, the truncation mask per tile, the local catchments of the tiles that hold a dropped gid (below) | 6.4 / 1.4 | 15-25 min, 4 GB, ~2 GB disk (+1.2 MB per tile with a dropped gid) |
-| `compare` | table | `analysis/reference_compare.json` | 0.4 / 1.1 | 1-2 min, 2 GB |
 | `sections` | table | `analysis/sections_audit.json`, `.csv` | 1.5 / 1.1 | 3-6 min, 4 GB |
 
 Sample: the four tiles of x12y16 (21,161 reaches, the merge before the zero-length drop; 21,149 after it),
@@ -84,17 +83,17 @@ The ten items of the spec's "What consumers lose or must change":
 1. **Sections.** `ml.ml_table` joins `x1.arrow` by `gid` (`ml.join_x1`) and derives the 1 m flood hydraulics.
    The rf-lxa.4 keep list is in `ml.EXTRA` (`x1_w10`, `x1_w20`, `x1_wall`, `x1_vf`, `x1_b`, `x1_ffbf`,
    `x1_bank`, `x1_steep`, `x1_rough`, `x1_dropconc`; `x1_vel` registry only); `xsec1mstudy.FEATURES1M` takes those
-   builders from there. `gbm_xsec` and `logit_xsec` now read the keep list; the 8 m versions stay as
-   `gbm_xsec8` / `logit_xsec8` and run only where `xs_*` exist. `nz xsec`, `nz tiles` and `nz relink` refuse a
-   1 m root.
+   builders from there. `gbm_xsec` and `logit_xsec` now read the keep list; the 8 m versions (`gbm_xsec8`,
+   `logit_xsec8`, the `xs_*`) and `nz xsec`, `nz tiles`, `nz relink` were retired in rf-ek5 ("Retired" below).
 2. **Truncation mask.** `viewer_nz` paints `_trunc.png` from the local catchments of the reaches with
    `truncated`; `nz export` writes one 10 m mask per tile (`gis/truncated/`) from `network.parquet`. VRTs of the
    1 m tiles (their rasters span the box) draw no-data as transparent.
 3. **Rain network.** `rainfall.upstream.network_from_files` reads `outlet_kind` (3: an unresolved box edge, flag
    `tile_edge_outlet`) and `truncated` (flag 16, `area_short`) from the table, and records the `stitch` counts; the
    relink logs are not read. The weights read the land mask on the box grid of the 1 m local catchments.
-4. **Reference areas.** Not rebuilt: the national run covers them. The `compare` step is the one comparison; the
-   1 m viewer leaves the three areas out (`--refs` keeps them; a 5 m frame has no `x1_*`, so v5 cannot score it).
+4. **Reference areas.** Not rebuilt: the national run covers them. The `compare` step made the one comparison
+   ("The national finish and the switch" below) before their outputs were deleted; the 1 m viewer left the three areas
+   out (a 5 m frame has no `x1_*`, so v5 cannot score it). Both were retired in rf-ek5.
 5. **Tile size.** `nz.Tile` has a size: `x05y07` is 64 km, `q10y14` 32 km (`core`, `box`, `index`,
    `Tile.parse`, `Tile.of_index`). `viewer_nz._tiles_for` and `lidar._tile_index` use it. `lidar coverage` takes
    the cell area from each raster (8 m: 64 m², 1 m tiles: 10 m cells, 100 m²) and sums the gap grid over the
@@ -141,8 +140,7 @@ for the 8 m scan and for older merges. The cells of a dropped gid count for the 
 - lidar coverage (`lidar.tile_coverage`; `catchment_cells.npz` has one row per gid, summed over the tiles; the
   land and gap grid count every cell);
 - GIS: the truncation mask (`nz.truncation_rasters`) and `local_catchment_core.vrt`, which reads a mapped copy
-  (`gis/local_catchment/<tile>.tif`, `nz.local_catchment_rasters`) of each tile that holds a dropped gid;
-- the 8 m relink's pixel areas (`relink.tile_local_km2`; nothing to map on the 8 m scan).
+  (`gis/local_catchment/<tile>.tif`, `nz.local_catchment_rasters`) of each tile that holds a dropped gid.
 
 ## Sample results (x12y16)
 
@@ -210,7 +208,9 @@ for the 8 m scan and for older merges. The cells of a dropped gid count for the 
 3. Refresh the `rain-inputs` branch from `data/nz1m/rain-inputs/` ([`live-rain.md`](live-rain.md)): the hourly
    job checks the reach counts, so live rain fails ("mismatch") between the site switch and this refresh.
 4. `nz1m switch --back` returns to the 8 m scan. The 8 m viewer data are still in `data/viewer_nz`; `web build`
-   writes `data/web` again from the root's viewer data and removes the files the root no longer has.
+   writes `data/web` again from the root's viewer data and removes the files the root no longer has. Since rf-ek5
+   nothing rebuilds the 8 m root (`nz score`, `nz viewer` and `nz export` refuse a root without `network.parquet`):
+   `--back` only points the site build at the 8 m viewer data still on disk.
 
 ## The national finish and the switch (rf-lxa.11, 2026-11-28)
 
@@ -352,13 +352,70 @@ sections under 0.5 each; peak 5.3 GB (`ml`); disk in place (2.3 GB free througho
   "Other guides and reports" with no description, because those keys land in `Section.extra`; it is "Local knowledge"
   again (only a research record, with `id`, `primary_source` or `region_raw`, is grouped by its source).
 
-## Retired later (the 5 m outputs are gone; the code paths are still there)
+## Retired (rf-ek5, 2026-12-01)
 
-- The per-region 5 m pipeline: `river-finder run | score | xsec <region>`, `validate.py`, `export.py`,
-  `data/kaimai/`, `data/karangahake/`, `data/tutamoe/`, `models.reference_frame` and the reference branches of
-  `write_viewer_scores`, `webdata`, `hydro`, `external`.
-- The 8 m national path once the switch has held: `nz tiles`, `nz relink`, `relink.py`, `nz xsec` / `xsec.py`
-  (the `xs_*`, `gbm_xsec8`, `logit_xsec8`), `truncated_core.tif`, the relink logs, `data/nz/`.
+The 1 m switch (2026-11-28) has held, so the per-region 5 m pipeline and the 8 m national path were taken out of the
+code. Nothing under `data/` was deleted: `data/nz/` (the 8 m scan: its `segments_table.pkl`, which the section audit
+reads, the input layers the `inputs` step links, its regions), `data/viewer_nz/` (its viewer data) and the empty
+`data/kaimai/`, `data/karangahake/`, `data/tutamoe/` stay. **The last version of everything below is in the commit
+before rf-ek5.**
+
+- **The per-region 5 m pipeline.** The commands `river-finder fetch | route | validate | reaches | export | score |
+  run <region>` and `xsec <region>`; the modules `validate.py`, `export.py`, `products.py`, `reaches.py`, `rec2.py`,
+  `context.py` (the per-region fetchers) and `viewer.py` (the reference areas' `<id>.json` payloads);
+  `models.reference_frame`, `scoring.score_and_write`, `stac.hybrid_mosaic` and `read_dem`,
+  `labels.section_placement` / `section_segments` / `segment_labels` (the per-region placement); the reference-area
+  branches of `models.write_viewer_scores`, `webdata` (sections, not-runnable stretches, hydro, rock type),
+  `external.attach` and `viewer_nz.build` (both lost `refs`) and the rain inputs' reference note. The finish lost
+  `--refs` and its `compare` step: the comparison's results are in "The national finish and the switch" above (its
+  last run, with no 5 m outputs left, only wrote "no 5 m outputs" into `analysis/reference_compare.json`).
+- **The 8 m national path.** `nz tiles`, `nz relink` and `nz xsec`; `nz.py`'s tile run, merge and relink
+  (`run_tiles`, `process_tile`, `route_tile`, `finish_tile`, `merge_segments`, `land_tiles`, `Layers`);
+  `relink.py`'s table relink and checks (`relink_table`, `tile_local_km2`, `tile_segments`, `describe_log`,
+  `check_network`); `xsec.py` (the 8 m sections, the `xs_*` features of `ml.EXTRA`, the recipes `gbm_xsec8` and
+  `logit_xsec8`); the `truncated_core.tif` readers (viewer and GIS export); the 8 m branches of `nz score` (merge),
+  `models table` (relink), `ml table`, `nz viewer` and `nz export`, which now refuse a root without
+  `network.parquet`. The rain network still reads `relink_log.csv` when a table has no `stitch` column (never on the
+  1 m root).
+- **Kept, because the live path uses it.** `nz.py`: the tile grid (`Tile`, `X0`, `Y0`, `SEG_BASE`, `DEM_8M`),
+  `inflow_points`, `border_exits` and `border_outlets` (the 1 m tile job and its outlet check) and the GIS export.
+  `relink.py`: the REC2 relink (`relink_outlets`, `Rec2Graph`, `RelinkParams`), the 1 m merge's last fallback
+  (stitch 3), with `upstream_order` (from `reaches.py`). Moved: `xsec.stations`, `sample_profiles`, `stage_tag` and
+  the Manning flood stage to `xsec1m.py` (`stations`, `sample_profiles`, `manning`); `products.hillshade` to
+  `lidarpipe.py`; `validate.py`'s REC2 snap helpers to `lidarbench.py`; the GNS layer and the old hard-rock word list
+  (`GEOLOGY`, `hard_rock`) from `context.py` to `national.py` (`nz fetch` writes `geology.gpkg`'s `hard_rock`, which
+  `bed_hard` and `upstream_hard_frac` read: the 13 features of v1-v5 and the `nz score` regression); the reach-table
+  builder (`_segments`, `ReachLabels`, `feature_columns`) from `viewer.py` to `viewer_nz.py`; the rf-lxa.4 study's 8 m
+  reference features to `xsec1mstudy.py` (`FEATURES8`, `join8` on `data/analysis/xsec/nz.pkl`; the study's inputs,
+  the 8 m tiles and `data/analysis/lidar-xsec/`, are gone, so `xsec1m tiles | study | ...` cannot run as they are).
+  `nz1m finish --ref8m` (the section audit) and `nz1m switch --back` stay.
+- **Cards.** v1-v4 (8 m) stay listed and selectable as archived on the site with their 8 m results
+  (`models/evaluations.json`, `models/cv/`); none of them reads `xs_*`. Training or scoring them again needs an 8 m
+  root and is no longer supported; their card files are kept.
+- **The packed `hard` column** (`Region.segments.hard`, rf-hyg.14 note). The live `viewer` step still writes it, so
+  it now follows the rf_lith rule (`viewer_nz.bed_strong`: the bed unit's strength band >= 4, 50 MPa and more, as the
+  site's Rock block and `hard_up_s4`) instead of `bed_hard` (the old word list). The `viewer` step therefore needs
+  `geology`, which now runs before it. `bed_hard` itself is unchanged (v5 reads it).
+
+### The packed hard bed on rf_lith (rf-ek5, 2026-12-01)
+
+`--steps viewer web --web-only geology` on the national root: `viewer` 32.2 min, peak 1.95 GB; `web` 2.6 min, peak
+1.93 GB (`geology` only among the web data steps, then the build, which cut the viewport tiles again). A step that runs
+again resets the steps built on it, so the viewer run reset `external`, `ml`, `cv`, `v5`, `v6`, `evaluate`, `scores`
+and `web` (which then refused to start): their records in `finish.json` were put back as they were, since none of them
+reads the packed `hard` and every other viewer file came out byte-identical.
+
+- **Changed**: the packed `hard` of 15 regions' `<region>_seg.txt` (no other field: every column, the features, the
+  lines and the header are byte-identical; Taranaki not at all) and 902 of 1,534 viewport tiles plus their index
+  (tiles cut from the old packed reaches are byte-identical to the old tiles, so the `hard` field is the only cause).
+  Every other viewer file (region files, images, scores, sections, rock type, ...) is byte-identical.
+- **Hard reaches**: 119,196 -> 169,014 of 667,435 viewer reaches (17.9 % -> 25.3 %); 105,050 flip. 27,616 go from hard
+  to not hard, all in the North Island (Waikato 14,692, Bay of Plenty 7,222, Wanganui 3,111, Hawke's Bay 1,827,
+  Auckland 764: volcanic rock the word list called hard and rf_lith puts below strength 4); 77,434 go the other way,
+  mostly where the basement greywacke, semischist and schist are (Canterbury 16,781, Southland 13,906, Otago 11,591,
+  Marlborough 8,297, West Coast 6,973, Tasman 5,385, Wellington 3,444), which the word list partly called soft.
+- No page reads `hard` yet (the Rock block reads `<region>_geo.json`), so the site looks the same. `data/web`'s data
+  files are hard links of these files; run `web build` (with the Basemaps key) before the next `web pages --push`.
 
 ## Decisions for the user
 
@@ -367,7 +424,7 @@ sections under 0.5 each; peak 5.3 GB (`ml`); disk in place (2.3 GB free througho
 - v6's recipe: `gbm_xsec_geo2` (decided 2026-11-29 on the rf-hyg.14 experiment); v6 is the default from then on.
 - `baseline-flow-1m`: the finish adds the untrained flood-size yardstick for the 1 m build (the 8 m one stays with
   v1-v4). Drop it if the Models page should only show v5.
-- The 5 m reference areas are left out of the 1 m viewer (v5 cannot score them). `--refs` keeps them.
+- The 5 m reference areas are left out of the 1 m viewer (v5 cannot score them); retired in rf-ek5.
 - Disk: ~6.5 GB for the finish (+2 GB for `export`); `segments_scored.gpkg` keeps every field (also in
   `reaches.parquet`); dropping the tile-only columns there would save ~20 %.
 

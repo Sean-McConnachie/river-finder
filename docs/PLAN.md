@@ -81,7 +81,9 @@ LINZ DEM (COG/STAC) ──► clip/mosaic/reproject (EPSG:2193)
 - Output: the **web app** (`src/river_finder/web/`, `river-finder web build`; browser first) over per-region data
   files (`river-finder nz viewer`), plus a **GIS export** per region: COG rasters with QGIS `.qml` styles and a
   GeoPackage of vectors. (The first output, a self-contained Leaflet HTML viewer, was removed in rf-aq6.18.)
-- CLI: `river-finder fetch|route|validate|reaches|export|score|run [regions...]`.
+- CLI: `river-finder fetch|route|validate|reaches|export|score|run [regions...]` (the per-region pipeline; retired with
+  the 8 m national scan in rf-ek5: today `river-finder nz1m ...`, `nz`, `models`, `ml`, `web`, see
+  `docs/nz1m-finish.md`).
 - Region definitions live in `regions/*.toml` (bbox, DEM collections, known runs).
 
 ## Resolution strategy

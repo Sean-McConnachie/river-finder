@@ -34,15 +34,14 @@ from __future__ import annotations
 import base64
 import json
 import re
-from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
 
 from . import country
-from .labels import Section, load_sections, parse_grade
+from .labels import Section, parse_grade
 from .names import slug as name_slug
-from .regions import REPO_ROOT, list_regions, load_region
+from .regions import REPO_ROOT
 
 RESEARCH = REPO_ROOT / "labels" / "guide_research.json"
 
@@ -114,55 +113,15 @@ def section_record(s: Section, members: list[int], how: str, research: dict | No
     }
 
 
-def _in_box(s: Section, box, pad: float = 0.02) -> bool:
-    x0, y0, x1, y1 = box
-    pts = [p for p in (s.put_in, s.take_out, s.outlet) if p]
-    return any(x0 - pad <= p[0] <= x1 + pad and y0 - pad <= p[1] <= y1 + pad for p in pts)
-
-
-def reference_sections(rid: str) -> list[Section]:
-    """Sections that belong to a 5 m reference area: its known_runs.toml entries (name rule limited
-    to its box) and research sections with a point inside its box."""
-    from .research import load_research
-
-    box = tuple(load_region(rid).bbox_wgs84)
-    local = [replace(s, bbox=box) for s in load_sections() if s.region == rid]
-    research = [replace(s, bbox=box) for s in load_research() if _in_box(s, box)]
-    return local + research
-
-
-def _records(frame, sections: list[Section], research: dict) -> list[dict]:
-    from .models import _Index, map_section
-
-    idx = _Index(frame)
-    vi = frame["vi"].to_numpy()
-    out = []
-    for s in sections:
-        info: dict = {}
-        rows, how = map_section(frame, s, idx, info)
-        members = [int(vi[r]) for r in rows if vi[r] >= 0]
-        gap = [int(vi[r]) for r in info.get("gap_rows", []) if vi[r] >= 0]
-        if members:
-            out.append(section_record(s, members, how, research, info, gap))
-    return out
-
-
 def write_sections(data_dir: Path, log=print) -> dict:
     """``<vid>_sections.json`` for every region in ``regions_index.json``."""
-    from .models import all_sections, national_table, reference_frame
+    from .models import all_sections, national_table
     from .nzscore import slug
 
     index = json.loads((data_dir / "regions_index.json").read_text())
-    ids = {e["id"] for e in index}
     research = _research_records()
     counts = {}
-    refs = [r for r in list_regions() if r in ids]
-    for rid in refs:
-        recs = _records(reference_frame(rid, guide_regions=False), reference_sections(rid), research)
-        (data_dir / f"{rid}_sections.json").write_text(json.dumps(recs, ensure_ascii=False, separators=(",", ":")))
-        counts[rid] = len(recs)
-        log(f"sections: {rid} {len(recs)}")
-    national = [e["id"] for e in index if e["id"] not in refs]
+    national = [e["id"] for e in index]
     if national:
         t = national_table()
         sections = all_sections()
@@ -219,16 +178,14 @@ def write_nogo(data_dir: Path, log=print) -> dict:
     known runs' placement code). ``{"v": 1, "version": <labels version>, "r": [nogo_record, ...]}``; the map draws them
     red and the river details name them (``pages/map/51-nogo.js``)."""
     from . import nogo as NG
-    from .models import _Index, national_table, reference_frame
+    from .models import national_table
     from .nzscore import slug
 
     index = json.loads((data_dir / "regions_index.json").read_text())
     secs = NG.all_not_runnable()
     head = {"v": 1, "version": NG.labels_version()}
-    refs = set(list_regions())
     by_vid: dict[str, list[dict]] = {}
-    national = [e["id"] for e in index if e["id"] not in refs]
-    if national and secs:
+    if index and secs:
         t = national_table()
         reg, vi = t["region"].to_numpy(), t["vi"].to_numpy()
         for s, rows in NG.stretches(t, secs):
@@ -236,18 +193,6 @@ def write_nogo(data_dir: Path, log=print) -> dict:
                 members = [int(vi[r]) for r in rows if reg[r] == name and vi[r] >= 0]
                 if members:
                     by_vid.setdefault(slug(name), []).append(nogo_record(s, members))
-    for e in index:
-        if e["id"] in refs and secs:
-            box = tuple(load_region(e["id"]).bbox_wgs84)
-            inside = [s for s in secs if _in_box(s, box)]
-            if inside:
-                f = reference_frame(e["id"], guide_regions=False)
-                idx, vi = _Index(f), f["vi"].to_numpy()
-                for s in inside:
-                    rows, _, _, problem = NG.place_section(f, idx, s)
-                    members = [int(vi[r]) for r in rows if vi[r] >= 0]
-                    if not problem and members:
-                        by_vid.setdefault(e["id"], []).append(nogo_record(s, members))
     counts = {}
     for e in index:
         recs = by_vid.get(e["id"], [])
@@ -284,11 +229,11 @@ def hydro_record(h, vi, cfg) -> dict:
 
 
 def write_hydro(data_dir: Path, log=print) -> dict:
-    """``<vid>_hydro.json`` (see ``hydro_record``) for every region in ``regions_index.json``: national regions from
-    ``data/nz/hydro.pkl`` (``hydro attach``; computed now if it is missing or stale), 5 m reference areas
-    classified on their own network. Off with ``[web] enabled = false`` in ``config/hydro.toml``."""
+    """``<vid>_hydro.json`` (see ``hydro_record``) for every region in ``regions_index.json``, from
+    ``<root>/hydro.pkl`` (``hydro attach``; computed now if it is missing or stale). Off with ``[web] enabled = false``
+    in ``config/hydro.toml``."""
     from . import hydro as H
-    from .models import national_table, reference_frame
+    from .models import national_table
     from .nzscore import slug
 
     cfg = H.load_config()
@@ -296,9 +241,8 @@ def write_hydro(data_dir: Path, log=print) -> dict:
         log("hydro: [web] enabled = false in config/hydro.toml; no <region>_hydro.json written")
         return {}
     index = json.loads((data_dir / "regions_index.json").read_text())
-    refs = set(list_regions())
     counts = {}
-    nat = [e["id"] for e in index if e["id"] not in refs]
+    nat = [e["id"] for e in index]
     if nat:
         t = national_table()
         h = H.columns(t)
@@ -308,12 +252,6 @@ def write_hydro(data_dir: Path, log=print) -> dict:
             rec = hydro_record(h.iloc[sel], t["vi"].to_numpy()[sel], cfg)
             (data_dir / f"{vid}_hydro.json").write_text(json.dumps(rec, ensure_ascii=False, separators=(",", ":")))
             counts[vid] = len(rec["r"])
-    for e in index:
-        if e["id"] in refs:
-            f = reference_frame(e["id"], guide_regions=False)
-            rec = hydro_record(H.classify(f, cfg), f["vi"].to_numpy(), cfg)
-            (data_dir / f"{e['id']}_hydro.json").write_text(json.dumps(rec, ensure_ascii=False, separators=(",", ":")))
-            counts[e["id"]] = len(rec["r"])
     log("hydro: " + ", ".join(f"{k} {v}" for k, v in counts.items()) + " flagged viewer reaches")
     return counts
 
@@ -334,8 +272,8 @@ def unpack_coords(blob: bytes, head: dict) -> list[np.ndarray]:
 
 
 def reach_lines(data_dir: Path, entry: dict) -> list[np.ndarray] | None:
-    """A region's viewer reaches as ``[[lon, lat], ...]`` arrays in viewer order (``Region.segments.c``): inline
-    in ``<vid>.json`` (5 m reference areas) or packed in ``<vid>_seg.txt``; None when the files are missing."""
+    """A region's viewer reaches as ``[[lon, lat], ...]`` arrays in viewer order (``Region.segments.c``): packed in
+    ``<vid>_seg.txt``, or inline in ``<vid>.json`` (``segments.c``); None when the files are missing."""
     import base64
 
     src = data_dir / entry.get("src", f"{entry['id']}.json")
@@ -508,7 +446,7 @@ def geology_record(g, classes: list[str]) -> dict:
 def write_geology(data_dir: Path, log=print) -> dict:
     """``<vid>_geo.json`` (``geology_record``) for every national region in ``regions_index.json``, from the rf_lith
     side table ``<root>/geology_rf.parquet`` (``geology features``; the 1 m rebuild) and the GNS unit names of
-    ``<root>/geology.gpkg``. The 5 m reference areas have no side table and get no file (the details say so)."""
+    ``<root>/geology.gpkg``."""
     import pandas as pd
 
     from . import geology as G
@@ -533,8 +471,7 @@ def write_geology(data_dir: Path, log=print) -> dict:
     simple = units["simplename"].to_numpy(object)
     classes = list(G.load_classes().index)
     index = json.loads((data_dir / "regions_index.json").read_text())
-    refs = set(list_regions())
-    nat = [e for e in index if e["id"] not in refs]
+    nat = list(index)
     if not nat:
         return {}
     t = national_table()[["gid", "region", "vi", "length_m"]]
@@ -560,9 +497,6 @@ def write_geology(data_dir: Path, log=print) -> dict:
         st = rec["stats"]
         log(f"geology: {e['id']} {st['mapped']}/{st['reaches']} reaches on the map ({st['bedrock_km']:.0f} km on "
             f"bedrock, {st['cover_km']:.0f} km on cover), {path.stat().st_size / 1e3:.0f} kB")
-    for e in index:
-        if e["id"] in refs:
-            log(f"geology: {e['id']} (5 m reference area) has no rf_lith side table; no file")
     return counts
 
 

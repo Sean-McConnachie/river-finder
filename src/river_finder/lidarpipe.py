@@ -1092,6 +1092,19 @@ def segments(d: np.ndarray, acc_m2: np.ndarray, zf: np.ndarray, transform, min_a
     return gpd.GeoDataFrame(rows, geometry=geoms, crs=country.crs())
 
 
+def hillshade(z: np.ndarray, valid: np.ndarray, cellsize: float, azimuth=315.0, altitude=45.0) -> np.ndarray:
+    """Hillshade (uint8 1-255, 0 where not ``valid``) of a DEM, light from ``azimuth`` / ``altitude`` degrees."""
+    zz = np.where(valid, z, np.nanmean(np.where(valid, z, np.nan)))
+    gy, gx = np.gradient(zz, cellsize)
+    slope = np.arctan(np.hypot(gx, gy))
+    aspect = np.arctan2(-gx, gy)
+    az, alt = np.radians(360.0 - azimuth + 90.0), np.radians(altitude)
+    hs = np.sin(alt) * np.cos(slope) + np.cos(alt) * np.sin(slope) * np.cos(az - aspect)
+    out = np.clip(hs * 255, 1, 255).astype(np.uint8)
+    out[~valid] = 0
+    return out
+
+
 # ---------------------------------------------------------------------------------------------- lakes, seams, burn
 def fill_lakes(z: np.ndarray, flat_share: np.ndarray, land: np.ndarray | None = None, min_cells: int = 4,
                rim_flat: float = 0.5, rim_mode: float = 0.4, tol: float = 0.02, min_land: float = 0.5) -> list[dict]:

@@ -100,8 +100,7 @@ run-finder settings: start from it or replace it.
 
 ```bash
 uv sync
-uv run river-finder run kaimai karangahake tutamoe   # once, ~15 min: reference-region data
-uv run river-finder nz viewer                        # region files -> data/viewer_nz/
+uv run river-finder nz viewer                        # region files -> <root>/viewer_nz/ (data/nz1m; needs the 1 m finish)
 uv run river-finder models viewer                    # per-model score files (needs the national table; optional)
 uv run river-finder web build && uv run river-finder web serve
 uv run pytest -q tests/test_webapp.py && uv run ruff check src tests

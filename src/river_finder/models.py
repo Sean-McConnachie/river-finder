@@ -5,7 +5,7 @@ Every model is one JSON *card* in ``models/<id>.json`` (committed). A card is fr
 
 - the weights: feature list, coefficients, intercept, standardisation mean/std;
 - ``pool_quantiles``: 1001 quantiles of the model's logit over every reach of 2 km2 or more in NZ,
-  so any reach (national 8 m or reference-area 5 m) gets a 0-100 national percentile;
+  so any national reach gets a 0-100 national percentile;
 - the labels it saw: ``train_sections`` (used to fit), ``test_sections`` (held out) and
   ``train_rivers`` / ``test_rivers`` (river keys "River name | region").
 
@@ -139,40 +139,8 @@ def national_table(rebuild: bool = False, log=print) -> pd.DataFrame:
             t[c] = t[c].fillna(False).astype(bool)
     if is_1m():
         log("table: 1 m rebuild: the merge's network is final (stitch, outlet_kind, truncated); no relink")
-    elif (nz_dir() / "tiles").exists() and (nz_dir() / "rec2.gpkg").exists():
-        # ``nz score`` already relinks (nz.merge_segments); this catches segments_scored.gpkg files written
-        # before it did. A second pass links nothing new.
-        from .relink import relink_table
-
-        t, lg = relink_table(t, nz_dir() / "tiles", nz_dir() / "rec2.gpkg", log=log)
-        lg.to_csv(nz_dir() / "segments_table_relink_log.csv", index=False)
     t.to_pickle(cache)
     return t
-
-
-def reference_frame(rid: str, guide_regions: bool = True) -> pd.DataFrame:
-    """A 5 m reference area's reaches in the same layout (``vi``: viewer index, reaches >= 1 km2).
-    ``guide_regions=False`` skips the guide-region lookup (it needs the national council layer)."""
-    import pyogrio
-
-    reg = load_region(rid)
-    g = pyogrio.read_dataframe(reg.data_dir() / "segments_scored.gpkg",
-                               columns=["seg_id", "down_seg", "river", "area_km2", "length_m", *_RAW,
-                                        "valley_width_m"])
-    mid = g.geometry.interpolate(0.5, normalized=True)
-    f = pd.DataFrame(g.drop(columns="geometry"))
-    f["down"] = f["down_seg"].astype(np.int64)
-    big = (f["area_km2"] >= 1.0).to_numpy()
-    f["vi"] = np.where(big, np.cumsum(big) - 1, -1)
-    f["region"] = rid
-    f = _finish(f, mid.x.to_numpy(), mid.y.to_numpy())
-    if guide_regions:
-        from .national import assign_regions
-
-        f["guide_region"] = assign_regions(mid.reset_index(drop=True))
-    else:
-        f["guide_region"] = ""
-    return f
 
 
 def features(f: pd.DataFrame, names: list[str]) -> np.ndarray:
@@ -1028,33 +996,29 @@ def write_viewer_scores(out_dir: Path, table: pd.DataFrame | None = None, log=pr
     index = json.loads((out_dir / "regions_index.json").read_text())
     cards = list_cards(data_kind())   # archived cards (another build) keep their old blobs and are not re-scored
     by_slug = {_rslug(n): n for n in FILTER_ORDER}
-    if table is None and any(e["id"] in by_slug for e in index):
-        table = national_table()   # only national regions need it; reference regions have their own frame
+    unknown = [e["id"] for e in index if e["id"] not in by_slug]
+    if unknown:
+        raise ValueError(f"scores: {', '.join(unknown)} in {out_dir / 'regions_index.json'} are not river-guide "
+                         "regions (the 5 m reference areas were retired in rf-ek5); rebuild the viewer")
+    if table is None and index:
+        table = national_table()
     if table is not None:
         table = scoring_table(table)   # ML columns for "gbm" cards (whole-NZ network)
     secs = all_sections()
     for e in index:
-        if e["id"] in by_slug:
-            sel = np.flatnonzero((table["region"] == by_slug[e["id"]]).to_numpy())
-            local = np.full(len(table), -1, dtype=np.int64)
-            local[sel] = np.arange(len(sel))
-            f = table.iloc[sel].reset_index(drop=True)
-            d = f["down"].to_numpy()
-            f["down"] = np.where(d >= 0, local[np.maximum(d, 0)], -1)   # downstream links inside the region
-            f["up"] = _upstream_main(f["down"].to_numpy(), f["area_km2"].to_numpy())
-        else:
-            f = reference_frame(e["id"])
+        sel = np.flatnonzero((table["region"] == by_slug[e["id"]]).to_numpy())
+        local = np.full(len(table), -1, dtype=np.int64)
+        local[sel] = np.arange(len(sel))
+        f = table.iloc[sel].reset_index(drop=True)
+        d = f["down"].to_numpy()
+        f["down"] = np.where(d >= 0, local[np.maximum(d, 0)], -1)   # downstream links inside the region
+        f["up"] = _upstream_main(f["down"].to_numpy(), f["area_km2"].to_numpy())
         n = int((f["vi"] >= 0).sum())
         if n != e["segments"]:
             raise ValueError(f"{e['id']}: {n} reaches here but {e['segments']} in the viewer; rebuild the viewer")
         guides = guide_mask(f, secs)
         for c in cards:
-            try:
-                blob = score_blob(c, f, guides)
-            except KeyError as err:   # a 5 m reference area has no 1 m sections for a card that reads x1_*
-                log(f"scores: {e['id']}: {c['id']} left out ({err})")
-                continue
-            (out_dir / f"{e['id']}_m_{c['id']}.txt").write_text(blob)
+            (out_dir / f"{e['id']}_m_{c['id']}.txt").write_text(score_blob(c, f, guides))
         log(f"scores: {e['id']} ({n} reaches, {len(cards)} models)")
     return cards
 

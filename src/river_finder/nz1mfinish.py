@@ -60,8 +60,7 @@ class Ctx:
     inputs: Path                          # where the national input layers come from (data/nz)
     merge: Path                           # where the merge outputs are (default: the root)
     tiles: Path                           # where the tiles are (default: <root>/tiles)
-    ref8m: Path                           # the 8 m scan, read only (comparisons): data/nz
-    refs: bool = False                    # put the 5 m reference areas in the 1 m viewer
+    ref8m: Path                           # the 8 m scan, read only (section audit): data/nz
     cv_repeats: int = 5
     cv_models: list[str] | None = None
     v5_id: str = V5_ID
@@ -228,7 +227,7 @@ def step_table(ctx: Ctx) -> dict:
 def step_viewer(ctx: Ctx) -> dict:
     from .viewer_nz import build
 
-    build(ctx.viewer, refs=None if ctx.refs else [])
+    build(ctx.viewer)
     index = json.loads((ctx.viewer / "regions_index.json").read_text())
     return {"regions": len(index), "reaches": sum(e["segments"] for e in index), "bytes": _dir_bytes(ctx.viewer)}
 
@@ -236,7 +235,7 @@ def step_viewer(ctx: Ctx) -> dict:
 def step_external(ctx: Ctx) -> dict:
     from . import external
 
-    return external.attach(ctx.viewer, refs=ctx.refs, log=ctx.log)
+    return external.attach(ctx.viewer, log=ctx.log)
 
 
 def step_hydro(ctx: Ctx) -> dict:
@@ -421,15 +420,6 @@ def step_export(ctx: Ctx) -> dict:
     return {"dir": str(out), "bytes": _dir_bytes(out)}
 
 
-def step_compare(ctx: Ctx) -> dict:
-    from .nz1mcompare import compare_references
-
-    res = compare_references(ctx.root, log=ctx.log)
-    p = ctx.analysis / "reference_compare.json"
-    p.write_text(json.dumps(res, indent=1, ensure_ascii=False, default=_json_default))
-    return {"file": str(p), "regions": {k: v.get("status") for k, v in res["regions"].items()}}
-
-
 def step_sections(ctx: Ctx) -> dict:
     from .nz1mcompare import section_audit
 
@@ -454,12 +444,13 @@ STEPS = [
          "joins.parquet"),
     Step("score", step_score, ("joins",), "nz score: regions/*/segments_scored.gpkg, model.json, candidates.csv"),
     Step("table", step_table, ("score",), "models table: segments_table.pkl (with the 1 m fields)"),
-    Step("viewer", step_viewer, ("table",), "nz viewer: <root>/viewer_nz region files, regions_index.json"),
+    Step("geology", step_geology, ("table",), "rf_lith geology side table (bed, wall, catchment shares): "
+         "geology_rf.parquet"),
+    Step("viewer", step_viewer, ("table", "geology"), "nz viewer: <root>/viewer_nz region files (the packed hard bed "
+         "from geology_rf.parquet), regions_index.json"),
     Step("external", step_external, ("viewer",), "external attach: external.pkl, <region>_x.txt, _falls.json"),
     Step("hydro", step_hydro, ("table",), "hydro attach: hydro.pkl"),
     Step("lidar", step_lidar, ("table",), "lidar coverage on the 1 m tiles: <root>/analysis/lidar"),
-    Step("geology", step_geology, ("table",), "rf_lith geology side table (bed, wall, catchment shares): "
-         "geology_rf.parquet"),
     Step("spread", step_spread, ("inputs",), "spread drops on the stored 1 m profiles (second step rule, rf-lxa.9): "
          "spread.arrow, falls1m.parquet"),
     Step("ml", step_ml, ("external", "geology", "spread"), "ml table: ml_table.pkl (with x1_*, the rf_lith and the "
@@ -472,7 +463,6 @@ STEPS = [
     Step("web", step_web, ("scores", "external", "hydro"), "web data + web build -> <root>/web (preview)"),
     Step("rain", step_rain, ("viewer",), "rain weights, zones, network, inputs -> <root>/rain, <root>/rain-inputs"),
     Step("export", step_export, ("score",), "nz export: <root>/gis"),
-    Step("compare", step_compare, ("table",), "1 m national vs the 5 m reference areas -> analysis/"),
     Step("sections", step_sections, ("table",), "section placement audit, 8 m vs 1 m -> analysis/"),
 ]
 BY_NAME = {s.name: s for s in STEPS}

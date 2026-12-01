@@ -1,16 +1,14 @@
-"""Score the national tiles: one pooled model for all of NZ, outputs per river-guide region.
+"""Score the national reaches: one pooled model for all of NZ, outputs per river-guide region.
 
-1. Merge every tile's core segments (``nz.merge_segments``), stitching downstream links across
-   tile edges and reconnecting the rest along REC2 (``relink.py``), and give each segment its
-   river-guide region (``national.assign_regions``). On the 1 m rebuild (``national.is_1m``) the merge is done
-   already: read ``reaches.parquet`` and ``joins.parquet`` (``reaches_1m``).
+1. Read the 1 m rebuild's merged network with its river-guide regions (``reaches.parquet``, ``nz1m merge``) and the
+   joins (``joins.parquet``, ``nz1mjoin``): ``reaches_1m``. (The 8 m scan's tile merge was retired in rf-ek5.)
 2. Split into one frame per region (``down_seg`` re-indexed within the region).
 3. Label known runs. For now these are the reference rivers of ``regions/*.toml``, matched by
    name *inside that reference region's box* (the same names recur elsewhere in NZ).
 4. Fit the regression on all regions pooled; compute signature and composite scores.
 5. Per region: assemble runs, Pareto layers, write ``data/nz/regions/<slug>/``
-   (``segments_scored.gpkg``, ``runs.geojson``, ``candidates.csv``), plus ``data/nz/model.json``
-   and ``data/nz/candidates.csv`` for the whole country.
+   (``segments_scored.gpkg``, ``runs.geojson``, ``candidates.csv``), plus ``<root>/model.json``
+   and ``<root>/candidates.csv`` for the whole country.
 """
 
 from __future__ import annotations
@@ -24,7 +22,7 @@ import pandas as pd
 from pyproj import Transformer
 
 from . import country, names
-from .national import FILTER_ORDER, assign_regions, nz_dir
+from .national import FILTER_ORDER, nz_dir
 from .regions import Region, list_regions, load_region
 from .scoring import FEATURES, RunParams, assemble_runs, default_ha_ramp, feature_matrix, score_regions
 
@@ -92,13 +90,10 @@ def reaches_1m(root=None, tiles=None, log=print) -> gpd.GeoDataFrame:
 def national_frames(tiles=None, log=print) -> dict[str, gpd.GeoDataFrame]:
     from .national import is_1m
 
-    if is_1m():
-        g = reaches_1m(tiles=tiles, log=log)   # regions come with the merge
-    else:
-        from .nz import merge_segments
-
-        g = merge_segments(tiles, log=log)
-        g["region"] = assign_regions(g.geometry.interpolate(0.5, normalized=True))
+    if not is_1m():
+        raise SystemExit(f"nz score: {nz_dir()} holds no network.parquet (the 1 m rebuild's merge, nz1m merge); the "
+                         "8 m scan's tile merge was retired in rf-ek5")
+    g = reaches_1m(tiles=tiles, log=log)   # regions come with the merge
     frames = {}
     for name in FILTER_ORDER:
         f = g[g["region"] == name].reset_index(drop=True)

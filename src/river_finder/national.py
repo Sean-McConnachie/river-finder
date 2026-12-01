@@ -31,7 +31,6 @@ import numpy as np
 import pandas as pd
 
 from . import country
-from .context import GEOLOGY, GEOLOGY_FIELDS, hard_rock
 from .regions import REPO_ROOT
 
 ORG = "https://services3.arcgis.com/fp1tibNcN9mbExhG/ArcGIS/rest/services"
@@ -41,6 +40,11 @@ FLOOD = f"{ORG}/NZ_Flood_Statistics_Henderson_Collins_V2_REC1_Layer_WFL1/Feature
 HIRDS = f"{ORG}/NZ_Flood_Statistics_Henderson_Collins_V2_HIRDSV3_REC1_Layer_WFL3/FeatureServer/0/query"
 COUNCILS = f"{ORG}/Regional_Council_Boundaries__gen_/FeatureServer/2/query"
 LARGE = f"{ORG}/NZ_Large_Catchments/FeatureServer/0/query"
+GEOLOGY = ("https://gis.gns.cri.nz/server/rest/services/NZL_GNS_250K_Geology_2023/"
+           "NZL_GNS_250K_geology_FeatureService_NZ/FeatureServer/55/query")
+# replith_uri: the CGI SimpleLithology URI of the representative lithology (geology.cgi_lith; added 2026-11-30)
+GEOLOGY_FIELDS = ("mapsymbol,mapname,simplename,keygrpname,rockclass,rockgroup,mainrock,lithology,absmin_ma,absmax_ma,"
+                  "replith_uri")
 
 NZTM = "EPSG:2193"   # NZ source CRS: the NIWA / Stats NZ / GNS layers are requested in NZTM2000 (``outSR``)
 REC2_FIELDS = ("nzsegment,HydroID,NextDownID,CUM_AREA,CATAREA,StreamOrde,upElev,downElev,segslpmean,Headwater,"
@@ -260,6 +264,20 @@ def fetch_floods(log=print) -> Path:
     g.to_file(out, layer="flood", driver="GPKG")
     log(f"flood: {len(g)} REC1 reaches -> {out}")
     return out
+
+
+# Rock that forms resistant caprock / bedrock gorges (the reference-region hypothesis): the old hard-rock word list.
+# It sets geology.gpkg's hard_rock flag, which the 13 terrain features read (bed_hard, upstream_hard_frac: v1-v5 and
+# the nz score regression); the rf_lith strength classes (geology.py, rf-hyg.14) replace it in v6 and on the site.
+HARD_ROCKGROUPS = {"basalt", "andesite", "dacite", "rhyolite", "ignimbrite", "greywacke", "granite",
+                   "diorite", "gabbro", "schist", "gneiss", "volcanic breccia", "lava"}
+
+
+def hard_rock(p: dict) -> int:
+    """1 when a GNS geology unit is resistant rock (volcanic, plutonic, metamorphic, greywacke, ...)."""
+    return int((p.get("rockgroup") or "").strip().lower() in HARD_ROCKGROUPS
+               or (p.get("rockclass") or "").strip().lower() in {"volcanic", "volcanic rock", "plutonic", "metamorphic"}
+               or "ignimbrite" in (p.get("lithology") or "").lower())
 
 
 def fetch_geology(log=print) -> Path:

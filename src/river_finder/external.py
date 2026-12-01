@@ -42,7 +42,6 @@ import shapely
 
 from . import country
 from .national import FILTER_ORDER, nz_dir
-from .regions import list_regions, load_region
 
 RELEASE = "2026-10-21.0"
 BUCKET = f"overturemaps-us-west-2/release/{RELEASE}"
@@ -297,9 +296,8 @@ def reach_falls(lines: gpd.GeoSeries, falls: gpd.GeoDataFrame, snap_m: float = S
     return pd.DataFrame({"falls_n": n, "falls_max_h_m": h}), out.assign(reach=reach, snap_m=d)
 
 
-def _frames(refs: bool = True):
-    """(viewer id, national region name or None, segments GeoDataFrame, viewer min area); ``refs``: also the 5 m
-    reference areas."""
+def _frames():
+    """(viewer id, national region name, segments GeoDataFrame, viewer min area) of every scored river-guide region."""
     import pyogrio
 
     from .nzscore import region_dir
@@ -309,35 +307,29 @@ def _frames(refs: bool = True):
         if p.exists():
             yield region_dir(name).name, name, pyogrio.read_dataframe(
                 p, columns=["seg_id", "area_km2", "steepest_50m_m_per_km", "knick_ratio", "grad_s"]), 2.0
-    for rid in list_regions() if refs else []:
-        p = load_region(rid).data_dir() / "segments_scored.gpkg"
-        if p.exists():
-            yield rid, None, pyogrio.read_dataframe(
-                p, columns=["seg_id", "area_km2", "steepest_50m_m_per_km", "knick_ratio", "grad_s"]), 1.0
 
 
-def attach(out_dir: Path | None = None, log=print, refs: bool = True) -> dict:
-    """Per-reach access distances and waterfalls for every national region and reference area.
+def attach(out_dir: Path | None = None, log=print) -> dict:
+    """Per-reach access distances and waterfalls for every national region.
 
-    Writes ``data/nz/external.pkl`` (national reaches, ``national_table`` row order) and, with
+    Writes ``<root>/external.pkl`` (national reaches, ``national_table`` row order) and, with
     ``out_dir``, the viewer files. Returns the waterfall check summary.
     """
     falls, access = load("waterfalls"), load("access")
     nat, checks = [], []
-    for vid, name, g, min_a in _frames(refs):
+    for vid, name, g, min_a in _frames():
         t0 = time.time()
         per, wf = reach_falls(g.geometry, falls)
         x = pd.concat([reach_access(g.geometry, access), per], axis=1)
         for c in ("area_km2", "steepest_50m_m_per_km", "knick_ratio", "grad_s"):
             x[c] = g[c].to_numpy()
-        if name is not None:
-            nat.append(x.assign(region=name, seg_id=g["seg_id"].to_numpy()))
-            checks.append(x)
+        nat.append(x.assign(region=name, seg_id=g["seg_id"].to_numpy()))
+        checks.append(x)
         if out_dir is not None:
             write_viewer(out_dir, vid, g, x, wf, min_a)
         log(f"external: {vid} {len(g)} reaches, {int((x['falls_n'] > 0).sum())} with waterfalls, "
             f"median road distance {np.median(x['d_road_m']):.0f} m ({time.time() - t0:.0f} s)")
-    if not nat:  # reference areas only (no national scan yet): viewer files are written, nothing to pool
+    if not nat:  # no scored region: nothing to pool
         return {}
     t = pd.concat(nat, ignore_index=True)
     t.drop(columns=["steepest_50m_m_per_km", "knick_ratio", "grad_s"]).to_pickle(nz_dir() / "external.pkl")

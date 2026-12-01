@@ -1,4 +1,4 @@
-"""Command-line entry point: ``river-finder <command> <region> ...``."""
+"""Command-line entry point: ``river-finder <command> ...``."""
 
 from __future__ import annotations
 
@@ -7,62 +7,7 @@ import json
 import time
 from pathlib import Path
 
-from .regions import REPO_ROOT, list_regions, load_region
-
-
-def _fetch(region, args):
-    from . import context, rec2
-    from .stac import hybrid_mosaic, mosaic
-
-    cache, d = REPO_ROOT / "data" / "_stac", region.data_dir()
-    t = time.time()
-    p = mosaic(region.dem_coarse, region.bbox_wgs84, region.bbox_nztm(8.0), 8.0, d / "dem_8m.tif", cache)
-    print(f"[{region.name}] 8 m DEM -> {p} ({time.time() - t:.0f}s)")
-    if region.lidar and region.routing_res < 8.0:
-        t, res = time.time(), region.routing_res
-        p = hybrid_mosaic(region.lidar, region.dem_coarse, region.bbox_wgs84, region.bbox_nztm(res), res,
-                          d / f"dem_{res:g}m.tif", cache)
-        print(f"[{region.name}] {res:g} m LiDAR hybrid -> {p} ({time.time() - t:.0f}s)")
-    rec2.fetch_region(region.bbox_wgs84, d)
-    context.fetch_region(region, d)
-    print(f"[{region.name}] REC2 reaches, GNS geology, NIWA flood statistics -> {d}")
-
-
-def _route(region, args):
-    from .products import run_routing
-
-    print(f"[{region.name}] routing:", json.dumps(run_routing(region)))
-
-
-def _validate(region, args):
-    from .validate import validate
-
-    s = validate(region)
-    agreement = json.dumps(s["tolerant"]["gt_5km2"])
-    print(f"[{region.name}] REC2 agreement (reaches > 5 km2, tolerant snap): {agreement}")
-    for n in s["named"]:
-        model, ref = n.get("model_km2"), n.get("rec2_km2")
-        print(f"   {n['river']:26s} {n.get('status', ''):9s} model {model} km2 vs REC2 {ref} km2")
-
-
-def _reaches(region, args):
-    from .reaches import run
-
-    t = time.time()
-    print(f"[{region.name}] reach segments -> {run(region)} ({time.time() - t:.0f}s)")
-
-
-def _score(regions, args):
-    from .scoring import score_and_write
-
-    summary = score_and_write(regions, REPO_ROOT / "data")
-    print("score:", json.dumps(summary, indent=1))
-
-
-def _export(region, args):
-    from .export import export_region
-
-    print(f"[{region.name}] GIS export -> {export_region(region)}")
+from .regions import REPO_ROOT
 
 
 def _nz(args):
@@ -74,21 +19,10 @@ def _nz(args):
         print(f"[{(time.time() - t0) / 60:6.1f} min] {m}", flush=True)
 
     tiles = [nz.Tile.parse(t) for t in args.tiles] or None
-    if args.step in ("tiles", "relink", "xsec") and national.is_1m():
-        raise SystemExit(f"nz {args.step} is the 8 m scan's; {national.nz_dir()} holds the 1 m rebuild (its tiles, "
-                         "links and sections come from nz1m tile / merge)")
     if args.step == "fetch":
         national.fetch_all(log)
-    elif args.step == "tiles":
-        nz.run_tiles(tiles, log=log)
     elif args.step == "export":
         nz.export_gis(log)
-    elif args.step == "relink":
-        _relink(args, log)
-    elif args.step == "xsec":
-        from . import xsec
-
-        xsec.run_tiles(tiles, out_dir=args.xsec_dir, keep_dem=args.keep_dem, log=log)
     elif args.step == "score":
         from .nzscore import score_national
 
@@ -97,30 +31,6 @@ def _nz(args):
         from .viewer_nz import build
 
         log(f"viewer data -> {build(args.out)}")
-
-
-def _relink(args, log):
-    import shutil
-
-    import pandas as pd
-
-    from .national import nz_dir
-    from .relink import check_network, relink_table
-
-    data = args.data or nz_dir()
-    src = args.table or data / "segments_table.pkl"
-    dst = args.table_out or src
-    t = pd.read_pickle(src)
-    fixed, lg = relink_table(t, data / "tiles", data / "rec2.gpkg", log=log)
-    for name, f in (("before", t), ("after", fixed)):
-        r = check_network(f["down"].to_numpy(), f["area_km2"].to_numpy())
-        log(f"{name}: " + json.dumps({k: v for k, v in r.items() if not k.startswith("_")}))
-    if dst == src:
-        shutil.copy2(src, src.with_name(src.stem + ".pre_relink.pkl"))
-    fixed.to_pickle(dst)
-    out_log = dst.with_name(dst.stem + "_relink_log.csv")
-    lg.to_csv(out_log, index=False)
-    log(f"relinked table -> {dst}; log -> {out_log}")
 
 
 def _models(args):
@@ -136,7 +46,7 @@ def _models(args):
 
         print(json.dumps(summary(load_research(args.labels)), indent=1, ensure_ascii=False))
         return
-    if args.step == "viewer":   # reference regions need no national table (write_viewer_scores loads it if needed)
+    if args.step == "viewer":   # write_viewer_scores loads the national table itself
         cards = M.write_viewer_scores(args.out, log=log)
         log(f"scores of {', '.join(c['id'] for c in cards) or 'no card'} -> {args.out}")
         return
@@ -352,38 +262,20 @@ def _rain(args):
         pipeline.status(cfg, log=print)
 
 
-STEPS = {"fetch": _fetch, "route": _route, "validate": _validate, "reaches": _reaches, "export": _export}
-
-
 def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(prog="river-finder", description=__doc__)
     sub = ap.add_subparsers(dest="cmd", required=True)
-    for name in [*STEPS, "score", "run"]:
-        p = sub.add_parser(name, help="all steps + score" if name == "run" else f"{name} step")
-        p.add_argument("regions", nargs="*", help=f"region names (default: all of {list_regions()})")
-    pn = sub.add_parser("nz", help="national run: fetch | tiles | score | export | viewer | relink "
-                                   "(see docs/PLAN.md)")
-    pn.add_argument("step", choices=["fetch", "tiles", "score", "viewer", "export", "relink", "xsec"],
-                    help="relink: reconnect, along REC2, reaches of the national table that stop at a tile edge "
-                         "(rf-t26.8), without re-running tiles or score; xsec: DEM cross-sections of every "
-                         "reach >= 1 km2 (8 m DEM fetched again per tile, resumable) -> data/nz/xsec/tiles/ and "
-                         "data/nz/xsec.pkl (src/river_finder/xsec.py, docs/cross-sections.md)")
-    pn.add_argument("tiles", nargs="*", help="tile ids such as x11y16 (default: every land tile)")
+    pn = sub.add_parser("nz", help="national data in the national root (config/national.toml: the 1 m rebuild): "
+                                   "fetch | score | viewer | export (the steps nz1m finish runs; docs/nz1m-finish.md)")
+    pn.add_argument("step", choices=["fetch", "score", "viewer", "export"],
+                    help="fetch: the national layers (REC2, floods, geology, councils) into the root; score: nz score "
+                         "on the merged 1 m network (= nz1m finish --steps score); viewer: the web app's region "
+                         "data files; export: the GIS export <root>/gis/")
+    pn.add_argument("tiles", nargs="*", help="score: only the reaches of these 32 km tiles, ids such as q11y15 "
+                                             "(default: all)")
     pn.add_argument("-o", "--out", type=Path, default=None,
                     help="viewer: output directory for the web app's region data files (default: data/viewer_nz "
                          "for data/nz, else <root>/viewer_nz)")
-    pn.add_argument("--data", type=Path, default=None,
-                    help="relink: national data directory with tiles/, rec2.gpkg and segments_table.pkl "
-                         "(default data/nz)")
-    pn.add_argument("--table", type=Path, default=None,
-                    help="relink: table to read (default <data>/segments_table.pkl)")
-    pn.add_argument("--xsec-dir", type=Path, default=None,
-                    help="xsec: output directory (default data/nz/xsec; the merged table goes next to it as "
-                         "<dir>.pkl)")
-    pn.add_argument("--keep-dem", action="store_true", help="xsec: keep each tile's 8 m DEM in <xsec-dir>/dem/")
-    pn.add_argument("--table-out", type=Path, default=None,
-                    help="relink: where to write the relinked table (default: replace --table, keeping the old one "
-                         "as <name>.pre_relink.pkl); the link log goes next to it as <name>_relink_log.csv")
     pm = sub.add_parser("models", help="model registry: table | checkpoint | baseline | import | split | "
                                        "train | evaluate | viewer (see src/river_finder/models.py)")
     pm.add_argument("step", choices=["table", "checkpoint", "baseline", "import", "split", "train", "evaluate",
@@ -453,10 +345,10 @@ def main(argv: list[str] | None = None) -> None:
     pq.add_argument("step", choices=["plan", "tile", "check", "lakes", "merge", "outlets", "finish", "switch",
                                      "status"],
                     help="finish: everything downstream of the merge into the root, resumable (joins, nz score, "
-                         "models table, viewer, external, hydro, lidar, rf_lith geology, spread drops, ml table + CV + "
-                         "cards v5 and v6, scores, web data, "
-                         "rain inputs, GIS, reference comparison, section audit; docs/nz1m-finish.md); status: the "
-                         "finish steps done; switch: point config/national.toml at the root (--back: at data/nz)")
+                         "models table, rf_lith geology, viewer, external, hydro, lidar, spread drops, ml table + CV + "
+                         "cards v5 and v6, scores, web data, rain inputs, GIS, section audit; docs/nz1m-finish.md); "
+                         "status: the finish steps done; switch: point config/national.toml at the root (--back: at "
+                         "data/nz)")
     pq.add_argument("tiles", nargs="*", help="32 km tile ids such as q11y15 (a quarter of x05y07); lakes: survey "
                                              "or build, then the tiles or windows")
     pq.add_argument("--out", type=Path, default=None, help="merge: output directory (default: the root)")
@@ -477,7 +369,6 @@ def main(argv: list[str] | None = None) -> None:
     pq.add_argument("--v5-recipe", default="gbm_xsec", help="finish v5: model-zoo recipe")
     pq.add_argument("--v6-id", default="v6", help="finish v6: card id")
     pq.add_argument("--v6-recipe", default="gbm_xsec_geo2", help="finish v6: model-zoo recipe")
-    pq.add_argument("--refs", action="store_true", help="finish viewer: keep the 5 m reference areas in the viewer")
     pq.add_argument("--web-only", nargs="*", default=None, help="finish web: only these web data steps")
     pq.add_argument("--back", action="store_true", help="switch: back to data/nz")
     pq.add_argument("--ref8m", type=Path, default=None,
@@ -628,14 +519,6 @@ def main(argv: list[str] | None = None) -> None:
                     help="national data directory with tiles/ and segments_table.pkl (default: paths.nz_data in "
                          "config/rainfall.toml, i.e. data/nz)")
     pr.add_argument("--config", type=Path, default=None, help="rainfall config (default config/rainfall.toml)")
-    pc = sub.add_parser("xsec", help="DEM cross-sections of a reference area's reaches -> data/<region>/xsec_<dem>.pkl "
-                                     "(src/river_finder/xsec.py, docs/cross-sections.md)")
-    pc.add_argument("regions", nargs="*", help=f"region names (default: all of {list_regions()})")
-    pc.add_argument("--dem", choices=["8m", "5m", "both"], default="8m",
-                    help="8m: the contour DEM the national run uses (what the ML features read); 5m: the LiDAR-derived "
-                         "routing DEM, for the resolution comparison")
-    pc.add_argument("--xsec-dir", type=Path, default=None,
-                    help="write <dir>/<region>_xsec_<dem>.pkl instead of data/<region>/xsec_<dem>.pkl")
     p1 = sub.add_parser("xsec1m", help="1 m LiDAR cross-sections (rf-lxa.4): tiles (sections of national tiles' "
                                        "LiDAR reaches >= 2 km2, resumable) | merge | check (re-centring against the "
                                        "1 m channel, bench sub-area) | study (feature separation, CV, LORO) | select "
@@ -649,7 +532,7 @@ def main(argv: list[str] | None = None) -> None:
     p1.add_argument("--threads", type=int, default=32, help="tiles: read threads")
     p1.add_argument("--repeats", type=int, default=10, help="study: CV repeats")
     for name, p in sub.choices.items():
-        if name in ("score", "run", "nz", "models", "ml"):
+        if name in ("nz", "models", "ml"):
             p.add_argument("--maf-correction", choices=["on", "off"], default=None,
                            help="mean annual flood sanity correction (refill unmatched reaches, cap at the gauge "
                                 "envelope; src/river_finder/maf.py): overrides [correction] apply in "
@@ -729,7 +612,7 @@ def main(argv: list[str] | None = None) -> None:
                          inputs=args.inputs, ref8m=args.ref8m, models_dir=args.models_dir, log=log,
                          cv_repeats=args.repeats,
                          cv_models=args.cv_models, v5_id=args.v5_id, v5_recipe=args.v5_recipe, v6_id=args.v6_id,
-                         v6_recipe=args.v6_recipe, refs=args.refs, web_steps=args.web_only)
+                         v6_recipe=args.v6_recipe, web_steps=args.web_only)
         else:
             from . import nz1mcheck
 
@@ -823,24 +706,6 @@ def main(argv: list[str] | None = None) -> None:
         else:
             xsec1mstudy.study(repeats=args.repeats)
         return
-    regions = [load_region(n) for n in (args.regions or list_regions())]
-
-    if args.cmd == "xsec":
-        from . import xsec
-
-        for r in regions:
-            for dem in (("8m", "5m") if args.dem == "both" else (args.dem,)):
-                xsec.run_region(r, dem=dem, out_dir=args.xsec_dir)
-        return
-    if args.cmd == "score":
-        _score(regions, args)
-        return
-    steps = list(STEPS) if args.cmd == "run" else [args.cmd]
-    for r in regions:
-        for s in steps:
-            STEPS[s](r, args)
-    if args.cmd == "run":   # the web app's data files for these regions: river-finder nz viewer
-        _score(regions, args)
 
 
 if __name__ == "__main__":

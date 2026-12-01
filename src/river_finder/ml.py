@@ -59,7 +59,6 @@ from . import country, names
 from . import geology as GEO
 from . import reachtype as RT
 from . import steprule as SR
-from . import xsec as XS
 from . import xsec1m as X1
 from .models import (
     MODELS_DIR,
@@ -75,7 +74,7 @@ from .models import (
     save_card,
     section_dict,
 )
-from .national import data_kind, is_1m, nz_dir
+from .national import data_kind, nz_dir
 from .scoring import FEATURES, _standardise, logistic_fit
 
 CV_DIR = MODELS_DIR / "cv"          # CV results on the 8 m scan
@@ -231,14 +230,11 @@ def ml_table(rebuild: bool = False, log=print) -> pd.DataFrame:
             t[c] = np.nan
     rt = RT.classify_frame(t)
     t = pd.concat([t, rt], axis=1)
-    if is_1m():
-        j = join_x1(t, log=log)
-        if j is None:
-            log(f"ml: no {x1_path()}; the 1 m section features (x1_*) are left out")
-        else:
-            t = j
-    elif not XS.join(t, log=log):
-        log(f"ml: no {XS.national_table_path()}; the cross-section features (xs_*) are left out")
+    j = join_x1(t, log=log)
+    if j is None:
+        log(f"ml: no {x1_path()}; the 1 m section features (x1_*) are left out")
+    else:
+        t = j
     j = join_geology_rf(t, log=log)
     if j is None:
         log(f"ml: no {geology_rf_path()}; the rf_lith geology features are left out (`river-finder geology "
@@ -257,19 +253,14 @@ def ml_table(rebuild: bool = False, log=print) -> pd.DataFrame:
 
 
 def sync_xsec(t: pd.DataFrame, log=print) -> pd.DataFrame:
-    """Cross-section columns of a cached table: joined when the table predates ``data/nz/xsec.pkl``, and the
-    derived ones (constriction, stream power, flood hydraulics) recomputed, because they read the MAF that
-    ``sync_maf`` may have changed. The 1 m rebuild's ``x1_*`` (``x1.arrow``) the same way. In place; returns ``t``."""
+    """The 1 m section columns of a cached table: joined from ``x1.arrow`` when the table predates it, and the flood
+    hydraulics recomputed (``xsec1m.derive``), because they read the MAF that ``sync_maf`` may have changed. In place
+    when they are there; returns the table."""
     if "x1_n" in t.columns:
         X1.derive(t)
-    elif "xs_n" in t.columns:
-        XS.derive(t)
-    elif is_1m():
-        j = join_x1(t, log=log)
-        return t if j is None else j
-    elif XS.national_table_path().exists():
-        XS.join(t, log=log)
-    return t
+        return t
+    j = join_x1(t, log=log)
+    return t if j is None else j
 
 
 def geology_rf_path(root: Path | None = None) -> Path:
@@ -384,27 +375,22 @@ def add_geology(t: pd.DataFrame) -> pd.DataFrame:
 def enrich(f: pd.DataFrame, xsec: bool = False, geology: bool = False, steps: bool = False) -> pd.DataFrame:
     """The columns the extended features need (geology, karst, reach type and confinement) for any reach
     frame with ``down``, ``x``, ``y``, ``area_km2``, ``grad_s``, ``maf_m3s`` and ``valley_width_m``:
-    a national region, a 5 m reference area or the national table. A frame that has them already is
+    a national region or the national table. A frame that has them already is
     returned unchanged. Karst share upstream only sees the frame's own network, so score national reaches
     from ``ml_table`` (whole-NZ network) rather than from a cut-out region.
 
-    With ``xsec``, a frame without the cross-section columns gets them from the stored table (``xsec.join``:
-    national reaches by ``gid``, a reference area from its ``xsec_8m.pkl``); a frame with them keeps them.
-    ``xsec="1m"``: the 1 m rebuild's ``x1_*`` (``x1.arrow``, by ``gid``). With ``geology``, a frame without the
+    With ``xsec="1m"`` (``sections_of``), a frame without the 1 m section columns gets the rebuild's ``x1_*``
+    (``x1.arrow``, by ``gid``); a frame with them keeps them. With ``geology``, a frame without the
     rf_lith columns (``RF_COLS``) gets them from the side table (``<root>/geology_rf.parquet``, by ``gid``); with
     ``steps``, a frame without the spread-drop columns (``steprule.SIDE_COLS``) from ``<root>/falls1m.parquet``."""
     need_geo = any(c not in f for c in GEO_COLS)
     need_rt = "confinement_ratio" not in f or "style" not in f
-    need_xs = xsec in (True, "8m") and "xs_n" not in f
     need_x1 = xsec == "1m" and "x1_n" not in f
     need_rf = geology and any(c not in f for c in RF_COLS)
     need_sp = steps and any(c not in f for c in SR.SIDE_COLS)
-    if not need_geo and not need_rt and not need_xs and not need_x1 and not need_rf and not need_sp:
+    if not need_geo and not need_rt and not need_x1 and not need_rf and not need_sp:
         return f
     f = f.copy()
-    if need_xs and not XS.join(f):
-        raise KeyError("no cross-section table for this frame: run `river-finder nz xsec` (national) or "
-                       "`river-finder xsec <region>` (docs/cross-sections.md)")
     if need_x1:
         j = join_x1(f)
         if j is None:
@@ -451,30 +437,6 @@ EXTRA: dict[str, tuple] = {
     "falls_h": (lambda g: g["falls_max_h_m"].fillna(0).clip(0, 200), "Tallest OSM waterfall on the reach, m", "osm"),
     "rapids": (lambda g: np.log1p(g["rapids_n"].fillna(0)), "OSM rapids within 150 m of the reach midpoint, log",
                "osm"),
-    # cross-sections on the 8 m DEM (xsec.py, docs/cross-sections.md); a reach with none counts as wide open
-    "xs_w10": (lambda g: np.log10(g["xs_w10_med"].fillna(1000.0).clip(8, 1000)),
-               "Cross-section width 10 m above the channel bottom (median of sections every 50 m, 8 m DEM), log10 m",
-               "xsec"),
-    "xs_w20": (lambda g: np.log10(g["xs_w20_med"].fillna(1000.0).clip(8, 1000)),
-               "Cross-section width 20 m above the channel bottom (median of sections), log10 m", "xsec"),
-    "xs_wall": (lambda g: g["xs_gorge_lo_med"].fillna(0.0).clip(0, 300),
-                "Lower valley wall: the lower side's highest ground within 150 m of the channel, m (median of "
-                "sections)", "xsec"),
-    "xs_h2a": (lambda g: np.log10(g["xs_gorge_lo_med"].fillna(0.0).clip(0.5, 300)
-                                  / np.sqrt(g["xs_a20_med"].fillna(20000.0).clip(50, 20000))),
-               "Cross-sectional height-to-area: lower wall height / sqrt(flow area at the 20 m stage), log10",
-               "xsec"),
-    "xs_pinch": (lambda g: np.log10((g["xs_w20_min"] / g["xs_w20_med"]).fillna(1.0).clip(0.05, 1.0)),
-                 "Constriction index: narrowest section's width / the reach's median width, both at the 20 m stage, "
-                 "log10 (0 = no pinch point)", "xsec"),
-    "xs_omega10": (lambda g: np.log10(g["xs_omega10_wm2"].fillna(0.1).clip(0.1, 1e5)),
-                   "Unit stream power at the mean annual flood over the 10 m-stage width, rho g Q S / w10, log10 W/m2",
-                   "xsec"),
-    "xs_vel": (lambda g: np.log10(g["xs_v_q"].fillna(0.1).clip(0.05, 20)),
-               "Mean velocity at the mean annual flood, Q / A on the median section (Manning stage, n = 0.045; mostly "
-               "below what the 8 m DEM resolves), log10 m/s", "xsec"),
-    "xs_omega_q": (lambda g: np.log10(g["xs_omega_q"].fillna(0.1).clip(0.1, 1e5)),
-                   "Unit stream power at the mean annual flood over the Manning flood width, log10 W/m2", "xsec"),
     # 1 m LiDAR sections of the rebuild (x1.arrow; the rf-lxa.4 keep list, docs/cross-sections-1m.md). Fills: what a
     # reach without kept sections (under 1 km2, all dropped) reads, as in xsec1mstudy
     "x1_w10": (lambda g: _log10(g["x1_w10_med"], 2, 1000, 1000), "Width at the 10 m stage (2 m DEM beyond 150 m), "
@@ -538,14 +500,10 @@ CATEGORICAL = {"rockclass": "GNS rock class at the reach midpoint", "rockgroup":
 BASE = list(FEATURES)
 TERRAIN = ["valley_w", "confine", "karst_bed", "karst_up", "rock_age"]
 OSM = ["falls", "falls_h", "rapids"]
-XSEC8 = ["xs_w10", "xs_w20", "xs_wall", "xs_h2a", "xs_pinch", "xs_omega10"]   # what the 8 m DEM resolves
-XSEC8_HYD = ["xs_vel", "xs_omega_q"]   # Manning flood hydraulics; in the registry, not in a recipe (see the doc)
-XSEC8_ALL = XSEC8 + XSEC8_HYD
 # the 1 m rebuild's keep list (docs/cross-sections-1m.md, "Verdict and keep list"): valley, shape, banks, roughness
 XSEC = ["x1_w10", "x1_w20", "x1_wall", "x1_vf", "x1_b", "x1_ffbf", "x1_bank", "x1_steep", "x1_rough", "x1_dropconc"]
 XSEC_HYD = ["x1_vel"]                  # in the registry, not in a recipe
 XSEC1M_ALL = XSEC + XSEC_HYD
-XSEC_ALL = XSEC8_ALL + XSEC1M_ALL      # every section feature, either build
 # the rf_lith geology (geology.FEATURES_RF + rf_lith): what replaces the NZ-legend inputs in a transferable recipe
 GEO_RF = list(GEO.FEATURES_RF)
 RF_SWAP = {"hard_up": "hard_up_s4", "bed_hard": "bed_strength", "karst_bed": "bed_karst", "karst_up": "karst_up_rf"}
@@ -577,23 +535,20 @@ def uses_rf(names) -> bool:
 
 
 def sections_of(features) -> str | bool:
-    """Which stored sections a feature list reads: ``"1m"`` (``x1_*``), ``"8m"`` (``xs_*``) or False."""
-    if any(f in XSEC1M_ALL for f in features):
-        return "1m"
-    return "8m" if any(f in XSEC8_ALL for f in features) else False
+    """Which stored sections a feature list reads: ``"1m"`` (the rebuild's ``x1_*``) or False."""
+    return "1m" if any(f in XSEC1M_ALL for f in features) else False
 
 
 def available(t: pd.DataFrame, spec) -> bool:
-    """Whether ``t`` has what ``spec``'s features read: the 8 m ``xs_*`` or the 1 m ``x1_*`` section columns, the
-    rf_lith side-table columns (``RF_COLS``) and the spread-drop ones (``steprule.SIDE_COLS``)."""
+    """Whether ``t`` has what ``spec``'s features read: the 1 m ``x1_*`` section columns, the rf_lith side-table
+    columns (``RF_COLS``) and the spread-drop ones (``steprule.SIDE_COLS``)."""
     if uses_rf(spec.features + spec.categorical) and not all(c in t.columns for c in RF_COLS):
         return False
     if uses_spread(spec.features) and not all(c in t.columns for c in SR.SIDE_COLS):
         return False
     if any(f in STEPS1M_OLD for f in spec.features) and not {"steps_n", "step_max_m"} <= set(t.columns):
         return False      # the step rule's fields: the 1 m rebuild only
-    need = sections_of(spec.features)
-    return not need or ("x1_n" if need == "1m" else "xs_n") in t.columns
+    return not sections_of(spec.features) or "x1_n" in t.columns
 
 
 def describe(name: str) -> str:
@@ -667,15 +622,6 @@ ZOO = [
     Spec("logit_xsec", "logistic", "Logistic, all features + 1 m sections", BASE + TERRAIN + OSM + ROCK_ONEHOT + XSEC,
          description="logit_plus + the gbm_xsec 1 m section features. A linear model cannot form width-to-flood "
                      "or wall-to-width ratios itself, so explicit section features help it more than LightGBM."),
-    Spec("gbm_xsec8", "gbm", "LightGBM, terrain + geology + 8 m cross-sections", BASE + TERRAIN + XSEC8,
-         ["rockclass", "rockgroup"],
-         description="gbm_terrain + 8 m DEM cross-sections: width at 10 and 20 m stages, lower wall height, "
-                     "cross-sectional height-to-area, constriction (pinch points) and unit stream power over the "
-                     "10 m-stage width. The 8 m scan only (gbm_xsec before the 1 m rebuild)."),
-    Spec("logit_xsec8", "logistic", "Logistic, all features + 8 m cross-sections",
-         BASE + TERRAIN + OSM + ROCK_ONEHOT + XSEC8,
-         description="logit_plus + the gbm_xsec8 cross-section features. The 8 m scan only (logit_xsec before the "
-                     "1 m rebuild)."),
     Spec("gbm_xy", "gbm", "LightGBM, all + coordinates", BASE + TERRAIN + OSM + ["x_km", "y_km"],
          ["rockclass", "rockgroup"],
          description="gbm_osm + NZTM coordinates. Here to show how much location alone inflates CV; compare its "
@@ -1013,8 +959,8 @@ def run(log=print, specs: list[Spec] = ZOO, repeats: int = REPEATS) -> dict:
     t = ml_table(log=log)
     skip = [s.id for s in specs if not available(t, s)]
     if skip:
-        log(f"cv: {', '.join(skip)} left out: no section or rf_lith columns for them (8 m: `river-finder nz xsec`, "
-            f"then `ml table`; the x1_* and the rf_lith side table exist on the 1 m rebuild only)")
+        log(f"cv: {', '.join(skip)} left out: no section, rf_lith or spread-drop columns for them (the x1_*, the "
+            f"rf_lith and the spread-drop side tables exist on the 1 m rebuild only)")
         specs = [s for s in specs if s.id not in skip]
     L = labels(t)
     log(f"labels: {int(L.pos.sum())} positive reaches ({len(set(L.river[L.pos]))} rivers), "

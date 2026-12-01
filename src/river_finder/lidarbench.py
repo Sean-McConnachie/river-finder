@@ -362,8 +362,54 @@ def trace(d: np.ndarray, acc: np.ndarray, tf, p0, p1, search_m: float = 150.0, m
     return np.asarray(path[:best + 1], np.int64), bd
 
 
+def _lines(geom):
+    return [geom["coordinates"]] if geom["type"] == "LineString" else geom["coordinates"]
+
+
+def _point_upstream(line, down_xy, dist):
+    """Walk ``dist`` metres upstream along ``line`` from its downstream end."""
+    pts = line if math.dist(line[-1], down_xy) <= math.dist(line[0], down_xy) else line[::-1]
+    pts = pts[::-1]  # now ordered downstream -> upstream
+    remaining = dist
+    for (x0, y0), (x1, y1) in zip(pts, pts[1:], strict=False):
+        seg = math.hypot(x1 - x0, y1 - y0)
+        if seg >= remaining:
+            f = remaining / seg
+            return x0 + f * (x1 - x0), y0 + f * (y1 - y0)
+        remaining -= seg
+    return pts[-1]
+
+
+def sample_max(area, transform, x, y, radius_cells):
+    """The largest area within ``radius_cells`` of the cell at (x, y) (NaN off the grid or with no finite value)."""
+    from rasterio.transform import rowcol
+
+    r, c = rowcol(transform, x, y)
+    r0, r1 = max(r - radius_cells, 0), min(r + radius_cells + 1, area.shape[0])
+    c0, c1 = max(c - radius_cells, 0), min(c + radius_cells + 1, area.shape[1])
+    if r0 >= r1 or c0 >= c1:
+        return math.nan
+    win = area[r0:r1, c0:c1]
+    return float(np.nanmax(win)) if np.isfinite(win).any() else math.nan
+
+
+def snap_tolerant(area, transform, x, y, target_km2, radii_m=(32, 64, 128, 256)):
+    """Grow the search radius until a cell carrying >= half the REC2 area is found.
+
+    Measures catchment-area agreement independently of small channel-position offsets (REC2
+    lines and our contour-DEM channels can sit 100-300 m apart on low-relief floodplains).
+    Returns (model_km2, radius_used_m).
+    """
+    v = math.nan
+    for rad in radii_m:
+        v = sample_max(area, transform, x, y, max(1, round(rad / transform.a)))
+        if math.isfinite(v) and v >= 0.5 * target_km2:
+            return v, rad
+    return v, radii_m[-1]
+
+
 class _Km2:
-    """km2 view of an m2 accumulation grid for ``validate.sample_max`` (no full-size copy)."""
+    """km2 view of an m2 accumulation grid for ``sample_max`` (no full-size copy)."""
 
     def __init__(self, acc_m2):
         self.a = acc_m2
@@ -375,9 +421,7 @@ class _Km2:
 
 def rec2_check(area_km2: np.ndarray, tf, rec2, boxes: dict, min_km2: float = 1.0) -> pd.DataFrame:
     """REC2 cumulative area against the modelled area 100 m above each REC2 reach's down end (strict: max within
-    32 m; tolerant: growing radius until half the REC2 area is found, as ``validate.py``)."""
-    from .validate import _lines, _point_upstream, sample_max, snap_tolerant
-
+    32 m; tolerant: growing radius until half the REC2 area is found, as the retired per-region ``validate.py``)."""
     rows = []
     shp = area_km2.shape
     x0, y1 = tf.c, tf.f
@@ -408,7 +452,7 @@ def product_sizes(d, acc, zf, tf, seg, od: Path) -> dict:
     import rasterio
 
     from .areacode import encode_area
-    from .products import hillshade
+    from .lidarpipe import hillshade
 
     core = _tile().core
     r0, c0 = int(round((tf.f - core[3]) / tf.a)), int(round((core[0] - tf.c) / tf.a))

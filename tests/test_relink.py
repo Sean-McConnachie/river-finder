@@ -1,15 +1,12 @@
-"""Reconnecting national reaches that stop at a tile edge or a lake (relink.py, rf-t26.8)."""
+"""Reconnecting national reaches that stop at a tile edge or a lake along REC2 (relink.py, rf-t26.8; the 1 m merge's
+last fallback)."""
 
 import geopandas as gpd
 import numpy as np
-import pandas as pd
-import rasterio
 import shapely
-from rasterio.transform import from_origin
 from shapely.geometry import LineString
 
-from river_finder import nz
-from river_finder.relink import Rec2Graph, check_network, relink_outlets, relink_table, roots, tile_local_km2
+from river_finder.relink import Rec2Graph, accumulate, relink_outlets, roots, upstream_order
 
 # Our reaches: name -> (line, area km2, downstream name or None, left its tile's core, tile).
 # 1. Tile edge at x = 1000: A's river ends at (1010, 0); B routed it 60 m north, so the 24 m stitch found
@@ -101,11 +98,11 @@ def test_relinks_across_tile_edge_lake_and_flat_valley():
     changed = np.flatnonzero(new != down)
     assert set(changed) == {pos["a2"], pos["c1"], pos["e1"]}
     assert (log["status"] == "linked").sum() == 3
-    r = check_network(new, np.array([SEGS[k][1] for k in names]))
-    assert r["in_cycles"] == 0 and r["reach_no_outlet"] == 0 and r["decreases"] == 0
+    _, down_, area, *_ = _network(names)
+    assert len(upstream_order(new)) == len(new) and (roots(new) >= 0).all()   # no cycle, every reach has an outlet
+    assert not (area[np.maximum(new, 0)] < area * 0.99)[new >= 0].any()     # no area decrease downstream
     # pixel local areas summed down the new network give every reach its area_km2
-    pos_, down_, area, *_ = _network(names)
-    acc = check_network(new, area, _local_km2(names, down_, area))["_summed_local_km2"]
+    acc = accumulate(new, _local_km2(names, down_, area))
     for k in ("b0", "b2", "d1", "f2"):
         assert abs(acc[pos[k]] - SEGS[k][1]) < 0.25
 
@@ -153,79 +150,4 @@ def test_no_cycle_when_two_outlets_point_into_each_other():
     assert new[pos["p1"]] == pos["q0"]
     assert new[pos["q1"]] == -1
     assert log.set_index("row").loc[pos["q1"], "status"] == "would make a cycle"
-    assert (roots(new) >= 0).all()
-    assert check_network(new, area)["in_cycles"] == 0
-
-
-def _write_tiles(tmp_path, names):
-    """Each tile's segments_core.gpkg, and a local_catchment_core.tif (100 m cells, 0.01 km2) holding as
-    many cells of each reach's gid as its pixel local area."""
-    tiles = tmp_path / "tiles"
-    lines = {k: LineString(SEGS[k][0]) for k in names}
-    gid = {k: (1 if SEGS[k][4] == "A" else 2) * 1_000_000 + i for i, k in enumerate(names)}
-    _, down, area, *_ = _network(names)
-    loc = dict(zip(names, _local_km2(names, down, area), strict=True))
-    for tile in ("A", "B"):
-        ks = [k for k in names if SEGS[k][4] == tile]
-        d = tiles / tile
-        d.mkdir(parents=True)
-        cells = np.concatenate([np.full(round(loc[k] / 0.01), gid[k], dtype=np.int64) for k in ks])
-        lc = np.full(200 * 200, -1, dtype=np.int64)
-        lc[:len(cells)] = cells
-        with rasterio.open(d / "local_catchment_core.tif", "w", driver="GTiff", width=200, height=200, count=1,
-                           dtype="int64", nodata=-1, crs="EPSG:2193",
-                           transform=from_origin(0, 60000, 100, 100)) as dst:
-            dst.write(lc.reshape(200, 200), 1)
-        gpd.GeoDataFrame({"gid": [gid[k] for k in ks], "end_x": [SEGS[k][0][-1][0] for k in ks],
-                          "end_y": [SEGS[k][0][-1][1] for k in ks], "exits_core": [SEGS[k][3] for k in ks],
-                          "length_m": [lines[k].length for k in ks]},
-                         geometry=[lines[k] for k in ks], crs="EPSG:2193").to_file(d / "segments_core.gpkg")
-    _rec2().to_file(tmp_path / "rec2.gpkg")
-    return gid
-
-
-def test_relink_table_keeps_rows_and_columns(tmp_path):
-    names = list(SEGS)
-    gid = _write_tiles(tmp_path, names)
-    rng = np.random.default_rng(1)
-    order = [names[i] for i in rng.permutation(len(names))]        # table order differs from the tiles'
-    pos = {k: i for i, k in enumerate(order)}
-    t = pd.DataFrame({
-        "seg_id": np.arange(len(order)), "gid": [gid[k] for k in order],
-        "down_gid": [gid[SEGS[k][2]] if SEGS[k][2] else -1 for k in order],
-        "down": [pos[SEGS[k][2]] if SEGS[k][2] else -1 for k in order],
-        "area_km2": [SEGS[k][1] for k in order], "river": order, "vi": np.arange(len(order))[::-1],
-        "up": -1})
-    loc = tile_local_km2(tmp_path / "tiles", t["gid"].to_numpy())
-    _, down, area, *_ = _network(names)
-    want = dict(zip(names, _local_km2(names, down, area), strict=True))
-    assert np.allclose(loc, [want[k] for k in order])
-    fixed, log = relink_table(t, tmp_path / "tiles", tmp_path / "rec2.gpkg", log=lambda m: None)
-    same = [c for c in t.columns if c not in ("down", "down_gid", "up")]
-    pd.testing.assert_frame_equal(fixed[same], t[same])
-    assert list(fixed.index) == list(t.index)
-    d = fixed["down"].to_numpy()
-    assert d[pos["a2"]] == pos["b0"] and d[pos["c1"]] == pos["d0"] and d[pos["e1"]] == pos["f0"]
-    assert (fixed["down_gid"].to_numpy() == np.where(d >= 0, fixed["gid"].to_numpy()[np.maximum(d, 0)], -1)).all()
-    assert fixed["up"].to_numpy()[pos["b0"]] == pos["a2"]
-    assert set(log.loc[log["status"] == "linked", "gid"]) == {gid["a2"], gid["c1"], gid["e1"]}
-    # a second pass links nothing new
-    again, _ = relink_table(fixed, tmp_path / "tiles", tmp_path / "rec2.gpkg", log=lambda m: None)
-    assert (again["down"].to_numpy() == d).all()
-
-    # nz.merge_segments' relink (the rebuild path) makes the same links in gid terms
-    g = pd.concat([gpd.read_file(tmp_path / "tiles" / k / "segments_core.gpkg") for k in ("A", "B")],
-                  ignore_index=True)
-    gd = {gid[k]: (gid[SEGS[k][2]] if SEGS[k][2] else -1) for k in names}
-    g["down_gid"] = g["gid"].map(gd)
-    g["area_km2"] = g["gid"].map({gid[k]: SEGS[k][1] for k in names})
-    g["river"] = ""
-    g = gpd.GeoDataFrame(g, geometry="geometry", crs="EPSG:2193")
-    old = nz.nz_dir
-    nz.nz_dir = lambda: tmp_path
-    try:
-        nz._relink(g, log=lambda m: None)
-    finally:
-        nz.nz_dir = old
-    assert dict(zip(g["gid"], g["down_gid"], strict=True)) == dict(zip(fixed["gid"], fixed["down_gid"], strict=True))
-    assert (tmp_path / "relink_log.csv").exists()
+    assert (roots(new) >= 0).all() and len(upstream_order(new)) == len(new)

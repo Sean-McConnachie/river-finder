@@ -1,6 +1,6 @@
 """Phases 6-8: feature stack, reference signature, composite score, regression, run assembly.
 
-Everything works on the reach segments from ``reaches.py`` (about 250 m each).
+Everything works on the national reaches (``nzscore``: the 1 m rebuild's ``reaches.parquet`` with its joins).
 
 Labels
 ------
@@ -131,18 +131,10 @@ def feature_matrix(g: pd.DataFrame, names: list[str] | None = None) -> tuple[np.
     return np.nan_to_num(X, nan=0.0), names
 
 
-def label(g: pd.DataFrame, region, label_min_area_km2: float = 2.0, label_min_gradient: float = 10.0):
-    """Return (y, holdout) arrays: y=1 known run, 0 other; holdout=True for unlisted reference rivers.
-    A ``region`` with a ``labels(g)`` method (the national labeller) supplies its own."""
-    if hasattr(region, "labels"):
-        return region.labels(g, label_min_area_km2, label_min_gradient)
-    listed = {r.river for r in region.known_runs if r.status == "listed"}
-    unlisted = {r.river for r in region.known_runs if r.status != "listed"}
-    on_listed = g["river"].isin(listed).to_numpy()
-    sized = (g["area_km2"] >= label_min_area_km2).to_numpy() & (g["grad_s"] >= label_min_gradient).to_numpy()
-    y = (on_listed & sized).astype(int)
-    holdout = g["river"].isin(unlisted).to_numpy()
-    return y, holdout
+def label(g: pd.DataFrame, labeller, label_min_area_km2: float = 2.0, label_min_gradient: float = 10.0):
+    """Return (y, holdout) arrays: y=1 known run, 0 other; holdout=True for unlisted reference rivers, from the
+    labeller's ``labels(g, ...)`` (``nzscore.NationalLabels``)."""
+    return labeller.labels(g, label_min_area_km2, label_min_gradient)
 
 
 # ---------------------------------------------------------------------------- models
@@ -386,52 +378,3 @@ def score_regions(frames: dict[str, gpd.GeoDataFrame], regions: dict, l2: float 
 
 def model_json(m: ModelResult) -> str:
     return json.dumps(m.__dict__, indent=2)
-
-
-def score_and_write(regions: list, data_root, params: RunParams | None = None) -> dict:
-    """Score all regions together (pooled regression) and write per-region outputs:
-    ``segments_scored.gpkg``, ``runs.geojson``, ``candidates.csv``; plus ``data/model.json``."""
-    from pathlib import Path
-
-    params = params or RunParams()
-    data_root = Path(data_root)
-    frames = {r.name: gpd.read_file(r.data_dir() / "segments.gpkg") for r in regions}
-    ha_defaults = {m: default_ha_ramp(list(frames.values()), m) for m in ("melton", "height_to_width")}
-    if params.ha_ramp is None:
-        params.ha_ramp = ha_defaults[params.ha_measure]
-    regmap = {r.name: r for r in regions}
-    scored, model = score_regions(frames, regmap)
-    summary = {"holdout": model.holdout, "leave_one_river_out": model.lorocv, "coef": model.coef, "regions": {}}
-    listed = {r.river for reg in regions for r in reg.known_runs if r.status == "listed"}
-    for name, g in scored.items():
-        d = regmap[name].data_dir()
-        runs = assemble_runs(g, params)
-        Z = (feature_matrix(g, model.features)[0] - np.array([model.mean[f] for f in model.features])) / np.array(
-            [model.std[f] if model.std[f] > 1e-9 else 1.0 for f in model.features])
-        for i, f in enumerate(model.features):
-            g[f"z_{f}"] = np.round(Z[:, i], 3)
-        out = d / "segments_scored.gpkg"
-        out.unlink(missing_ok=True)
-        g.to_file(out, layer="segments", driver="GPKG")
-        if len(runs):
-            sc = g.groupby("run_id")[["score_regression", "score_composite"]].max()
-            runs = runs.join(sc, on="run_id")
-            runs["status"] = np.where(runs["river"].isin(listed), "listed",
-                                      np.where(runs["river"].isin({r.river for r in regmap[name].known_runs}),
-                                               "reference (unlisted)", "candidate"))
-            geoms = [g.geometry.iloc[g.index[g["run_id"] == rid]].union_all() for rid in runs["run_id"]]
-            rg = gpd.GeoDataFrame(runs, geometry=geoms, crs=g.crs)
-            rg.to_crs(4326).to_file(d / "runs.geojson", driver="GeoJSON")
-            cand = runs[runs["status"] != "listed"].sort_values(["pareto_layer", "wscore"], ascending=[True, False])
-            cand.to_csv(d / "candidates.csv", index=False)
-        summary["regions"][name] = {
-            "segments": len(g), "positives": int(g["label"].sum()), "runs": len(runs),
-            "runs_on_listed_rivers": int((runs["status"] == "listed").sum()) if len(runs) else 0,
-            "holdout_runs": runs[runs["status"] == "reference (unlisted)"][
-                ["river", "length_km", "mean_gradient", "maf_bottom_m3s", "score_regression"]].to_dict("records")
-            if len(runs) else [],
-        }
-    (data_root / "model.json").write_text(json.dumps(
-        {**model.__dict__, "run_params": params.__dict__, "ha_defaults": ha_defaults,
-         "feature_descriptions": {k: v[2] for k, v in FEATURES.items()}}, indent=2))
-    return summary

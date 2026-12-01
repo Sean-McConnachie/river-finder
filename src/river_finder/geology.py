@@ -229,7 +229,7 @@ def cgi_term(uri) -> str:
 
 def fetch_cgi(path: Path | None = None, rows: list[dict] | None = None, log=print) -> dict:
     """Add the GNS ``replith_uri`` field (``cgi_lith``) to a national ``geology.gpkg`` fetched before it was in
-    ``context.GEOLOGY_FIELDS``, in place: the field of every unit from the GNS feature service (attributes only, no
+    ``national.GEOLOGY_FIELDS``, in place: the field of every unit from the GNS feature service (attributes only, no
     geometry; ``rows`` given: those records instead), matched to the layer's rows by object id order
     (``national.fetch_geology`` writes the units in that order) and checked on ``CGI_CHECK``. A new fetch of the
     layer (``nz fetch``) carries the field itself. Returns the counts per CGI term."""
@@ -237,8 +237,7 @@ def fetch_cgi(path: Path | None = None, rows: list[dict] | None = None, log=prin
 
     import pyogrio
 
-    from .context import GEOLOGY
-    from .national import fetch_layer, nz_dir
+    from .national import GEOLOGY, fetch_layer, nz_dir
 
     p = Path(path or nz_dir() / "geology.gpkg")
     if rows is None:

@@ -10,7 +10,6 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import numpy as np
-import pandas as pd
 from pyproj import Transformer
 
 from . import country
@@ -348,86 +347,3 @@ def pieces_note(info: dict) -> str:
     if info.get("branches", 0) > 1:
         parts.append(f"1 of {info['branches']} branches")
     return ", ".join(parts)
-
-
-def _nearest_segment(g: pd.DataFrame, lonlat, river: str | None = None, max_m: float = 400.0) -> int:
-    x, y = Transformer.from_crs("EPSG:4326", CRS, always_xy=True).transform(*lonlat)
-    cand = g[(g["area_km2"] >= 1.0) & ((g["river"] == river) if river else True)]
-    if cand.empty:
-        return -1
-    from shapely.geometry import Point
-
-    p = Point(x, y)
-    d = cand.geometry.distance(p)
-    i = d.idxmin()
-    return int(i) if d[i] <= max_m else -1
-
-
-def section_placement(g: pd.DataFrame, s: Section) -> tuple[list[int], str, dict]:
-    """Row indices (positional == seg_id) of the segments a section covers, how they were placed ("put-in
-    to take-out", "outlet + length", "name" or e.g. "name (1 of 3 pieces)") and, for the name rule, what
-    ``one_path`` dropped."""
-    down = g["down_seg"].to_numpy()
-    up = g["up_seg"].to_numpy() if "up_seg" in g else None
-    if s.put_in and s.take_out:
-        a, b = _nearest_segment(g, s.put_in), _nearest_segment(g, s.take_out)
-        out, cur = [], a
-        while 0 <= cur and len(out) < 2000:
-            out.append(cur)
-            if cur == b:
-                return out, "put-in to take-out", {}
-            cur = down[cur]
-        return [], "put-in to take-out", {}
-    if s.outlet and s.upstream_km and up is not None:
-        a = _nearest_segment(g, s.outlet, s.river)
-        out, cur, km = [], a, 0.0
-        L = g["length_m"].to_numpy()
-        while cur >= 0 and km < s.upstream_km:
-            out.append(cur)
-            km += L[cur] / 1000.0
-            cur = up[cur]
-        return out, "outlet + length", {}
-    grad = g["grad_s"] if "grad_s" in g else g["gradient_m_per_km"]
-    m = ((g["river"] == s.river) & (grad >= 10.0) & (g["area_km2"] >= 2.0)).to_numpy().copy()
-    pts = [p for p in (s.put_in, s.take_out, s.outlet) if p]
-    mouth = river_outlet(s)
-    need_xy = bool(pts) or mouth is not None
-    mid = g.geometry.interpolate(0.5, normalized=True) if m.any() and (s.bbox is not None or need_xy) else None
-    if s.bbox is not None and m.any():
-        lon, lat = Transformer.from_crs(CRS, "EPSG:4326", always_xy=True).transform(
-            mid.x.to_numpy(), mid.y.to_numpy())
-        x0, y0, x1, y1 = s.bbox
-        m &= (lon >= x0) & (lon <= x1) & (lat >= y0) & (lat <= y1)
-    to_m = Transformer.from_crs("EPSG:4326", CRS, always_xy=True)
-    xy = np.column_stack([mid.x.to_numpy(), mid.y.to_numpy()]) if need_xy and mid is not None else None
-    rows, info = one_path(np.flatnonzero(m), down, g["length_m"].to_numpy(), g["area_km2"].to_numpy(),
-                          g["river"].fillna("").to_numpy(), s.river, xy=xy,
-                          points=[to_m.transform(*p) for p in pts], outlet=mouth)
-    note = pieces_note(info)
-    return [int(r) for r in rows], f"name ({note})" if note else "name", info
-
-
-def section_segments(g: pd.DataFrame, s: Section) -> list[int]:
-    """Row indices (positional == seg_id) of the segments a section covers (``section_placement``)."""
-    return section_placement(g, s)[0]
-
-
-def segment_labels(g: pd.DataFrame, region: str, sections: list[Section] | None = None):
-    """Per-segment arrays: status (0 unknown / 1 runnable / 2 not runnable), grade (NaN if unknown),
-    held_out flag, and label index into the region's sections (-1 none)."""
-    g = g.reset_index(drop=True)
-    secs = [s for s in (sections if sections is not None else load_sections()) if s.region == region]
-    status = np.zeros(len(g), dtype=int)
-    grade = np.full(len(g), np.nan)
-    held = np.zeros(len(g), dtype=bool)
-    lab = np.full(len(g), -1)
-    for k, s in enumerate(secs):
-        idx = section_segments(g, s)
-        code = NOT_RUNNABLE if s.status == NOT_RUNNABLE_STATUS else RUNNABLE
-        status[idx] = np.maximum(status[idx], code)
-        gr = parse_grade(s.grade)
-        if math.isfinite(gr):
-            grade[idx] = np.fmax(grade[idx], gr)
-        held[idx] |= s.held_out
-        lab[idx] = k
-    return status, grade, held, lab, secs

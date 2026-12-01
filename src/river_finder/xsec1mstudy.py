@@ -30,7 +30,6 @@ import numpy as np
 import pandas as pd
 
 from . import ml as ML
-from . import xsec as XS
 from . import xsec1m as X
 
 SAMPLE_TILES = ("x02y04 x02y05 x03y05 x04y06 x05y07 x06y08 x07y09 x07y10 x07y11 x11y11 x11y14 x12y16 x12y17 "
@@ -105,16 +104,49 @@ for _k in KEEP1M + ["x1_vel"]:   # one builder for each kept feature: ml.EXTRA's
 GROUPS: dict[str, list[str]] = {}
 for _k, _v in FEATURES1M.items():
     GROUPS.setdefault(_v[2], []).append(_k)
+# The 8 m DEM cross-sections of rf-zmy.10 (``docs/cross-sections.md``): the reference the 1 m features are compared
+# with. Their extraction (``xsec.py``, ``river-finder nz xsec``) and their ML features were retired with the 8 m
+# national path (rf-ek5); this study keeps the builders it compares with and reads the stored table
+# (``data/analysis/xsec/nz.pkl``, key ``gid``) with ``join8``. A reach with no section counts as wide open.
+STAGES8 = (1.0, 2.0, 5.0, 10.0, 20.0)
+FEATURES8: dict[str, tuple] = {
+    "xs_w10": (lambda g: np.log10(g["xs_w10_med"].fillna(1000.0).clip(8, 1000)),
+               "Cross-section width 10 m above the channel bottom (median of sections every 50 m, 8 m DEM), log10 m",
+               "xsec"),
+    "xs_w20": (lambda g: np.log10(g["xs_w20_med"].fillna(1000.0).clip(8, 1000)),
+               "Cross-section width 20 m above the channel bottom (median of sections), log10 m", "xsec"),
+    "xs_wall": (lambda g: g["xs_gorge_lo_med"].fillna(0.0).clip(0, 300),
+                "Lower valley wall: the lower side's highest ground within 150 m of the channel, m (median of "
+                "sections)", "xsec"),
+    "xs_h2a": (lambda g: np.log10(g["xs_gorge_lo_med"].fillna(0.0).clip(0.5, 300)
+                                  / np.sqrt(g["xs_a20_med"].fillna(20000.0).clip(50, 20000))),
+               "Cross-sectional height-to-area: lower wall height / sqrt(flow area at the 20 m stage), log10",
+               "xsec"),
+    "xs_pinch": (lambda g: np.log10((g["xs_w20_min"] / g["xs_w20_med"]).fillna(1.0).clip(0.05, 1.0)),
+                 "Constriction index: narrowest section's width / the reach's median width, both at the 20 m stage, "
+                 "log10 (0 = no pinch point)", "xsec"),
+    "xs_omega10": (lambda g: np.log10(g["xs_omega10_wm2"].fillna(0.1).clip(0.1, 1e5)),
+                   "Unit stream power at the mean annual flood over the 10 m-stage width, rho g Q S / w10, log10 W/m2",
+                   "xsec"),
+    "xs_vel": (lambda g: np.log10(g["xs_v_q"].fillna(0.1).clip(0.05, 20)),
+               "Mean velocity at the mean annual flood, Q / A on the median section (Manning stage, n = 0.045; mostly "
+               "below what the 8 m DEM resolves), log10 m/s", "xsec"),
+    "xs_omega_q": (lambda g: np.log10(g["xs_omega_q"].fillna(0.1).clip(0.1, 1e5)),
+                   "Unit stream power at the mean annual flood over the Manning flood width, log10 W/m2", "xsec"),
+}
+XSEC8 = ["xs_w10", "xs_w20", "xs_wall", "xs_h2a", "xs_pinch", "xs_omega10"]   # what the 8 m DEM resolves
 REF = ["gradient", "maf", "power", "gorge", "h_to_w", "valley_w", "confine", "xs_w10", "xs_wall", "xs_h2a",
        "xs_pinch", "xs_vel", "xs_omega_q"]
 TERRAIN_NUM = ML.BASE + ML.TERRAIN
+STUDY = FEATURES1M | FEATURES8
 
 
 @contextmanager
 def registered():
-    """The 1 m features in ``ml.EXTRA`` for the duration (so ``ml.run_cv`` can build them); removed afterwards."""
-    added = [k for k in FEATURES1M if k not in ML.EXTRA]   # the keep list is in ml.EXTRA already
-    ML.EXTRA.update({k: FEATURES1M[k] for k in added})
+    """The study's 1 m and 8 m features in ``ml.EXTRA`` for the duration (so ``ml.run_cv`` can build them); removed
+    afterwards."""
+    added = [k for k in STUDY if k not in ML.EXTRA]   # the keep list is in ml.EXTRA already
+    ML.EXTRA.update({k: STUDY[k] for k in added})
     try:
         yield
     finally:
@@ -123,9 +155,33 @@ def registered():
 
 
 def col(t: pd.DataFrame, name: str) -> np.ndarray:
-    if name in FEATURES1M:
-        return np.asarray(FEATURES1M[name][0](t), dtype=float)
+    if name in STUDY:
+        return np.asarray(STUDY[name][0](t), dtype=float)
     return ML.column(t, name)
+
+
+def join8(t: pd.DataFrame, path: Path, log=print) -> pd.DataFrame:
+    """``t`` with the 8 m section columns (``xs_*``) of the table at ``path`` joined by ``gid`` (``xs_n`` 0 where a
+    reach has none), the valley-scale stream power ``xs_omega10_wm2`` = rho g Q S / w10 and the Manning flood
+    hydraulics on the 8 m stages (``xsec1m.manning``). In place; ``t`` unchanged when there is no table."""
+    if not Path(path).exists():
+        log(f"xsec1m study: no {path}; the 8 m section features are left out")
+        return t
+    table = pd.read_pickle(path)
+    cols = [c for c in table.columns if c.startswith("xs_")]
+    j = table.drop_duplicates("gid").set_index("gid")[cols].reindex(t["gid"].to_numpy())
+    for c in cols:
+        t[c] = j[c].to_numpy()
+    t["xs_n"] = t["xs_n"].fillna(0).astype(np.int16)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        S = np.maximum(t["grad_s"].to_numpy(dtype=float), 0.1) / 1000.0
+        t["xs_omega10_wm2"] = (X.RHO_G * t["maf_m3s"].to_numpy(dtype=float) * S
+                               / t["xs_w10_med"].to_numpy(dtype=float)).astype(np.float32)
+    h = X.manning(t, stages=STAGES8)
+    for c in h.columns:
+        t[c] = h[c].to_numpy(dtype=np.float32)
+    log(f"xsec: {int((t['xs_n'] > 0).sum())} of {len(t)} reaches have 8 m cross-sections ({path})")
+    return t
 
 
 # ---------------------------------------------------------------------------------------------- table
@@ -151,7 +207,7 @@ def sample_frame(reach_path: Path | None = None, every: int = 1, log=print):
     od = X.out_dir()
     t = ML.ml_table(log=log)
     xs8 = Path(X.out_dir()).parent / "xsec" / "nz.pkl"
-    XS.join(t, xs8, log=log)
+    join8(t, xs8, log=log)
     if every == 1:
         r1 = pd.read_pickle(reach_path or od / "reach1m.pkl")
     else:
@@ -435,7 +491,7 @@ def study(repeats: int = 10, keep_low: list[str] | None = None, log=print) -> di
     sep = separation(s, L, names + REF)
     sp = spearman(s, names, REF)
     rs = residual(s, L, names, TERRAIN_NUM)
-    rs8 = residual(s, L, names, TERRAIN_NUM + ML.XSEC8)
+    rs8 = residual(s, L, names, TERRAIN_NUM + XSEC8)
     res["separation"] = sep.round(4).to_dict(orient="index")
     res["spearman"] = sp.round(3).to_dict(orient="index")
     res["residual_terrain"] = rs.round(4).to_dict(orient="index")
@@ -446,13 +502,13 @@ def study(repeats: int = 10, keep_low: list[str] | None = None, log=print) -> di
     for kind, tag, base, b0 in (("gbm", "gbm", ML.BASE + ML.TERRAIN, "gbm_terrain"),
                                 ("logistic", "logit", ML.BASE + ML.TERRAIN + ML.OSM + ML.ROCK_ONEHOT, "logit_plus")):
         x8, t1 = f"{tag}_xsec", f"{tag}_t+"
-        specs += [spec(b0, kind, base), spec(x8, kind, base + ML.XSEC8)]
+        specs += [spec(b0, kind, base), spec(x8, kind, base + XSEC8)]
         pairs[x8] = b0
         for gname, feats in GROUPS.items():
             specs.append(spec(t1 + gname, kind, base + feats))
             pairs[t1 + gname] = b0
         specs += [spec(t1 + "x1all", kind, base + names), spec(t1 + "keep", kind, base + keep),
-                  spec(f"{x8}+low", kind, base + ML.XSEC8 + keep_low)]
+                  spec(f"{x8}+low", kind, base + XSEC8 + keep_low)]
         pairs.update({t1 + "x1all": b0, t1 + "keep": b0, f"{x8}+low": x8})
         comp += [(x8, b0), (t1 + "valley", b0), (t1 + "valley", x8), (t1 + "keep", b0), (t1 + "keep", x8),
                  (t1 + "keep", t1 + "valley"), (t1 + "x1all", t1 + "keep"), (f"{x8}+low", x8)]
@@ -624,7 +680,7 @@ def check(log=print) -> dict:
     log(pd.DataFrame(rows).round(3).to_string())
     # twin sections along the 1 m lines (search 10 m, as for the 2 m lines of the rebuild)
     g1 = s1[s1["area_km2"] >= 1.0].reset_index(drop=True)
-    ri, s, x, y, nx, ny = XS.stations(g1.geometry.to_numpy(), X.SPACING_M, X.TANGENT_M)
+    ri, s, x, y, nx, ny = X.stations(g1.geometry.to_numpy(), X.SPACING_M, X.TANGENT_M)
     ins = (x > SUB[0] + 700) & (x < SUB[2] - 700) & (y > SUB[1] + 700) & (y < SUB[3] - 700)
     ri, s, x, y, nx, ny = ri[ins], s[ins], x[ins], y[ins], nx[ins], ny[ins]
     R = X.OUTER_M + 25.0

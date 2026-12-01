@@ -22,9 +22,9 @@ one adds +0.008.
 The NZ geology inputs of card v5 come from the GNS 1:250k map through NZ-specific vocabularies
 ([`new-region/countries/new-zealand/06-geology-channel.md`](new-region/countries/new-zealand/06-geology-channel.md)):
 
-- `hard_up` / `bed_hard` read a hand-made word list (`context.HARD_ROCKGROUPS`) that misses semischist, the
-  gneisses, granodiorite, quartzite, chert, argillite and counts every sandstone soft, including the indurated
-  basement (Torlesse, Waipapa) sandstone;
+- `hard_up` / `bed_hard` read a hand-made word list (`national.HARD_ROCKGROUPS`; `context.py` before rf-ek5) that
+  misses semischist, the gneisses, granodiorite, quartzite, chert, argillite and counts every sandstone soft,
+  including the indurated basement (Torlesse, Waipapa) sandstone;
 - `rockclass` / `rockgroup` are LightGBM categoricals with GNS values that no other country has;
 - `karst_bed` / `karst_up` read GNS main-rock words (`ml.KARST_ROCKS`);
 - nothing separates unconsolidated cover from rock, and most guide reaches have a valley-fill polygon under their
@@ -252,8 +252,9 @@ What adoption took (part 2, done 2026-11-29; section 8):
    and evaluated, scored for the web and made the default.
 4. Open then, done 2026-11-30 ([section 10](#10-small-items-2026-11-30)): drop `bed_consolidated` and `bed_karst`
    (zero gain) in the next recipe, v6 unchanged; hard only from strength 4 on the map's Rock block; `cgi_lith` filled.
-   Not done: the packed `hard` column of the viewer reaches and the 8 m pipeline still read `context.hard_rock` (no
-   page shows it).
+   Not done then: the packed `hard` column of the viewer reaches and the 8 m pipeline still read `context.hard_rock`
+   (no page shows it). Done 2026-12-01 (rf-ek5): the 8 m pipeline is retired and the packed `hard` is the rf_lith rule
+   (strength >= 4, `viewer_nz.bed_strong`; [`nz1m-finish.md`](nz1m-finish.md), "Retired").
 
 Watch: Taranaki and Otago lose a little in LORO. The non-welded ignimbrite rule (strength 2) is the least certain
 one and matters in the central North Island, where the ignimbrite is (GNS `descr`, not fetched, may settle it).

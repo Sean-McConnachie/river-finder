@@ -32,9 +32,8 @@ Build order: `core/tokens.css`, `core/base.css`, `vendor/*.css`, `pages/<id>/*.c
 ## Build and preview
 
 ```bash
-uv run river-finder run kaimai karangahake tutamoe   # reference regions, ~15 min (once)
-uv run river-finder nz viewer                        # region data files -> data/viewer_nz/ (refs only if no national scan)
-uv run river-finder external all                     # waterfalls, roads, tracks (~1 min for the refs)
+uv run river-finder nz1m finish --steps viewer      # region data files -> <root>/viewer_nz/ (or nz viewer; docs/nz1m-finish.md)
+uv run river-finder external all                     # waterfalls, roads, tracks (~13 min nationally)
 LINZ_LDS_KEY=... uv run river-finder web data        # known sections, roads/tracks, gauges, LINZ rivers (key: LDS, never committed)
 uv run river-finder web data --only linz             # only <region>_linz.json, from the cached LINZ lines (no key, no network)
 uv run river-finder web data --only aerial           # only <region>_aerial.json, LINZ aerial survey per reach (no key; ~1 min)
@@ -60,7 +59,7 @@ same. Files in `tiles/` (all gzip, unpacked by the page with `DecompressionStrea
 
 | file | what | size |
 |---|---|---|
-| `index.json.gz` | tile list `[x, y, reaches, bytes, west, south, east, north]` (the box of everything in the tile), `z`, the regions (grids, river names, features, `outline`: the approximate outline of the land its reaches cover, outer rings as integer steps of 1e-5°, `webtiles.region_outline`), every known section and no-go stretch with its lines (`l`, `gl`: unsmoothed reach chains as integer steps of 1e-5°) and tiles (`t`), the waterfalls (one record per OSM fall), the model ids, the national hillshade | 0.48 MB |
+| `index.json.gz` | tile list `[x, y, reaches, bytes, west, south, east, north]` (the box of everything in the tile), `z`, the regions (grids, river names, features, `outline`: the approximate outline of the land its reaches cover, outer rings as integer steps of 1e-5°, `webtiles.region_outlines`: cells of about 500 m within 2.5 km of a reach go to the region of the nearest reach, so neighbouring regions part along the line between their rivers, smoothed; 5 200 points for the country, about 9 KB of the index gzipped), every known section and no-go stretch with its lines (`l`, `gl`: unsmoothed reach chains as integer steps of 1e-5°) and tiles (`t`), the waterfalls (one record per OSM fall), the model ids, the national hillshade | 0.48 MB |
 | `overview.bin.gz` | reaches of 20 km² or more, simplified by 40 m: region (`rk`, index in `regions`), reach (`ri`), detail tile (`t`), width class (`w`), each model's score `s:<model>` (0-100, 255 none) | 1.7 MB, 216 435 reaches |
 | `r11_<x>_<y>.bin.gz` | one slippy-map tile at zoom 11 (about 15 km): every reach whose middle vertex is in it, in the `<region>_seg.txt` layout (`viewer_nz.pack_segments`) plus `rk` (index in the tile's `regions`), `ri` (reach index in its region), `dRoad`/`dTrack`/`dFoot`/`fallsN`/`fallsH` (`<region>_x.txt`) and `m:<model>`/`mr:<model>` (`<region>_m_<model>.txt`); the header holds the tile's LINZ lines (`<region>_linz.json` layout plus `lid` = [region, line] and `dir` 1 = turned downstream) and roads (`<region>_access.json` layout with `q`: integer steps), both clipped at the tile edge | 1 534 tiles, 70 MB, median 48 KB, largest 0.22 MB |
 | `<region>.net.bin.gz` | the region's network: `d`, `u`, `r`, `a`, the tile `t` and `cut` (1: the catchment above the reach is cut off by the region edge, `webtiles.catchment_cut`; absent before tiles v1.1) of every reach (catchment tool, river details, areas, "load the tiles of these reaches") | 3.5 MB in all |
@@ -77,9 +76,13 @@ the port of `lineDirections` (`55-flow.js`; a test checks they agree).
 
 Loading (`15-view.js`): the index and the overview at start (2.2 MB); from zoom 9, the tiles whose box meets the view
 when they total at most 3.5 MB (else the overview stays and a note says to zoom in); tiles out of view are kept, most
-recently used first, up to 140 000 reaches (60 000 on phones), then unloaded (the tiles of the area, below, stay while
-its runs are found, and after that while they fit in that cap). A tile's reaches go into a **partial
-region** (`RF.data.part(id)`: the region's full-length arrays, `S.has` marking the loaded reaches; dropped when empty).
+recently used first, up to 140 000 reaches (60 000 on phones), then unloaded (the tiles of an area, below, stay while
+its runs are found; those loaded only for them go as soon as they are found, unless in view). A tile's reaches go into a
+**partial region** (`RF.data.part(id)`: the region's full-length arrays, `S.has` marking the loaded reaches; dropped when
+empty; to save memory the feature rows are one Int8Array, `S.zq` times `S.zs`, `S.nf` per reach, instead of `S.z`, and
+the whole-number columns `len`, `stp`, `f1m`, `dRoad`, `dTrack`, `dFoot` are Int32Arrays). `RF.data.tiles.load(ti,
+{only: Set(region ids)})` (an area's run finder) writes only those regions' reaches and keeps no LINZ lines or roads
+(`rec.light`); a load without `only` (the map, `RF.data.ensure`) fetches the tile again for the rest.
 The overview draws wherever the detail is not loaded (a filter on `t` hides the reaches of loaded tiles), so no reach is
 drawn twice. It draws pieces, not reaches (MapLibre's tiler drops lines under a pixel, and 216 000 features would cost
 the page about 100 MB more): one river's overview reaches within one tile and one score quarter joined into a line,
@@ -112,7 +115,12 @@ the tiles holding those reaches (`net.t`) and finds again, so a run is the same 
 tile edge (a test compares it with the run finder over whole regions). Each reach is in one tile and one region (river
 -guide regions do not share reaches), so a run never appears twice. The runs are ranked within the area: Pareto layers
 over the area's runs, colours from its lowest to its highest score; they draw at every zoom from their own lines
-(`run.path`), so the overview's zoom note goes away. The tiles of an area may total at most 24 MB compressed (16 MB on
+(`run.path`, smoothed from `run.line`, the reaches' points packed as integer steps of 1e-5°, each time it is read), so
+the overview's zoom note goes away. Once the runs are found the map unloads the tiles it loaded only for them (unless
+in view), so a large area is never drawn in detail all at once; "Every reach by its score" still colours every reach
+in the area: the result lists them all (`res.all`: region, reach, tile, width, score and the first, middle and last
+points), the loaded ones are coloured on the network and the others from a source of their own where their tile is
+not loaded (`52-score.js`). The tiles of an area may total at most 24 MB compressed (16 MB on
 phones; Canterbury, the largest region, is 13 MB): a larger area is refused with a message. Results are cached per
 area, model, ranking and run-finder settings (switching back is instant). Measured on the 1 m build (local server,
 nothing loaded before; the time includes the downloads, so it is longer on a real connection):
@@ -125,19 +133,31 @@ nothing loaded before; the time includes the downloads, so it is longer on a rea
 | West Coast (region) | 168 | 6.7 | 1 | 1 878 | 1.4-2.0 s |
 | Canterbury (region) | 274 | 13.0 | 1 | 2 326 | 1.8-2.3 s |
 
-Canterbury holds about 136 000 reaches in memory while its runs are found (the page's JS heap goes from about 210 to
-590 MB on the desktop); a phone then unloads back to its 60 000-reach cap, keeping the runs and their lines.
+Memory (bead rf-7e7.1; Playwright, the map zoomed out, JS heap peak while the runs are found and drawn, after GC
+before; renderer processes' resident memory, MapLibre's workers included):
+
+| area | JS heap, desktop | JS heap, iPhone 13 | renderer RSS, desktop | heap after GC, desktop |
+|---|---|---|---|---|
+| box of one zoom-11 tile | 50 → 64 MB (was 70) | 49 → 64 (was 69) | +58 MB (was +129) | 51 (was 57) |
+| box 45 × 35 km | 51 → 67 (was 92) | 49 → 69 (was 88) | +87 (was +216) | 53 (was 66) |
+| Canterbury | 50 → 219 (was 466) | 49 → 201 (was 355) | +482 (was +1 386) | 102 (was 253) |
+
+Canterbury loads about 136 000 reaches (its 125 500 and its neighbours' edges, written only for the run finder) and
+holds 2 300 runs with about a million smoothed points once drawn; the score layer on adds about 50 MB (the area's
+125 500 reaches as three-point lines; the phone coloured only 55 000 of them before). The runs, their order and scores
+are the same as before (compared on these three areas, desktop and phone).
 
 | | |
 |---|---|
 | `RF.state.area` | the area (below), or null |
-| `RF.setArea(area \| null)` | make it current (invalid: ignored); emits `area`; writes it into the URL |
+| `RF.setArea(area \| null, {fromLink})` | make it current (invalid: ignored); emits `area`; writes it into the URL as a new history entry (Back returns to the area and view before), not when it came from a link or Back / Forward (`fromLink`) |
 | `RF.area.enabled` | areas can be chosen (site with tiles) |
-| `RF.area.runs(area?, {params, model, rankBy, onProgress, budget})` → `Promise<Result>` | the whole runs in the area, ranked within it; rejects with `{code: "large" \| "none", message, bytes}`. `Result`: `{runs (as `find`, plus `path`: the smoothed line, `lens`: reach lengths), regions (ids with reaches in the area), reaches (loaded reaches in it), fallback, bounds, cut (a run reached past the budget: rare), stats: {tiles, loaded, requests, bytes, rounds, ms}}` |
+| `RF.area.runs(area?, {params, model, rankBy, onProgress, budget})` → `Promise<Result>` | the whole runs in the area, ranked within it; rejects with `{code: "large" \| "none", message, bytes}`. `Result`: `{runs (as `find`, plus `path`: the smoothed line (computed when read from `line`, Int32Array of integer steps of 1e-5°), `lens`: reach lengths), regions (ids with reaches in the area), reaches (reaches in it), all (every reach in it: `{n, regions: [{id, start, end}], ri, tile, w, s (0-100, the area's ranking), xy (first, middle, last point, 6 integer steps per reach)}`), fallback, bounds, cut (a run reached past the budget: rare), size (points and reaches held), stats: {tiles, loaded, requests, bytes, rounds, ms}}`; up to 4 results cached while they hold under 2 million points and reaches |
 | `RF.area.result(area?, opts)`, `progress(area?, opts)` | the finished result for the current model and settings, or null; the progress `{done, total, bytes}` while loading (sync, start nothing) |
 | `RF.area.test(area, R)` → `(i) => bool` | whether reach i of a (partial) region is in the area (`prepare(area)` first for a catchment) |
 | `RF.area.encode(area)`, `decode(text)`, `key(area)`, `label(area)`, `bbox(area)`, `contains(area, lon, lat)`, `regionIds(area)` | the URL text, back (null when invalid), a name for people ("Box 24 × 18 km", "Canterbury", "Catchment of ..."), [w, s, e, n] |
-| `RF.area.held()` | `{tiles, busy, reaches}`: the tiles the area uses (the map keeps them while it can) |
+| `RF.area.held()` | `{tiles, busy, reaches}`: the tiles the area uses (the map keeps them while its runs are found) |
+| `RF.area.indexOf(result, region, reach)` | the reach's position in `result.all`, or -1 |
 | events | `area` (`{area}`), `area-runs` (`{key, status: "loading" \| "ok" \| "error", done, total, bytes, result, error}`) |
 
 An area: `{kind: "box" | "view", box: [w, s, e, n]}`, `{kind: "poly", ring: [[lon, lat], ...]}` (3 to 200 corners),
@@ -147,8 +167,10 @@ the URL leaves out).
 ## Links
 
 `#<page>[/<path>][?key=value&...]` (`RF.link`; values keep `:` and `,`, `&`, `=`, `#`, `+`, `%` and spaces are
-escaped). The site writes the current page's params into the URL as they change (replacing the history entry), so a
-copied link reproduces the view; older links (`#map`, `#top`, `#map/<region id>`) still work.
+escaped). The site writes the current page's params into the URL as they change (replacing the history entry: moving
+the map adds no Back step), so a copied link reproduces the view; a new area (or none) adds a history entry
+(`RF.link.push()`, after bringing the entry before up to date), so Back and Forward step through the areas with the
+view each had. Older links (`#map`, `#top`, `#map/<region id>`) still work.
 
 | link | |
 |---|---|
@@ -162,7 +184,8 @@ catchment above those reaches, in the region's reach order). Pages give their pa
 () => ({key: value})`; `RF.link.hash(page)` writes a page's link, `RF.link.update()` the current page's into the URL,
 `RF.link.start` is the link the page opened with, and `RF.on("link", {link, page, source})` follows a pasted or edited
 URL (`hashchange`) and Back / Forward (`popstate`): on the Map and Top rivers its area (or none) replaces the current
-one, and on the map a pasted `at` moves the view.
+one, on the map its `at` moves the view (no `at`: fitted to the area), on Top rivers its `r` picks the region; the map
+opening on a Back / Forward entry takes its view from it.
 
 LINZ rivers (`<region>_linz.json`, `linz.py`): the map draws NZ Topo50 river lines with their LINZ names,
 but not unnamed headwater lines (Strahler order 1) that drain less than 2 km², where the modelled
@@ -218,8 +241,8 @@ Rock type (`<region>_geo.json`, `webdata.write_geology`, `uv run river-finder we
 draws it) says what the river bed is, the nearest bedrock where the bed is loose (the valley walls) and the catchment's
 share of hard rock with its three largest rock classes. It comes from the rf_lith side table `<root>/geology_rf.parquet`
 (`geology features`; [`docs/geology-rf-lith.md`](../../../docs/geology-rf-lith.md)): the GNS 1:250 000 map, one unit
-per reach midpoint, so the details say that small outcrops and the actual channel bed may differ. National regions
-only (the 5 m reference areas have no side table and no file); about 24 bytes per reach (0.2-3.0 MB per region, 16 MB
+per reach midpoint, so the details say that small outcrops and the actual channel bed may differ. About 24 bytes per
+reach (0.2-3.0 MB per region, 16 MB
 nationally, 3.0 MB gzipped).
 
 ```json
@@ -328,7 +351,7 @@ Stable unless noted. Anything not listed here is internal.
 | `RF.data.hydro(id)` → `Promise<Hydro \| null>` | hydro-affected reaches of a region (`<id>_hydro.json`, below), fetched once; null when the region has no file; never rejects |
 | `RF.data.tiled` | the page loads rivers by viewport tile (site build with `tiles/`, browser with `DecompressionStream`) |
 | `RF.data.tiles.{index(), info(), overview(), load(t), drop(t), get(t), loaded(), inView(box), stats(), lines(rec, key)}` | the viewport tiles (above): index (cached; `info()` sync), the decoded overview, load / unload one tile (index into the tile list), the tiles whose box meets `[[w, s], [e, n]]`, bytes / requests / ms so far, a section's or no-go stretch's lines from the index |
-| `RF.data.part(id)`, `RF.data.parts()` | the partial region(s) the map's tiles filled: like a `Region` (`segments`, `sections`, `falls`, grids), with `partial: true`, `count`, `idx` (loaded reach indices) and `S.has` (1 = loaded); unloaded reaches have `d`/`u`/`r` -1 and no `c`/`z` |
+| `RF.data.part(id)`, `RF.data.parts()` | the partial region(s) the map's tiles filled: like a `Region` (`segments`, `sections`, `falls`, grids), with `partial: true`, `count`, `idx` (loaded reach indices) and `S.has` (1 = loaded); unloaded reaches have `d`/`u`/`r` -1 and no `c`; the feature rows are packed (`S.zq`, `S.zs`, `S.nf`: reach i's row is `zq[i * nf + k] * zs`), not `S.z` |
 | `RF.data.regionOf(id)` | the whole region when loaded, else the partial one, else null (sync) |
 | `RF.data.ensure(id, members)` → `Promise<Region>` | a region with these reaches loaded: their tiles (site, through the network file) or the whole region (artifact) |
 | `RF.data.net(id)` → `Promise<{n, d, u, r, a, t}>` | the region's network (`tiles/<id>.net.bin.gz`) |
@@ -385,10 +408,10 @@ out of new leads (Top rivers files those runs under "Hydro-affected"). `RF.data.
 | `zt`, `zb` | elevation at top / bottom, m (NZVD2016) |
 | `mel` | height-to-area (Melton ratio: relief / √area) |
 | `hw` | gorge depth / valley-floor width |
-| `gorge`, `head`, `ksn`, `pow`, `hard` | gorge depth m, head m, steepness index, stream power kW/m, hard bed (0/1) |
+| `gorge`, `head`, `ksn`, `pow`, `hard` | gorge depth m, head m, steepness index, stream power kW/m, hard bed (0/1: the rf_lith strength band of the bed unit is 4 or more, 50 MPa and more, as the Rock block; `viewer_nz.bed_strong`, rf-ek5; before, the old GNS hard-rock word list) |
 | `r` | index into `S.rivers` (REC2 name), -1 unnamed |
 | `reg`, `sig` | packed scores (pooled regression percentile, similarity to known runs) |
-| `sta`, `gr`, `lho` | label status (0 unknown, 1 runnable, 2 not runnable), highest stated grade (null: none) and held-out flag (known_runs.toml `held_out`) from every known section, guide research included: the reaches of `Region.sections` (`viewer_nz.national_labels`; the 5 m reference areas: known_runs.toml only) |
+| `sta`, `gr`, `lho` | label status (0 unknown, 1 runnable, 2 not runnable), highest stated grade (null: none) and held-out flag (known_runs.toml `held_out`) from every known section, guide research included: the reaches of `Region.sections` (`viewer_nz.national_labels`) |
 | `lab`, `ho` | training label and hold-out of the legacy v1 labels |
 | `z[i]` | standardised features, names in `S.features` |
 | `dRoad`, `dTrack`, `dFoot` | distance to road / 4WD or private road / foot track, m (when external data exist) |
@@ -396,7 +419,7 @@ out of new leads (Top rivers files those runs under "Hydro-affected"). `RF.data.
 
 On the 1 m LiDAR rebuild (`docs/nz1m-finish.md`) the packed reaches carry seven more columns
 (`viewer_nz.PACK_1M`). They are decoded like the others (the header lists them), so pages that do not read them
-are not affected; on the 8 m scan and the 5 m reference areas they are absent (`undefined`). Proposed for the
+are not affected; in the retired 8 m scan's viewer data (`data/viewer_nz`) they are absent (`undefined`). Proposed for the
 core owner (rf-aq6) to expose; nothing in `core/` reads them yet.
 
 | column | meaning |
@@ -469,10 +492,11 @@ shows on the 5 m reference areas, which have no river rain. Files next to `index
 |---|---|
 | `RF.runs.defaults()` | `{q: [lo, hi] m³/s, g: [lo, hi] m/km, haMeasure, haHi, w: [flow, gradient, H/A], threshold, gate, flowScaled, minLen, maxGap, featureWeights, rankBy}` |
 | `RF.runs.findMany(regions, {params?, models: Map(id → scores), rankBy?})` | `find` over several (partial) regions, with Pareto layers over all their runs (the map's view) |
-| `RF.runs.find(region, {params?, model?, rankBy?})` | runs, best first (a partial region: its loaded reaches only). `model` = result of `RF.data.scores`; `rankBy`: `"model"`, `"pareto"`, `"wsum"`, `"sig"`, `"comp"`; default `params.rankBy`, else `"model"` with a model, else `"pareto"` |
+| `RF.runs.find(region, {params?, model?, rankBy?})` | runs, best first (a partial region: its loaded reaches only; a reach not loaded ends a run, never bridged as a gap). `model` = result of `RF.data.scores`; `rankBy`: `"model"`, `"pareto"`, `"wsum"`, `"sig"`, `"comp"`; default `params.rankBy`, else `"model"` with a model, else `"pareto"` |
 | `RF.runs.rankings` | the rankings in the order to offer them: `[{id, label, note}]` (`model`, `pareto`, `wsum`, `sig`, `comp`) |
 | `RF.runs.rankOf(params, hasModel)` | the ranking in use: `params.rankBy` when set, else `"model"` when a model is chosen, else `"pareto"` |
 | `RF.runs.scores(region, {params?, model?, rankBy?})` | every reach's score under a ranking (0-100, reach order; what a run's `score` is the best of): the model's percentiles, 100 × the weighted score (`wsum`; `pareto` too, which ranks whole runs), the similarity percentile, or the percentile of the feature-weighted sum; null without reaches |
+| `RF.runs.reachScores(region, opts)`, `RF.runs.joined(S, members)` | `scores` without keeping the region (not memoized: for one about to be unloaded); a run's points joined, unsmoothed (`path` smooths them) |
 | `RF.runs.features()` | the features `featureWeights` applies to: `[{id, label, weight}]` (default weights from `model.json`) |
 | `RF.runs.measure(region, members, {params?, model?, rankBy?})` | the numbers `find` gives a run (`len`, `grad`, `s50`, `aTop`, `aBot`, `maf`, `ha`, `score`, `acc`, `falls`, …) for any set of reaches, e.g. a known section; `pieces` counts its separate pieces (totals for length and drop, so the gradient is length-weighted; area and flow at the largest piece), null if none |
 | `RF.runs.pieces(S, members)` | connected pieces of a set of reaches, largest catchment first: `[{members, top, bottom, stem, len}]` |

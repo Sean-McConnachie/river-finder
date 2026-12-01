@@ -25,8 +25,7 @@ Inputs: ``river-finder rain inputs --out DIR``
 - ``rain/viewer.json``: the site's regions (``regions_index.json`` of the viewer data) mapped to
   network regions: ``{id, title, name, n}``. The rows of region ``name`` in viewer (``vi``) order
   are ``network.vi`` / ``region_of`` (:meth:`.upstream.UpstreamTotals.viewer_rows`); ``n`` must equal
-  the site's reach count. The three 5 m reference areas (kaimai, karangahake, tutamoe) are listed
-  under ``omitted`` (:data:`REFERENCE_NOTE`);
+  the site's reach count. A site region that is not a network region is listed under ``omitted``;
 - ``manifest.json``: files with bytes and sha256, the national build (segment table time, weights
   and network build times, viewer index time), row digests, config values and code commit.
 
@@ -153,9 +152,6 @@ AREA_SCALE, AREA_ADD = 2e-4, -5.0  # 10 ** (q * 2e-4 - 5): 1e-5 .. 1.2e8 km2 in 
 MANIFEST = "manifest.json"
 VIEWER_MAP = "viewer.json"
 REGION_SUFFIX = ".bin.gz"
-REFERENCE_NOTE = ("5 m reference area with its own reach network: no clean reach-for-reach link to the national "
-                  "reaches (2026-11-20: only 82-87 % of its viewer reaches lie within 150 m of a national reach, "
-                  "and 80-87 % of those have an upstream area within 25 %); its national region has the rain")
 ECMWF_LICENCE = {"name": "ECMWF IFS open data", "licence": "CC BY 4.0",
                  "url": "https://www.ecmwf.int/en/forecasts/datasets/open-data"}
 OPENMETEO_LICENCE = {"name": "Open-Meteo (hourly copy of the ECMWF IFS run)", "licence": "CC BY 4.0",
@@ -243,7 +239,7 @@ def _network_for_inputs(cfg: RainConfig, wpath: Path, dst: Path, log) -> Network
     return net
 
 
-def viewer_map(net: Network, index: list[dict] | None, reference: set[str] = frozenset()) -> dict:
+def viewer_map(net: Network, index: list[dict] | None) -> dict:
     """The site's regions mapped to network regions, with reach counts checked (``rain/viewer.json``)."""
     counts = {name: int(np.count_nonzero((net.region_of == k) & (net.vi >= 0))) for k, name in enumerate(net.regions)}
     by_id = {_slug(name): name for name in net.regions}
@@ -253,9 +249,6 @@ def viewer_map(net: Network, index: list[dict] | None, reference: set[str] = fro
     else:
         for e in index:
             rid = e["id"]
-            if rid in reference or str(e.get("group", "")).lower().startswith("reference"):
-                omitted[rid] = REFERENCE_NOTE
-                continue
             name = by_id.get(rid)
             if name is None:
                 omitted[rid] = "not a region of the national reach network"
@@ -272,8 +265,6 @@ def viewer_map(net: Network, index: list[dict] | None, reference: set[str] = fro
 
 def build_inputs(cfg: RainConfig, out_dir: Path, viewer_dir: Path | None = None, log=print) -> dict:
     """Write the hourly job's fixed inputs into ``out_dir`` (layout of a data directory) and its manifest."""
-    from ..regions import list_regions
-
     out_dir = Path(out_dir)
     if out_dir.resolve() == cfg.nz_data.resolve():
         raise SystemExit(f"--out {out_dir} is the data directory itself: give a new directory")
@@ -323,7 +314,7 @@ def build_inputs(cfg: RainConfig, out_dir: Path, viewer_dir: Path | None = None,
         index = json.loads(vindex.read_text())
     else:
         log(f"warning: no {vindex}: publishing every network region under its slug, without the site's checks")
-    vm = viewer_map(net, index, set(list_regions()))
+    vm = viewer_map(net, index)
     vm["source"] = {"file": vindex.name, "mtime": _mtime(vindex)} if index is not None else None
     _write_json(rain / VIEWER_MAP, vm)
     files.append(rain / VIEWER_MAP)

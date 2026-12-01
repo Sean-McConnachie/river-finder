@@ -1,7 +1,6 @@
 import numpy as np
 import pandas as pd
 
-from river_finder.reaches import _steepest, extract_links
 from river_finder.scoring import (
     RunParams,
     assemble_runs,
@@ -12,31 +11,6 @@ from river_finder.scoring import (
     percentile_rank,
     trapezoid,
 )
-
-
-def test_extract_links_splits_at_confluence():
-    # Two branches (0->1->2 and 3->4->2) join at 2, which flows 2->5->6 (outlet).
-    rec = np.array([1, 2, 5, 4, 2, 6, -1], dtype=np.int64)
-    chan = np.ones(7, dtype=np.bool_)
-    cells, ptr, nxt = extract_links(rec, chan)
-    links = [list(cells[ptr[i]:ptr[i + 1]]) for i in range(len(ptr) - 1)]
-    assert sorted(map(tuple, links)) == [(0, 1), (2, 5, 6), (3, 4)]
-    by_head = {lk[0]: nx for lk, nx in zip(links, nxt, strict=True)}
-    assert by_head[0] == 2 and by_head[3] == 2 and by_head[2] == -1
-
-
-def test_extract_links_ignores_non_channel_donors():
-    rec = np.array([1, 2, -1, 1], dtype=np.int64)  # cell 3 drains into 1 but is not a channel
-    chan = np.array([True, True, True, False])
-    cells, ptr, _ = extract_links(rec, chan)
-    assert len(ptr) == 2 and list(cells) == [0, 1, 2]
-
-
-def test_steepest_window_finds_waterfall():
-    dist = np.arange(0, 250, 5.0)
-    z = 100 - dist * 0.02  # 20 m/km background
-    z[dist >= 120] -= 10  # a 10 m fall at 120 m
-    assert _steepest(dist, z, 50.0) > 150
 
 
 def _chain(grads, mafs, length=250.0, melton=0.1):

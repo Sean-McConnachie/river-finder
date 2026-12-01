@@ -8,14 +8,10 @@ import numpy as np
 from shapely.geometry import LineString
 
 from river_finder.labels import (
-    RUNNABLE,
     Section,
     grade_info,
     one_path,
     parse_grade,
-    section_placement,
-    section_segments,
-    segment_labels,
 )
 from river_finder.regions import REPO_ROOT
 
@@ -76,40 +72,6 @@ def test_european_grades():
         assert math.isnan(g.value) and g.not_runnable and g.reason == "not runnable", t
     assert grade_info("WW III-IV, kurz V").reason == "unreadable" and grade_info(None).reason == "missing"
     assert grade_info("3 (4 in high water)").reason == "unreadable"   # NZ notation: parentheses not read (as before)
-
-
-def _chain():
-    # five 250 m segments flowing east along y = 5_800_000 (NZTM), named "Test River"
-    x0 = 1_850_000
-    geoms = [LineString([(x0 + 250 * i, 5_800_000), (x0 + 250 * (i + 1), 5_800_000)]) for i in range(5)]
-    return gpd.GeoDataFrame({
-        "seg_id": range(5), "down_seg": [1, 2, 3, 4, -1], "up_seg": [-1, 0, 1, 2, 3], "length_m": 250.0,
-        "area_km2": [3, 4, 5, 6, 7], "grad_s": [5, 30, 30, 30, 5], "river": "Test River",
-    }, geometry=geoms, crs="EPSG:2193")
-
-
-def _ll(x, y):
-    from pyproj import Transformer
-
-    return Transformer.from_crs("EPSG:2193", "EPSG:4326", always_xy=True).transform(x, y)
-
-
-def test_extents():
-    g = _chain()
-    whole = Section("r", "Test River", "runnable")
-    assert section_segments(g, whole) == [1, 2, 3]  # steep reaches only
-    s = Section("r", "Test River", "runnable", put_in=_ll(1_850_300, 5_800_000), take_out=_ll(1_850_800, 5_800_000))
-    assert section_segments(g, s) == [1, 2, 3]
-    s = Section("r", "Test River", "runnable", outlet=_ll(1_851_100, 5_800_000), upstream_km=0.6)
-    assert section_segments(g, s) == [4, 3, 2]
-
-
-def test_segment_labels_grades():
-    g = _chain()
-    secs = [Section("r", "Test River", "runnable", grade="4-4+")]
-    status, grade, held, lab, _ = segment_labels(g, "r", secs)
-    assert list(status) == [0, RUNNABLE, RUNNABLE, RUNNABLE, 0]
-    assert np.isnan(grade[0]) and grade[2] > 4
 
 
 def _valleys():
@@ -175,13 +137,3 @@ def test_one_path_keeps_one_branch():
     xy = np.array([[0, 0], [250, 0], [500, 0], [500, 900], [750, 0]], dtype=float)
     kept, _ = one_path(range(5), down, L, A, names, "Test River", xy=xy, points=[(500, 1000)])
     assert kept.tolist() == [2, 3, 4]                              # a put-in on the short fork
-
-
-def test_name_rule_section_on_one_path():
-    g = _valleys()
-    rows, how, info = section_placement(g, Section("r", "Test River", "runnable"))
-    assert rows == [0, 1, 3, 4] and how == "name (1 of 2 pieces)" and info["dropped_reaches"] == 3
-    status, *_ = segment_labels(g, "r", [Section("r", "Test River", "runnable")])
-    assert status.tolist() == [1, 1, 0, 1, 1, 0, 0, 0, 0]
-    s = Section("r", "Test River", "runnable", take_out=_ll(1_850_700, 5_820_000))   # a point in valley B only
-    assert section_segments(g, s) == [6, 7, 8]

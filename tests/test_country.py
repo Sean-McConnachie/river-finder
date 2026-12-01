@@ -134,7 +134,7 @@ def test_relative_override_is_from_the_repo_root(monkeypatch):
 
 def test_nz_adapters_refuse_another_working_crs(germany, tmp_path):
     """Each check runs before any request, so nothing here touches the network."""
-    from river_finder import context, lidarpipe, linz, national, nz1m, rec2, stac, webdata
+    from river_finder import lidarpipe, linz, national, nz1m, stac, webdata
 
     with pytest.raises(country.CountryError, match="EPSG:2193.*EPSG:25832"):
         stac.mosaic("new-zealand/new-zealand-contour/dem_8m/2193", (172, -42, 173, -41), (0, 0, 8, 8), 8.0,
@@ -143,9 +143,6 @@ def test_nz_adapters_refuse_another_working_crs(germany, tmp_path):
         lambda: linz.wfs_features(linz.RIVER_NAME_LINES, (0, 0, 1, 1)),
         lambda: national.fetch_layer(national.REC2, national.REC2_FIELDS),
         lambda: national.region_filters(tmp_path),
-        lambda: context.fetch_geology((172, -42, 173, -41), tmp_path),
-        lambda: context.fetch_flood((172, -42, 173, -41), tmp_path),
-        lambda: rec2.fetch_region((172, -42, 173, -41), tmp_path),
         lambda: nz1m.fetch_dem8((0, 0, 8000, 8000), tmp_path),
         lambda: lidarpipe.mosaic_sheets((0, 0, 8000, 8000), tmp_path),
     ]

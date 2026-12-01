@@ -1501,7 +1501,7 @@ def process(tile: Tile32, src, dem8, rec2, geology, od: Path, threads: int = 32,
     from scipy import ndimage
 
     from .areacode import CODE_TAG, encode_area
-    from .products import hillshade
+    from .lidarpipe import hillshade
 
     core = tuple(core or tile.core)
     box = tuple(box or tile.box)
@@ -1770,8 +1770,6 @@ def extract_1m(tid, src, links, R, zraw, wc, lake10, lakew10, seamd, box, tf, th
     import shapely
     from rasterio.transform import from_origin
 
-    from . import xsec as XS
-
     W = zraw.shape[1]
     inr = R["core"].to_numpy()
     plinks = sorted({int(li) for li in R.loc[inr, "link"]})
@@ -1790,7 +1788,7 @@ def extract_1m(tid, src, links, R, zraw, wc, lake10, lakew10, seamd, box, tf, th
     for k in sec_rows:
         L = links[R.at[k, "link"]]
         geoms.append(shapely.LineString(L["xy"][R.at[k, "a"]:R.at[k, "b"] + 1]))
-    ri, ss, xx, yy, nx, ny = XS.stations(np.array(geoms, dtype=object), X1.SPACING_M, X1.TANGENT_M) if geoms else (
+    ri, ss, xx, yy, nx, ny = X1.stations(np.array(geoms, dtype=object), X1.SPACING_M, X1.TANGENT_M) if geoms else (
         np.zeros(0, int), *(np.zeros(0) for _ in range(5)))
     srow = sec_rows[ri] if len(ri) else np.zeros(0, int)
     nchx = max(1, int(math.ceil((box[2] - box[0]) / CHUNK_M)))

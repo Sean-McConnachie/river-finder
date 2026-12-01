@@ -38,10 +38,10 @@ for non-commercial use only.
 
 ## Quick start
 
+The national data root is the 1 m LiDAR rebuild, `data/nz1m` (`config/national.toml`). With its viewer data in place:
+
 ```bash
 uv sync
-uv run river-finder run kaimai karangahake tutamoe   # ~20 min: fetch, route, validate, reaches, export, score
-uv run river-finder nz viewer            # region data files -> data/viewer_nz/ (the reference areas only, without a national scan)
 uv run river-finder web build            # the web app (Map, Top rivers, Models, Info) -> data/web/
 uv run river-finder web serve            # http://localhost:8000/
 ```
@@ -50,21 +50,24 @@ The web app ([`src/river_finder/web/`](src/river_finder/web/README.md)) is the m
 https://sean-mcconnachie.github.io/river-finder/. It replaced the single-file Leaflet viewers, which were removed
 on 2026-11-27 (rf-aq6.18, see `docs/PLAN.md`).
 
-Whole country (8 m national scan, about 4 hours, 12 GB of memory):
+Whole country (the 1 m LiDAR rebuild in 32 km tiles; [`docs/nz1m-tile-job.md`](docs/nz1m-tile-job.md),
+[`docs/nz1m-merge.md`](docs/nz1m-merge.md), [`docs/nz1m-finish.md`](docs/nz1m-finish.md)):
 
 ```bash
-uv run river-finder nz fetch     # national rivers, floods, geology, boundaries -> data/nz/
-uv run river-finder nz tiles     # 115 tiles of 64 km: route, reach segments
-uv run river-finder nz score     # pooled model; runs and candidates per river-guide region
-uv run river-finder nz export    # data/nz/gis/: GeoPackage (runs, reaches, regions) + VRT rasters for QGIS
-uv run river-finder nz viewer    # data/viewer_nz/: region files for the web app (~30 min)
+uv run river-finder nz fetch     # national rivers, floods, geology, boundaries -> the national root
+uv run river-finder nz1m plan    # the 378 land tiles of 32 km
+uv run river-finder nz1m tile <qid...>   # the tile job: 1 m -> 2 m, lakes, route, reaches, sections (~6 min a tile)
+uv run river-finder nz1m lakes survey|build; uv run river-finder nz1m merge   # national lakes, the merged network
+uv run river-finder nz1m finish  # joins, nz score, rf_lith geology, viewer, external, hydro, ML, cards, scores,
+                                 # web data, rain inputs, GIS export, section audit (~3-4 h, < 8 GB, resumable)
 uv run river-finder models import|split|train|evaluate|viewer   # versioned models (models/*.json; viewer: per-model score files), see PLAN
 uv run river-finder external fetch|attach   # OSM waterfalls, rapids, roads, tracks per reach (Overture Maps)
 uv run river-finder ml table|explore|cv|page|audit   # ML evaluation (grouped CV + LORO), the ML page, top-runs audit
 ```
 
-Each region's GIS export is in `data/<region>/gis/`. Drag the `.tif` files and the `.gpkg` into
-QGIS; `area_km2.qml` styles the heat map automatically.
+The GIS export is in `data/nz1m/gis/` (`nz export`, the finish's `export` step): open the `.vrt` files and
+`river_finder_nz.gpkg` in QGIS; `area_code.qml` styles the area code. The per-region 5 m pipeline (`river-finder run`)
+and the 8 m national scan (`nz tiles`) were retired in rf-ek5 (`docs/nz1m-finish.md`, "Retired").
 
 ## Task tracking
 
