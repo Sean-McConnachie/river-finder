@@ -285,7 +285,9 @@ over the sill, through the core, to the Clutha; the Makarora 4,975 -> 15,128; th
 `q09y07` the Taieri's path now runs about 2 km further before it leaves the box: on the 8 m DEM the Logan Burn's
 outlet takes it next, which the rule keeps (the 61 km2 of core it takes is within its own 147 km2); the merge links
 the Taieri across that edge as before. Core reaches: 4,256 -> 4,272, 3,652 -> 3,653, 4,835 -> 4,834, 4,789 -> 4,789.
-The merge with them: [`nz1m-merge.md`](nz1m-merge.md) ("The Pomahaka and the q08 flats").
+The merge with them: [`nz1m-merge.md`](nz1m-merge.md) ("The Pomahaka and the q08 flats"). `nz1m outlets` over
+all 378 tiles afterwards (46 min, alongside other work): 4 tiles with unfit exits, none to re-run (every tile's
+`tile.json` agrees with the code).
 
 **Chosen over** the other two rf-lxa.15 options, by their national dry runs (REC2 and the tiles' records only):
 REC2-guided conditioning of the fallback (a running minimum burnt along larger REC2 reaches) changes the ground of

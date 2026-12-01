@@ -293,6 +293,36 @@ compare sections`: 87 min, peak 5.9 GB (`ml`), disk in place (at least 2.3 GB fr
 - The site (`web build`, no key) and the rain inputs (`rain-inputs/`, 41.7 MB, the same files but for
   `manifest.json`'s time) were rebuilt. Publish the two together, as in "The switch" above (rain-inputs step 3).
 
+## The Pomahaka and the q08 flats (rf-lxa.15, rf-lxa.16, 2026-11-30)
+
+The outlet check of the tile job ([`nz1m-tile-job.md`](nz1m-tile-job.md)) and the merge's tidal-flat stitch
+([`nz1m-merge.md`](nz1m-merge.md)): the four tiles the check's national dry run names (`q07y04`, `q07y10`,
+`q09y07`, `q22y25`) were run again in place, the merge into a scratch folder, linked in with `--merge`, then
+`--steps inputs joins score table viewer external hydro lidar geology spread ml cv v5 v6 evaluate scores web rain export
+compare sections`: 84 min, peak 5.7 GB (`ml`; `viewer` 21.6 min, `cv` 15.9 min, `external` 13.5 min, `export`
+10.3 min), disk in place (1.7 GB free at the lowest, with the scratch merge; 2.3 GB at the end).
+
+- **Network**: 1,237,541 -> 1,237,584 reaches, no unresolved exit (5 before). Viewer reaches 667,409 -> 667,435
+  (Otago 71,391 -> 71,412, Southland 70,344 -> 70,345, Wanganui 38,133 -> 38,136, Manawatu 22,333 -> 22,334; the
+  other 12 regions the same reaches in the same order). The rain network: `tile_edge_outlet` 5 -> 0, `area_short` 7.
+- **Scores**: v5 and v6 are frozen (`models/v5.json`, `v6.json` and their boosters byte-identical). v5's score files
+  are byte-identical in the 11 regions without a re-run tile (and in Canterbury, which holds 69 reaches of `q07y10`);
+  v6's in 10 of those 11 (and Canterbury). The exception is Northland: one reach of 29,389 moved 3.5 percentile
+  points. The cause is
+  national: the median specific MAF that fills the reaches with no REC1 match went from 1.1246 to 1.1242 (2,903 of
+  them in Northland). Northland's v6 file, scored again with the previous merge's MAF on the current table, comes
+  out byte-identical to the old one. `baseline-flow-1m` changes in 9 regions (its pool is national). Every region's
+  packed reaches (`<region>_seg.txt`) change in nationally pooled values only, as in rf-lxa.14; region files,
+  catchment and area rasters, sections and the other layers change in the regions with a re-run tile (and West
+  Coast's area raster, whose box takes in part of `q07y10`). 1,460 viewport tiles were cut again.
+- **Evaluations** (`models/evaluations-1m.json`): v6 on the 49 guides-v1 test rivers: AUC 0.9757 (the same),
+  style-matched 0.9660 -> 0.9659, size-matched 0.9011 -> 0.9008, style x size 0.9021 -> 0.9019 (the background pool
+  moves). CV (`models/cv-1m/`): every recipe within 0.004 AUC (v6's recipe 0.9649 -> 0.9647, style-matched 0.9487 ->
+  0.9482).
+- **Sections audit**: the same 247 / 82 / 16 / 1.
+- The site (`web build`, no key) and the rain inputs (`rain-inputs/`, 41.7 MB, 1,237,584 rows) were rebuilt. Publish
+  the two together, as in "The switch" above (rain-inputs step 3).
+
 ## Retired later (the 5 m outputs are gone; the code paths are still there)
 
 - The per-region 5 m pipeline: `river-finder run | score | xsec <region>`, `validate.py`, `export.py`,
