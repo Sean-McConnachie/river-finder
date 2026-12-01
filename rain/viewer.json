@@ -1,0 +1,108 @@
+{
+ "format": "river-finder rain viewer map v1",
+ "rows_digest": "175bdf581cd9b566",
+ "regions": [
+  {
+   "id": "northland",
+   "title": "Northland",
+   "name": "Northland",
+   "n": 29389
+  },
+  {
+   "id": "auckland",
+   "title": "Auckland",
+   "name": "Auckland",
+   "n": 9089
+  },
+  {
+   "id": "waikato",
+   "title": "Waikato",
+   "name": "Waikato",
+   "n": 65385
+  },
+  {
+   "id": "bay-of-plenty",
+   "title": "Bay of Plenty",
+   "name": "Bay of Plenty",
+   "n": 32434
+  },
+  {
+   "id": "gisborne",
+   "title": "Gisborne",
+   "name": "Gisborne",
+   "n": 20876
+  },
+  {
+   "id": "hawkes-bay",
+   "title": "Hawke's Bay",
+   "name": "Hawke's Bay",
+   "n": 38872
+  },
+  {
+   "id": "taranaki",
+   "title": "Taranaki",
+   "name": "Taranaki",
+   "n": 22144
+  },
+  {
+   "id": "wanganui",
+   "title": "Wanganui",
+   "name": "Wanganui",
+   "n": 38136
+  },
+  {
+   "id": "manawatu",
+   "title": "Manawatu",
+   "name": "Manawatu",
+   "n": 22334
+  },
+  {
+   "id": "wellington",
+   "title": "Wellington",
+   "name": "Wellington",
+   "n": 21499
+  },
+  {
+   "id": "tasman",
+   "title": "Tasman",
+   "name": "Tasman",
+   "n": 22621
+  },
+  {
+   "id": "marlborough",
+   "title": "Marlborough",
+   "name": "Marlborough",
+   "n": 22512
+  },
+  {
+   "id": "west-coast",
+   "title": "West Coast",
+   "name": "West Coast",
+   "n": 54845
+  },
+  {
+   "id": "canterbury",
+   "title": "Canterbury",
+   "name": "Canterbury",
+   "n": 125542
+  },
+  {
+   "id": "otago",
+   "title": "Otago",
+   "name": "Otago",
+   "n": 71412
+  },
+  {
+   "id": "southland",
+   "title": "Southland",
+   "name": "Southland",
+   "n": 70345
+  }
+ ],
+ "omitted": {},
+ "rows": "network.npz: the rows of region <name> with vi >= 0, sorted by vi (UpstreamTotals.viewer_rows)",
+ "source": {
+  "file": "regions_index.json",
+  "mtime": "2026-11-30T22:37:54Z"
+ }
+}

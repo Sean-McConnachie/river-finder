@@ -1,0 +1,163 @@
+{
+ "format": "river-finder rain inputs v1",
+ "created": "2026-11-30T23:22:19Z",
+ "code": "275540555f7cc44b9701121927acbbc6ce55d285",
+ "national_build": {
+  "segments_table": {
+   "file": "segments_table.pkl",
+   "mtime": "2026-11-30T22:16:18Z",
+   "bytes": 680180705
+  },
+  "weights": {
+   "ecmwf": {
+    "built": "2026-11-30T23:22:06Z",
+    "rows_digest": "175bdf581cd9b566",
+    "grid": {
+     "name": "ecmwf",
+     "lon0": 165.8,
+     "lat0": -33.8,
+     "dlon": 0.1,
+     "dlat": -0.1,
+     "nx": 133,
+     "ny": 141
+    }
+   }
+  },
+  "network_built": "2026-11-30T23:22:16+00:00",
+  "viewer_index": {
+   "file": "regions_index.json",
+   "mtime": "2026-11-30T22:37:54Z"
+  },
+  "scaling_zones": {
+   "file": "scaling_zones.npz",
+   "built": "2026-11-30T23:22:15Z",
+   "zones": [
+    "Auckland",
+    "Bay of Plenty",
+    "Canterbury divide",
+    "Canterbury east",
+    "Gisborne",
+    "Hawke's Bay",
+    "Manawatu",
+    "Marlborough",
+    "Northland",
+    "Otago",
+    "Southland",
+    "Taranaki",
+    "Tasman",
+    "Waikato",
+    "Wanganui",
+    "Wellington",
+    "West Coast"
+   ],
+   "splits": [
+    {
+     "region": "Canterbury",
+     "divide_km": 15.0,
+     "near": "Canterbury divide",
+     "far": "Canterbury east"
+    }
+   ],
+   "divide": {
+    "west": [
+     "West Coast",
+     "Tasman"
+    ],
+    "east": [
+     "Canterbury",
+     "Otago"
+    ]
+   }
+  }
+ },
+ "rows": 1237584,
+ "rows_digest": "175bdf581cd9b566",
+ "down_digest": "c054306ea03f8b18",
+ "network_flags": {
+  "outlet": 6393,
+  "tile_edge_outlet": 0,
+  "tile_edge_outlet_gt200km2": 0,
+  "drains_to_tile_edge": 0,
+  "area_short": 7
+ },
+ "config": {
+  "windows": [
+   1,
+   3,
+   6,
+   12,
+   24
+  ],
+  "observed": "ecmwf",
+  "forecast": "ecmwf",
+  "grids": {
+   "ecmwf": {
+    "name": "ecmwf",
+    "lon0": 165.8,
+    "lat0": -33.8,
+    "dlon": 0.1,
+    "dlat": -0.1,
+    "nx": 133,
+    "ny": 141
+   }
+  },
+  "ecmwf_reader": "openmeteo-s3",
+  "obs_leads": [
+   1,
+   18
+  ],
+  "obs_runs": 6
+ },
+ "regions": [
+  "northland",
+  "auckland",
+  "waikato",
+  "bay-of-plenty",
+  "gisborne",
+  "hawkes-bay",
+  "taranaki",
+  "wanganui",
+  "manawatu",
+  "wellington",
+  "tasman",
+  "marlborough",
+  "west-coast",
+  "canterbury",
+  "otago",
+  "southland"
+ ],
+ "omitted": {},
+ "files": [
+  {
+   "path": "rain/weights_ecmwf.npz",
+   "bytes": 20939713,
+   "sha256": "18fad74d4e9662adb201c0631a773ef64518876a78f73a6ccfdec7c835c289e6"
+  },
+  {
+   "path": "rain/weights_ecmwf.json",
+   "bytes": 1275,
+   "sha256": "bd2802f5660eead762e31f74abadaab1cb1daedbfa0696632f24f525da71c92e"
+  },
+  {
+   "path": "rain/network.npz",
+   "bytes": 20199751,
+   "sha256": "75769e2f89cc3384e82c4f866868b8e46ab454a2e9acde5b8200ae3a40e84ea9"
+  },
+  {
+   "path": "rain/scaling_zones.npz",
+   "bytes": 557231,
+   "sha256": "2631b8b88199cf2f7e597efa0dcc11cb80417835f3d5560f20bcfafb56c86375"
+  },
+  {
+   "path": "rain/scaling_zones.json",
+   "bytes": 2628,
+   "sha256": "4de7ad88912d17568afa4bf6cfebf746cf6b5c291b1acb26aea17012d1bd3724"
+  },
+  {
+   "path": "rain/viewer.json",
+   "bytes": 1801,
+   "sha256": "55ad62012b9bb215f72f1235cb5f7ab6452703f8b96ccc6eef5d6793a49799ce"
+  }
+ ],
+ "total_bytes": 41702399
+}

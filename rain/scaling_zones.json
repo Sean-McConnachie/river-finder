@@ -1,0 +1,151 @@
+{
+ "built": "2026-11-30T23:22:15Z",
+ "divide_length_km": 608.6,
+ "zones_stats": {
+  "Auckland": {
+   "region": "Auckland",
+   "catchments": 18928,
+   "area_km2": 4323.7
+  },
+  "Bay of Plenty": {
+   "region": "Bay of Plenty",
+   "catchments": 58770,
+   "area_km2": 12133.1
+  },
+  "Canterbury divide": {
+   "region": "Canterbury",
+   "catchments": 21682,
+   "area_km2": 5442.4
+  },
+  "Canterbury east": {
+   "region": "Canterbury",
+   "catchments": 213228,
+   "area_km2": 39374.7
+  },
+  "Gisborne": {
+   "region": "Gisborne",
+   "catchments": 36745,
+   "area_km2": 8281.5
+  },
+  "Hawke's Bay": {
+   "region": "Hawke's Bay",
+   "catchments": 70146,
+   "area_km2": 14116.3
+  },
+  "Manawatu": {
+   "region": "Manawatu",
+   "catchments": 40315,
+   "area_km2": 7701.0
+  },
+  "Marlborough": {
+   "region": "Marlborough",
+   "catchments": 42441,
+   "area_km2": 9869.8
+  },
+  "Northland": {
+   "region": "Northland",
+   "catchments": 56081,
+   "area_km2": 11703.7
+  },
+  "Otago": {
+   "region": "Otago",
+   "catchments": 132183,
+   "area_km2": 31766.3
+  },
+  "Southland": {
+   "region": "Southland",
+   "catchments": 132404,
+   "area_km2": 30650.3
+  },
+  "Taranaki": {
+   "region": "Taranaki",
+   "catchments": 39069,
+   "area_km2": 7184.2
+  },
+  "Tasman": {
+   "region": "Tasman",
+   "catchments": 43405,
+   "area_km2": 9909.4
+  },
+  "Waikato": {
+   "region": "Waikato",
+   "catchments": 119901,
+   "area_km2": 24252.0
+  },
+  "Wanganui": {
+   "region": "Wanganui",
+   "catchments": 67913,
+   "area_km2": 14488.6
+  },
+  "Wellington": {
+   "region": "Wellington",
+   "catchments": 39040,
+   "area_km2": 7966.4
+  },
+  "West Coast": {
+   "region": "West Coast",
+   "catchments": 105333,
+   "area_km2": 23203.9
+  }
+ },
+ "format": "river-finder rain scaling zones v1",
+ "file": "scaling_zones.npz",
+ "zones": [
+  "Auckland",
+  "Bay of Plenty",
+  "Canterbury divide",
+  "Canterbury east",
+  "Gisborne",
+  "Hawke's Bay",
+  "Manawatu",
+  "Marlborough",
+  "Northland",
+  "Otago",
+  "Southland",
+  "Taranaki",
+  "Tasman",
+  "Waikato",
+  "Wanganui",
+  "Wellington",
+  "West Coast"
+ ],
+ "parent": [
+  "Auckland",
+  "Bay of Plenty",
+  "Canterbury",
+  "Canterbury",
+  "Gisborne",
+  "Hawke's Bay",
+  "Manawatu",
+  "Marlborough",
+  "Northland",
+  "Otago",
+  "Southland",
+  "Taranaki",
+  "Tasman",
+  "Waikato",
+  "Wanganui",
+  "Wellington",
+  "West Coast"
+ ],
+ "rows_digest": "175bdf581cd9b566",
+ "bytes": 557231,
+ "splits": [
+  {
+   "region": "Canterbury",
+   "divide_km": 15.0,
+   "near": "Canterbury divide",
+   "far": "Canterbury east"
+  }
+ ],
+ "divide": {
+  "west": [
+   "West Coast",
+   "Tasman"
+  ],
+  "east": [
+   "Canterbury",
+   "Otago"
+  ]
+ }
+}
