@@ -1,8 +1,8 @@
-# Audit: known not-runnable stretches (rf-zmy.6, rf-hyg.14, 2026-11-30)
+# Audit: known not-runnable stretches (rf-zmy.6, rf-hyg.14, 2026-12-01)
 
 Written by `uv run river-finder nogo build` (`src/river_finder/nogo.py`); the method and the metric results are in [docs/not-runnable-labels.md](../not-runnable-labels.md). Placement: `models.map_section` on the live national table (`data/nz1m`): each point snaps to the nearest reach of the river's name within 3 km, else any reach within 700 m; a stretch follows the network between its points. A stretch is placed only when every point is within 400 m of a placed reach midpoint and it is at most 3 km long.
 
-Sources: 273 NZ RiverGuide records (16 with markers), 113 guide records that mention a portage (66 tagged `portages` in the research file), the run labels' not-runnable statuses and grades, and OpenStreetMap portages: not reachable on 2026-11-30 (`URLError: <urlopen error [Errno 104] Connection reset by peer>`), so none yet.
+Sources: 273 NZ RiverGuide records (16 with markers), 113 guide records that mention a portage (66 tagged `portages` in the research file), the run labels' not-runnable statuses and grades, and OpenStreetMap portages: not reachable on 2026-12-01 (`URLError: <urlopen error [Errno 104] Connection reset by peer>`), so none yet.
 
 ## Counts
 

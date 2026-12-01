@@ -53,7 +53,8 @@
    "packraftingtrips grades": "Packraft grades, which can differ from hardshell grades.",
    "put_in_river / take_out_river": "Optional. The river name a point snaps to when it is not the section's river: e.g. a take-out on the main river below a confluence, or REC2's spelling ('Windon Burn'). '' = the nearest reach whatever its name (REC2 leaves the reach unnamed). Read by models.map_section (snap_river).",
    "rf-bl3": "2026-11-27: 45 sections re-placed (data_notes 'rf-bl3'); points from the riverguide API and its descriptions, DOC hut and campsite grid references, LINZ river lines and waterfall points, and OSM road/track crossings on the 8 m reach network. See docs/audits/sections-bl3-2026-11.md.",
-   "rf-kfe": "2026-11-27: 4 sections re-placed (data_notes 'rf-kfe'): the Manganui-a-te-ao (2) and Makatote points that sat on the Orautoha Stream, and the Mohaka Glenfalls to Everetts points. See docs/audits/sections-bl3-2026-11.md."
+   "rf-kfe": "2026-11-27: 4 sections re-placed (data_notes 'rf-kfe'): the Manganui-a-te-ao (2) and Makatote points that sat on the Orautoha Stream, and the Mohaka Glenfalls to Everetts points. See docs/audits/sections-bl3-2026-11.md.",
+   "leads-check (2026-12-01)": "2026-12-01: 3 sections re-placed (data_notes 'leads-check'): the Ngamuwahine Bridge to McLaren Falls put-in snaps to the Ngamuwahine (put_in_river), the Mangakahia Gorge take-out from the guide's grid reference, the Waima (To Donnellys Crossing) take-out at the Katui Rd bridge. See docs/audits/leads-check-2026-11.md."
   },
   "safety_disclaimer": "River features, wood and access change after every flood. This is a planning aid compiled from public sources, not current beta. Check recent local information, flows and land access before paddling.",
   "unattached_incidents": [
@@ -417,9 +418,12 @@
    "primary_source": "riverguide",
    "attribution": "Credits: WWNZ and Graham Charles (NZ Whitewater 4th Edition 2006). CC BY-SA 3.0 NZ. Description condensed/adapted from the NZ RiverGuide.",
    "licence": "CC BY-SA 3.0 NZ",
-   "data_notes": null,
+   "data_notes": [
+    "leads-check (2026-12-01): put_in_river = 'Ngamuwahine River'. The published point (the guide's dirt-road put-in up Ngamuwahine Rd) snapped to REC2's upper 'Mangakarengorengo River' (LINZ: Te Ahuru Stream, 1.4 km away), so the section ran down the flat Te Ahuru instead of the Ngamuwahine. The guide's stated 3 km is from the SH29 Ngamuwahine bridge; the dirt-road start adds the guide's 'added whitewater' (docs/audits/leads-check-2026-11.md)."
+   ],
    "straight_line_km": 3.06,
-   "distance_check": "ok"
+   "distance_check": "ok",
+   "put_in_river": "Ngamuwahine River"
   },
   {
    "id": "riverguide:5d16ba7b7b83b60017c6689e",
@@ -4572,12 +4576,12 @@
    "put_in_coord_accuracy": "as published",
    "take_out_description": "Where the river first meets the Waimatenui road (G.Ref 799 214)",
    "take_out_coords": [
-    -35.63,
-    173.76
+    -35.6062,
+    173.7637
    ],
    "inferred_take_out_coords": true,
-   "take_out_coord_source": "inferred from directions and geography: Where the river first meets Waimatenui Rd, ~5-8 km below put-in",
-   "take_out_coord_accuracy": "low",
+   "take_out_coord_source": "inferred: the guide's 'G.Ref 799 214' read as NZMS260 (NZMG) E2579900 N6621400 (map sheet assumed; 100 m grid precision): 15 m from OSM Waimatenui Rd, 51 m from the river",
+   "take_out_coord_accuracy": "high",
    "gauge": "Mangakahia at Gorge",
    "flow_notes": null,
    "description": "Steep, flashy catchment; drops quickly after rain. Boulder and gravel rapids, then a 2 km bedrock gorge with the hardest rapids, mostly boat-scoutable but confined. Gradient eases after Waiokumurau stream; boulder rapids run 5.5 km to take-out.",
@@ -4608,8 +4612,10 @@
    "primary_source": "riverguide",
    "attribution": "Credits: WWNZ and Graham Charles (NZ Whitewater 4th Edition 2006). CC BY-SA 3.0 NZ. Description condensed/adapted from the NZ RiverGuide.",
    "licence": "CC BY-SA 3.0 NZ",
-   "data_notes": null,
-   "straight_line_km": 5.5,
+   "data_notes": [
+    "leads-check (2026-12-01): take-out moved from a rough point (-35.63, 173.76, low; 0.56 km off any reach) to the guide's grid reference (docs/audits/leads-check-2026-11.md)."
+   ],
+   "straight_line_km": 4.79,
    "distance_check": "ok"
   },
   {
@@ -4636,12 +4642,12 @@
    "put_in_coord_accuracy": "as published",
    "take_out_description": "Donnellys Crossing",
    "take_out_coords": [
-    -35.716,
-    173.609
+    -35.71015,
+    173.61887
    ],
    "inferred_take_out_coords": true,
-   "take_out_coord_source": "inferred from directions and geography: Donnellys Crossing settlement",
-   "take_out_coord_accuracy": "low",
+   "take_out_coord_source": "inferred: OSM Katui Rd bridge at Donnellys Crossing (the Donnellys Station Rd junction); the guide names the locality only",
+   "take_out_coord_accuracy": "medium",
    "gauge": "Waima at Tutamoe",
    "flow_notes": null,
    "description": "Steep, clean kauri forest gorge run with few eddies. A 100 foot waterfall sits above the put-in. A second gorge follows a 1.5 km flat stretch; look before committing. Walk-back option along derelict road (about 1.5 hr) for single-car shuttle.",
@@ -4673,8 +4679,10 @@
    "primary_source": "riverguide",
    "attribution": "Credits: WWNZ and Graham Charles (NZ Whitewater 4th Edition 2006). CC BY-SA 3.0 NZ. Description condensed/adapted from the NZ RiverGuide.",
    "licence": "CC BY-SA 3.0 NZ",
-   "data_notes": null,
-   "straight_line_km": 5.49,
+   "data_notes": [
+    "leads-check (2026-12-01): take-out moved from the Donnellys Crossing settlement (-35.716, 173.609; 0.7 km off the river) to the Katui Rd bridge (docs/audits/leads-check-2026-11.md)."
+   ],
+   "straight_line_km": 4.53,
    "distance_check": "ok"
   },
   {

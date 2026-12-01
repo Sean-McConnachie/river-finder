@@ -473,3 +473,20 @@ instead of 14,186). With the cleaner labels the CV numbers rise for every model 
 0.9372 → 0.9441), and v4 on `guides-v1` reads auc 0.9529 (any coordinates) and 0.9752 (sourced);
 v3 reads 0.9538 and 0.9752. The tables above are the numbers before that change.
 
+
+## Follow-up: the Waiapu (upper Tapuaeroa) value (2026-12-01)
+
+The leads check ([leads-check-2026-11.md](leads-check-2026-11.md), "Data check: the Waiapu MAF") looked at the v3
+lead again on the 1 m table. The reach REC2 calls "Waiapu River" at about 79 km² is the upper **Tapuaeroa River**
+(LINZ), on the north side of Mt Hikurangi. Its MAF matches H&C on its own REC1 reaches (5002452, 5002420 ...):
+8.10–8.33 m³/s/km², 475 m³/s at 59 km² and 626–670 m³/s at 77–80 km². That check finds the value probably about 2×
+too high: H&C's series falls from 8.2 m³/s/km² at 123 km² to 4.8 at 233 km² and 3.9 at 324 km², and the Waiapu at
+Rotokautuku Br gauge (1,378 km², gauged MAF 2,454 m³/s), scaled to 79 km² with A^−0.25, gives about 3.6 m³/s/km²
+(about 290 m³/s).
+
+**Nothing was changed.** The correction has no per-reach flag or override list: `cap` is the national gauge envelope
+(27.2 · A^−0.25, 9.1 m³/s/km² at 80 km²), which these reaches stay below (`maf_flag` ""). On the 1 m table the cap
+trims only the Tapuaeroa reaches of about 120–200 km² (for example 999 → 996 m³/s at 123 km²). Bringing the
+headwaters down would need a new mechanism (a regional envelope or a reviewed per-reach list, as "Considered, not
+adopted" above discusses), which is a separate decision. Until then, read the lead as a mid-size creek (about
+300 m³/s MAF).

@@ -13,6 +13,10 @@
 # river must match the REC2 name (the river name a reach shows in the web app).
 # put_in_river / take_out_river / outlet_river = optional: the name that point snaps to on the national tables
 #   (models.map_section), e.g. the main river a take-out sits on, or "" for the nearest reach whatever its name
+# coords   = optional, "inferred" when the points were worked out (from directions, a bridge on the map) rather than
+#   published by the source as the put-in / take-out (default "sourced" when the entry has points)
+# region   = a 5 m reference area (kaimai, karangahake, tutamoe: the name rule stays inside its box) or a river-guide
+#   region ("West Coast")
 
 [[section]]
 region = "kaimai"
@@ -27,14 +31,26 @@ source = "Commercial rafting listings describe the dam-release Wairoa as Grade 5
 region = "kaimai"
 river = "Tuakopae Stream"
 status = "runnable"
-source = "Sean: one of the top Kaimai runs (spelled Tuakopai locally). Grade not recorded yet."
+grade = "4+"
+put_in = [175.96046, -37.85018]
+take_out = [175.99634, -37.8242]
+take_out_river = "Kaukaumoutiti Stream"   # without it the take-out snaps to the last Tuakopae reach, 2.4 km away
+coords = "inferred"
+source = "Sean: one of the top Kaimai runs (spelled Tuakopai locally). NZ RiverGuide 'Tuakopai' (Bay of Plenty; grade 4+, hardest 5; 5.5 km; 80 m/km; https://www.riverguide.co.nz/guides/kayaking/Tuakopai/5d16ba7c7b83b60017c66907): put-in 'the Tuakopae Bridge' on SH29, take-out 'next bridge on state highway 29' = the SH29 Kaukaumoutiti Stream bridge. Points: OSM SH29 x river at the two named bridges (high, < 100 m; same points as the rf-bl3 guide_research record). Landowner permission and fee at the put-in (guide). Credits: WWNZ and Graham Charles (NZ Whitewater 4th ed. 2006), CC BY-SA 3.0 NZ. (extent from the public guide, 2026-12-01; revert if Sean's run is a different section)"
 
 [[section]]
 region = "kaimai"
 river = "Mangakarengorengo River"
 status = "runnable"
 held_out = true
-source = "Sean: known locally as a flood run; not in online guides. Held out from training."
+grade = "3"   # hardest 5 (The Abyss)
+put_in = [176.01601, -37.81733]
+put_in_river = "Ngamuwahine River"
+take_out = [176.04515, -37.80564]   # snaps to the last Mangakarengorengo reach above the confluence
+# no take_out_river = "Wairoa River": that reach (McLaren Falls) is the first reach of the Wairoa section, a training
+# river, and sharing it drops this held-out test river from the guides-v1 evaluation (models.evaluate: excluded_trained)
+coords = "inferred"
+source = "Sean: known locally as a flood run; not in online guides. Held out from training. It is in NZ RiverGuide after all: 'Ngamuwahine Bridge to McLaren Falls' (Mangakarengorengo River; grade 3, hardest 5; 3 km; https://www.riverguide.co.nz/guides/kayaking/Ngamuwahine%20Bridge%20to%20McLaren%20Falls/5d16ba7b7b83b60017c6682c). On REC2 the only steep part of the Mangakarengorengo is these lower 3 km (the REC2 piece above the Ngamuwahine confluence is LINZ's Te Ahuru Stream at ~2 m/km). Put-in: 'start from the Ngamuwahine bridge' = SH29 over the Ngamuwahine (OSM; high, ~100 m: a service-road bridge sits 100 m upstream); the guide's alternative put-in up the Ngamuwahine dirt road (its point 176.0053, -37.8068) adds ~2 km of class 3. Take-out: 'McLaren Falls road ... park just before the bridge' = OSM McLaren Falls Rd bridge, on the Wairoa just below the confluence (high). Credits: WWNZ and Graham Charles (NZ Whitewater 4th ed. 2006), CC BY-SA 3.0 NZ. (extent from the public guide, 2026-12-01; revert if Sean's run is a different section)"
 
 [[section]]
 region = "karangahake"
@@ -49,8 +65,11 @@ source = "Karangahake Gorge: Class IV-IV+ bouldery rapids above Karangahake, flo
 region = "tutamoe"
 river = "Mangakahia River"
 status = "runnable"
-grade = "3"
-source = "Described as Northland's longest stretch of technical Grade 3 (North Island rivers notes). Extent approximate (whole steep river)."
+grade = "3+"
+put_in = [173.7112, -35.6004]
+take_out = [173.7637, -35.6062]
+coords = "inferred"   # the take-out is decoded from the guide's grid reference (map sheet assumed)
+source = "Described as Northland's longest stretch of technical Grade 3 (North Island rivers notes). NZ RiverGuide 'Mangakahia Gorge' (Northland; 3+; 8 km; 15 m/km; https://www.riverguide.co.nz/guides/kayaking/Mangakahia%20Gorge/5d16ba7b7b83b60017c668c5). Put-in: the guide's point, at the bridge where it says to park (OSM Kaikohe Rd bridge over the Mangakahia, 15 m away; high). Take-out: the guide's 'where the river first meets the Waimatenui road at G.Ref 799 214', read as NZMS260 (NZMG) E2579900 N6621400 -> 173.7637, -35.6062: 15 m from OSM Waimatenui Road and 51 m from the river. Accuracy ~100 m (grid-reference precision). Credits: WWNZ and Graham Charles (NZ Whitewater 4th ed. 2006), CC BY-SA 3.0 NZ. (extent from the public guide, 2026-12-01; revert if Sean's run is a different section)"
 
 [[section]]
 region = "tutamoe"
@@ -63,3 +82,13 @@ region = "tutamoe"
 river = "Waipoua River"
 status = "runnable"
 source = "Sean: reference run ('Waipo'). Grade not recorded yet."
+
+[[section]]
+region = "West Coast"
+river = "Mikonui River"
+status = "runnable"
+grade = "2"   # packraft grade: II with one III (portageable)
+put_in = [170.85787, -43.00068]
+take_out = [170.76873, -42.90877]
+coords = "inferred"
+source = "packraftingtrips.nz Mikonui River (https://www.packraftingtrips.nz/?p=602; via search, page not opened): grade II under normal flows with one grade III rapid, all portageable; put-in where Totara Valley Rd ends at the Mikonui River flats (walk across the flats to the main channel); take-out river left at the SH6 Mikonui bridge, 4.5 km past Ross; no gauge, drops fast after rain. Whitewater NZ 'Road access to Mikonui and Totara in jeopardy' (https://whitewater.nz/road-access-to-mikonui-and-totara-in-jeopardy/) refers to the kayakers' put-in road for the Totara and Mikonui. Points: OSM Totara Valley Rd end (medium: 0.3 km from the nearest Mikonui reach; the guide's 'hut' variant may start higher) and OSM SH6 (Harihari Highway) x Mikonui (high). Packraft grade; a hardshell grade may differ. Added 2026-12-01 from the leads check (docs/audits/leads-check-2026-11.md)."
