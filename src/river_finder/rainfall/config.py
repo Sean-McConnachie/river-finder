@@ -16,6 +16,7 @@ from ..regions import REPO_ROOT
 from .buffer import SLOTS
 from .ecmwf import ECMWF_URLS, OPENMETEO_URL, READERS
 from .grid import NATIVE, GridSpec
+from .omarchive import ARCHIVE_READERS
 from .sources import family_products
 
 CONFIG_PATH = REPO_ROOT / "config" / "rainfall.toml"
@@ -110,7 +111,9 @@ class GaugesConfig:
 @dataclass(frozen=True)
 class ScalingSource:
     """``[scaling.<family>]``: which products of a source family the family's factors scale, and (ECMWF) the
-    readers the grid side of the comparison is backfilled from, in order (:mod:`.scaling`)."""
+    readers the grid side of the comparison is backfilled from, in order (:mod:`.scaling`): run-based readers
+    (:data:`.ecmwf.READERS`), then series readers (:data:`.omarchive.ARCHIVE_READERS`), which fill only the hours
+    the run-based ones lack."""
 
     family: str
     products: tuple[str, ...]
@@ -153,7 +156,7 @@ class ScalingConfig:
     dedupe_equal_mm: float = 0.05
     colocated_m: float = 100.0     # distinct gauges this close are listed as co-located (with their lag)
     sources: tuple[ScalingSource, ...] = (ScalingSource("ecmwf", ("ECMWF_OBS", "ECMWF_FC"),
-                                                        ("openmeteo-s3", "ecmwf-s3")),)
+                                                        ("openmeteo-s3", "ecmwf-s3", "openmeteo-archive")),)
     # likely outages (rf-t26.16, :func:`.scaling.find_outages`): a dry spell of >= outage_min_hours at a gauge
     # while >= outage_min_neighbours gauges within outage_km have a median >= outage_neighbour_mm and the grid
     # >= outage_grid_mm at its cell is left out (0 = off)
@@ -452,9 +455,14 @@ def _scaling(d, grids: dict) -> ScalingConfig:
         readers = t.get("readers", list(sources[fam].readers) if fam in sources else [])
         if fam == "ecmwf":
             readers = _strs(readers, "scaling.ecmwf.readers")
-            bad = [r for r in readers if r not in READERS]
+            known = READERS + ARCHIVE_READERS
+            bad = [r for r in readers if r not in known]
             if bad or len(set(readers)) != len(readers):
-                _err(f"scaling.ecmwf.readers {list(readers)}: expected distinct names from {', '.join(READERS)}")
+                _err(f"scaling.ecmwf.readers {list(readers)}: expected distinct names from {', '.join(known)}")
+            kind = [r in ARCHIVE_READERS for r in readers]
+            if kind != sorted(kind):  # the archive fills only what the run-based readers lack: list it after them
+                _err(f"scaling.ecmwf.readers {list(readers)}: {', '.join(ARCHIVE_READERS)} (a series, not runs) "
+                     f"fills only the hours the run-based readers lack, so it comes after them")
         elif readers:
             _err(f"scaling.{fam}.readers: only ECMWF has readers")
         sources[fam] = ScalingSource(fam, prods, tuple(readers))

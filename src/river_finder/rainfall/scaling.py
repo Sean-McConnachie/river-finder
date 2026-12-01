@@ -38,7 +38,11 @@ each gauge goes to the zone of its region, or by its own distance to the divide)
    it. Readers are tried in ``[scaling.ecmwf] readers`` order for each run: Open-Meteo (the reader
    the live buffers use) keeps about 8 days of runs, so older hours of a first backfill come from
    ECMWF's 0.1° GRIB files on AWS (kept since 2026-10-20 06z); each value records its reader, run
-   and lead. Cells are 0.1° and gauges are points: the factor is a regional ratio of sums, never a
+   and lead. Hours that no run-based reader has (older than the GRIB files) come last from Open-Meteo's
+   time-series archive (``openmeteo-archive``, :mod:`.omarchive`, rf-t26.22, from 2022-12-15): one
+   series with each hour from the newest run, recorded with run and lead -1; it fills empty
+   cell-hours only and never replaces a value, and a run-based reader that has the hour later
+   replaces it. Cells are 0.1° and gauges are points: the factor is a regional ratio of sums, never a
    per-gauge correction;
 5. **factor maths** (:func:`evaluate_region`, :func:`decide`), per zone: the usable gauges (not a dropped
    copy, on the grid, with at least ``min_usable`` of the window's hours both usable at the gauge and
@@ -93,6 +97,7 @@ from .grid import GridSpec, floor_hour, hour_index, hour_time
 from .sources import product
 
 CELLS_FORMAT = "river-finder rain scaling cells v1"
+SERIES_RECHECK_H = 48   # fill_ecmwf: a series (archive) value this close to the fill's last hour may give way to a run
 FACTORS_FORMAT = "river-finder rain scale factors v1"
 HISTORY_FORMAT = "river-finder rain scale factor record v1"
 
@@ -224,10 +229,11 @@ class CellStore:
         have = self.src > 0
         by = {name: int((self.src == k + 1).sum()) for k, name in enumerate(self.readers)}
         settled = int(((self.lead >= 1) & (self.lead <= 6) & have).sum())
+        no_lead = int(((self.lead < 0) & have).sum())   # a series reader (the Open-Meteo archive): no run or lead
         return {"cells": int(self.cells.size), "first": _hour(self.first) if self.n_hours else None,
                 "last": _hour(self.last) if self.n_hours else None, "hours": self.n_hours,
                 "values": int(have.sum()), "missing": int((~have).sum()), "by_reader": by,
-                "lead_1_6": settled, "longer_lead": int(have.sum()) - settled}
+                "lead_1_6": settled, "longer_lead": int(have.sum()) - settled - no_lead, "no_lead": no_lead}
 
     def save(self, path: Path) -> Path:
         path = Path(path)
@@ -283,15 +289,22 @@ def fill_ecmwf(store: CellStore, readers, cells, first: int, last: int, leads: t
                log=print, checkpoint=None, every: int = 48) -> dict:
     """Fill hours ``first .. last`` at ``cells`` from ECMWF ``readers`` (in order of preference).
 
-    An hour is left alone when every cell has a value from the newest run that can have it (leads
-    from ``leads[0]``); otherwise :func:`ecmwf_pick` names the run and reader, and cells with no value
-    or one from an older run take the new value. ``checkpoint()`` (e.g. saving the store) runs after
-    every ``every`` hours read, with a progress line."""
+    Run-based readers first: an hour is left alone when every cell has a value from the newest run
+    that can have it (leads from ``leads[0]``); otherwise :func:`ecmwf_pick` names the run and reader,
+    and cells with no value or one from an older run (or from a series reader, ``run_hour`` -1) take
+    the new value; a series value more than ``SERIES_RECHECK_H`` before ``last`` counts as settled.
+    Then each series reader (``reader.series``: the Open-Meteo archive, :mod:`.omarchive`) fills the
+    cell-hours that are still empty, up to its ``settled_until()``, and nothing else (``run_hour`` and
+    ``lead`` -1). ``checkpoint()`` (e.g. saving the store) runs after
+    every ``every`` hours read and after each archive file, with a progress line. ``no_run``: the
+    hours that still lack a value at some cell."""
     from .ecmwf import floor_run, run_label
 
     store.ensure(cells, first, last)
     ci = store.col(cells)
     cells = np.asarray(cells, dtype=np.int64)
+    series = [rd for rd in readers if getattr(rd, "series", False)]
+    readers = [rd for rd in readers if not getattr(rd, "series", False)]
     lo = leads[0]
     stats = {"hours": last - first + 1, "settled": 0, "written": 0, "replaced": 0, "no_run": [], "by_reader": {},
              "runs": set()}
@@ -300,7 +313,10 @@ def fill_ecmwf(store: CellStore, readers, cells, first: int, last: int, leads: t
         t = h - store.first
         src, run = store.src[t, ci], store.run_hour[t, ci]
         newest = hour_index(floor_run(hour_time(h - lo)))
-        if np.all(src > 0) and np.all(run >= newest):
+        # a series value (lead -1) older than SERIES_RECHECK_H before the last hour is not asked again: no run
+        # turns up that late, and asking means listing every run of an archive-filled window on every fill
+        done = (run >= newest) | ((store.lead[t, ci] < 0) & (h <= last - SERIES_RECHECK_H))
+        if np.all(src > 0) and np.all(done):
             stats["settled"] += 1
             continue
         pick = ecmwf_pick(readers, h, leads)
@@ -327,13 +343,83 @@ def fill_ecmwf(store: CellStore, readers, cells, first: int, last: int, leads: t
             log(f"  {done} hours read, up to {_hour(h)} ({stats['by_reader']}, {time.monotonic() - t0:.0f} s)")
             if checkpoint:
                 checkpoint()
+    for rd in series:
+        stats.setdefault("series", {})[rd.name] = _fill_series(store, rd, cells, ci, first, last, stats, log,
+                                                               checkpoint)
+    if series:  # hours a run-based reader lacked but the archive filled are no longer missing
+        stats["no_run"] = [h for h in stats["no_run"] if not np.all(store.src[h - store.first, ci] > 0)]
     stats["runs"] = sorted(stats["runs"])
     stats["seconds"] = round(time.monotonic() - t0, 1)
     if stats["no_run"]:
-        log(f"  {len(stats['no_run'])} hours no reader has within leads {leads[0]}-{leads[1]} h: "
+        log(f"  {len(stats['no_run'])} hours no reader has (runs within leads {leads[0]}-{leads[1]} h"
+            + (f", {', '.join(rd.name for rd in series)}" if series else "") + f"): "
             f"{_hour(stats['no_run'][0])} .. {_hour(stats['no_run'][-1])}")
     stats["no_run"] = [_hour(h) for h in stats["no_run"]]
     return stats
+
+
+def _fill_series(store: CellStore, rd, cells: np.ndarray, ci: np.ndarray, first: int, last: int, stats: dict,
+                 log=print, checkpoint=None) -> dict:
+    """Fill the empty cell-hours of ``first .. last`` (at ``cells``, store columns ``ci``) from the series reader
+    ``rd``, up to ``rd.settled_until()``; never a cell-hour that has a value. Adds to ``stats``; returns its own
+    report (hours and cell-hours written, the hours after its settled limit, the files read). The reader is the
+    last resort: a download that fails after its retries keeps what was written, leaves the rest empty (the
+    coverage guard of :func:`run_scale` decides) and is reported under ``error``; a malformed file still raises."""
+    from .fetch import FetchError
+
+    rows = slice(first - store.first, last - store.first + 1)
+    empty = store.src[rows][:, ci] == 0                             # (hours, cells)
+    hours = np.flatnonzero(empty.any(axis=1)) + first
+    rep = {"hours": 0, "cell_hours": 0, "settled_until": None, "after_settled": 0, "files": []}
+    if not hours.size:
+        return rep
+    n0 = len(getattr(rd, "read_log", []))
+    try:
+        _write_series(store, rd, cells, ci, first, hours, empty, rep, stats, log, checkpoint)
+    except FetchError as e:
+        rep["error"] = str(e)
+        log(f"  {rd.name} unavailable, its hours left empty: {e}")
+    rep["files"] = list(getattr(rd, "read_log", [])[n0:])
+    return rep
+
+
+def _write_series(store: CellStore, rd, cells, ci, first: int, hours: np.ndarray, empty: np.ndarray, rep: dict,
+                  stats: dict, log, checkpoint) -> None:
+    """:func:`_fill_series` for the empty ``hours`` (``empty``: hours x cells from ``first``), chunk by chunk."""
+    top = rd.settled_until()
+    rep["settled_until"] = _hour(top)
+    rep["after_settled"] = int((hours > top).sum())
+    hours = hours[hours <= top]
+    if rep["after_settled"]:
+        log(f"  {rd.name}: {rep['after_settled']} empty hours after {_hour(top)} (not settled in the archive) left "
+            f"as they are")
+    if not hours.size:
+        return
+    need = empty[hours - first].any(axis=0)                        # cells with a gap in those hours
+    sub, sci = cells[need], ci[need]
+    log(f"  {rd.name}: {hours.size} hours with empty cells ({_hour(hours[0])} .. {_hour(hours[-1])}) at {sub.size} "
+        f"cells")
+    code = None
+    for pos, mm in rd.blocks(sub, hours):
+        t = hours[pos] - store.first
+        put = (store.src[np.ix_(t, sci)] == 0) & np.isfinite(mm)   # empty here and valued there
+        if not put.any():
+            continue
+        code = code or store.reader_code(rd.name)
+        tt, cc = np.nonzero(put)
+        r, c = t[tt], sci[cc]
+        store.mm[r, c] = mm[tt, cc]
+        store.src[r, c] = code
+        store.run_hour[r, c], store.lead[r, c] = -1, -1
+        nh = int(put.any(axis=1).sum())
+        rep["hours"] += nh
+        rep["cell_hours"] += int(put.sum())
+        stats["written"] += nh
+        stats["by_reader"][rd.name] = stats["by_reader"].get(rd.name, 0) + nh
+        log(f"  {rd.name}: {nh} hours ({int(put.sum())} cell-hours) written, {_hour(hours[pos[0]])} .. "
+            f"{_hour(hours[pos[-1]])}")
+        if checkpoint:
+            checkpoint()
 
 
 # --- copies of one station (rf-t26.13) ---------------------------------------------------------------
@@ -897,13 +983,20 @@ def apply_to_buffers(cfg: RainConfig, family: str, zones=None, log=print) -> dic
 
 # --- the whole step ----------------------------------------------------------------------------------
 def make_readers(cfg: RainConfig, names, http=None, log=print) -> list:
+    """The ECMWF readers ``names`` (``[scaling.ecmwf] readers``): run-based ones (:func:`.ecmwf.make_reader`) and the
+    Open-Meteo time-series archive (``openmeteo-archive``, :class:`.omarchive.ArchiveReader`, same bucket as
+    ``openmeteo-s3``)."""
     from .ecmwf import make_reader
-    from .fetch import Http
+    from .fetch import Bucket, Http
+    from .omarchive import ARCHIVE_READERS, ArchiveReader
 
     ec = cfg.ecmwf
     http = http or Http(log=log)
     out = []
     for name in names:
+        if name in ARCHIVE_READERS:
+            out.append(ArchiveReader(cfg.grids["ecmwf"], Bucket([ec.openmeteo_url], http), log=log))
+            continue
         rd = make_reader(name, cfg.grids["ecmwf"], http=http, cache_dir=cfg.cache_dir, keep_days=ec.keep_days,
                          ecmwf_urls=ec.ecmwf_urls, openmeteo_url=ec.openmeteo_url, log=log)
         rd.cache_write = False  # read what rain ecmwf cached; old runs would only be pruned again
@@ -1020,8 +1113,11 @@ def run_scale(cfg: RainConfig, family: str = "ecmwf", days: int | None = None, n
             readers = make_readers(cfg, src.readers, http=http, log=log)
         http = http or (readers[0].bucket.http if readers and hasattr(readers[0], "bucket") else None)
         b0, q0 = (http.stats.bytes, http.stats.requests) if http else (0, 0)
+        runs = [r.name for r in readers if not getattr(r, "series", False)]
+        arch = [r.name for r in readers if getattr(r, "series", False)]
         log(f"cell store {cfg.cells_path(family)}: {cells.size} cells; filling {_hour(first)} .. {_hour(end)} "
-            f"from {', '.join(r.name for r in readers)} (leads {cfg.ecmwf.obs_leads[0]}-{cfg.ecmwf.obs_leads[1]} h)")
+            f"from {', '.join(runs) or 'no run-based reader'} (leads {cfg.ecmwf.obs_leads[0]}-"
+            f"{cfg.ecmwf.obs_leads[1]} h)" + (f", then the gaps from {', '.join(arch)}" if arch else ""))
         try:
             fill = fill_ecmwf(store, readers, cells, first, end, cfg.ecmwf.obs_leads, log=log,
                               checkpoint=lambda: store.save(cfg.cells_path(family)))
@@ -1030,7 +1126,7 @@ def run_scale(cfg: RainConfig, family: str = "ecmwf", days: int | None = None, n
         if http:
             fill["download"] = {"bytes": http.stats.bytes - b0, "requests": http.stats.requests - q0}
         log(f"  {fill['written']} hours written, {fill['replaced']} replaced by a newer run, {fill['settled']} "
-            f"settled, {len(fill['no_run'])} with no run; by reader {fill['by_reader']}"
+            f"settled, {len(fill['no_run'])} with no value from any reader; by reader {fill['by_reader']}"
             + (f"; {fill['download']['bytes'] / 1e6:.1f} MB in {fill['download']['requests']} requests"
                if http else "") + f", {fill['seconds']} s")
     else:

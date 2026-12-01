@@ -194,9 +194,12 @@ zones_file = "scaling_zones.npz"   # under <rain>: catchment -> scaling zone (ri
 
 [scaling.ecmwf]
 products = ["ECMWF_OBS", "ECMWF_FC"]   # the ECMWF factor scales the observed proxy and the forecast (one model)
-readers = ["openmeteo-s3", "ecmwf-s3"] # the cell store takes each hour from the first reader that has it (the observed
-                                       # proxy's rule: the newest run with the hour within [ecmwf] obs_leads). Open-Meteo
-                                       # keeps ~8 days of runs, ECMWF's AWS bucket the 0.1 deg runs since 2026-10-20 06z
+# The cell store takes each hour from the first run-based reader that has it (the observed proxy's rule: the newest run
+# with the hour within [ecmwf] obs_leads). Open-Meteo (openmeteo-s3) keeps ~8 days of runs, ECMWF's AWS bucket (ecmwf-s3)
+# the 0.1 deg runs since 2026-10-20 06z. openmeteo-archive (rf-t26.22; Open-Meteo's ecmwf_ifs time-series archive, same
+# bucket, CC-BY 4.0, from 2022-12-15; each hour from the newest run, so equal to openmeteo-s3's settled hours) comes last
+# and fills only the cell-hours the run-based readers lack (older windows); it never replaces a value.
+readers = ["openmeteo-s3", "ecmwf-s3", "openmeteo-archive"]
 
 # Scaling zones (rf-t26.16; src/river_finder/rainfall/zones.py, docs/rainfall-scaling.md "Zones"). A factor is computed
 # and applied per zone. A region without a [[scaling.zones]] entry is one zone, named after the region; a region with

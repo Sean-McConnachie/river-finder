@@ -1,4 +1,4 @@
-# Rain gauge scaling (rf-t26.5, rf-t26.13, rf-t26.16, rf-t26.7, rf-t26.20, rf-t26.18, rf-t26.19)
+# Rain gauge scaling (rf-t26.5, rf-t26.13, rf-t26.16, rf-t26.7, rf-t26.20, rf-t26.18, rf-t26.19, rf-t26.22)
 
 The ECMWF rain the site shows (the observed proxy and the next-24-h forecast, `docs/live-rain.md`)
 comes from a 9 km model. Over steep terrain it misses part of the orographic rain, and elsewhere it can
@@ -20,10 +20,11 @@ Coast errors are spatial (central Westland low, north and south high, ±30-50 % 
 factor removes them. The Canterbury divide factor (1.195) removed a -16 % bias in the November storm,
 also out of sample.
 
-Code: `src/river_finder/rainfall/scaling.py` (its docstring is the reference) and
-`src/river_finder/rainfall/zones.py` (the zones). Config: `[scaling]`, `[scaling.ecmwf]`,
-`[scaling.divide]` and `[[scaling.zones]]` in `config/rainfall.toml`. Tests:
-`tests/test_rainfall_scaling.py`.
+Code: `src/river_finder/rainfall/scaling.py` (its docstring is the reference),
+`src/river_finder/rainfall/zones.py` (the zones) and `src/river_finder/rainfall/omarchive.py` (the
+Open-Meteo archive reader). Config: `[scaling]`, `[scaling.ecmwf]`, `[scaling.divide]` and
+`[[scaling.zones]]` in `config/rainfall.toml`. Tests: `tests/test_rainfall_scaling.py`,
+`tests/test_rainfall_omarchive.py`.
 
 ```bash
 uv run river-finder rain gauges          # gauge hours (incremental, ~6 min)
@@ -33,6 +34,8 @@ uv run river-finder rain ecmwf           # new buffers, scaled with the current 
 uv run river-finder rain totals          # local upstream totals (scaled)
 uv run river-finder rain status          # includes the factors and the cell store
 uv run river-finder rain scale --days 30 --now 2026112203 --force --no-fetch   # options
+uv run river-finder rain scale --data ROOT --config CONFIG --now 2026102203   # an older window, in a copy of the
+                                         # data root (the archive fills what the run readers lack; see "The grid side")
 uv run river-finder rain validate --event 2026111412 2026111712 --region "West Coast"   # one past storm (rf-t26.7)
 uv run river-finder rain validate --event 2026102412 2026102712 --no-underread         # the same without rf-t26.20
 ```
@@ -71,7 +74,10 @@ uv run river-finder rain validate --event 2026102412 2026102712 --no-underread  
    in `[scaling.ecmwf] readers` order: Open-Meteo first (the reader of the live buffers), then ECMWF's
    own 0.1° GRIB files on AWS (3-hourly steps split evenly into hours, which only matters at the
    window's edges and at gauge hours left out). Each
-   value records its reader, run and lead. A gauge is a point and a cell is 0.1°, so the factor is
+   value records its reader, run and lead. Last, Open-Meteo's time-series archive
+   (`openmeteo-archive`, rf-t26.22) fills the cell-hours that no run-based reader has: windows older
+   than the GRIB files ("The grid side" below). It has no run or lead (both stored as -1) and never
+   replaces a value. A gauge is a point and a cell is 0.1°, so the factor is
    a regional ratio of sums, never a per-gauge correction.
 7. **Factor.** Per zone, the usable gauges are the gauges that are not a dropped copy, have a cell
    and have at least 80 % (`min_usable`) of the window's hours both usable at the gauge and valued at
@@ -332,7 +338,8 @@ mm per gauge), just above 1.
   per gauge or per cell is a different method (not planned here).
 
 **Reproduce** (local, gitignored): `data/analysis/rain-zones-w2/` holds the root, the config copy, the
-logs (`gauges_run.log`, `scale_w2.log`), the scripts (`scripts/om_archive.py`, the archive reader;
+logs (`gauges_run.log`, `scale_w2.log`), the scripts (`scripts/om_archive.py`, the archive reader's
+prototype, now `rain scale`'s third reader, rf-t26.22;
 `scripts/zone_eval.py`, the scores; `scripts/cmp_store.py`, `scripts/lag.py`, the checks) and the
 results (`results/`: one `.json` and `.txt` per window, `rule.txt`).
 
@@ -688,9 +695,9 @@ Checked 2026-11-22 by listing the buckets:
   checked 2026-11-30) holds the same hourly O1280 `precipitation` as series, 504 h per file, without a
   gap from chunk 921 (2022-12-15) to the newest run, and in yearly files for 2017-2022 (not read). It
   equals the store's Open-Meteo hours exactly, and the gauge cells cost 14 MB per 21 days. rf-t26.18/19
-  used it for a window in September ("Second window" above; the reader is
-  `data/analysis/rain-zones-w2/scripts/om_archive.py`). `rain scale` has no reader for it yet. It would
-  be the third reader of the cell store, for windows that the other two no longer reach.
+  used it for a window in September ("Second window" above). Since rf-t26.22 it is the third reader
+  of the cell store (`openmeteo-archive`), for the hours that the other two do not reach ("The
+  archive reader" below).
 
 The first backfill of an empty store (720 h x 189 cells) costs about 380 MB and 10 min. Measured: 672
 hours in 8.8 min and 346 MB in 850 requests, of which 525 hours came from GRIB (two `tp` messages
@@ -708,6 +715,78 @@ all of it in drizzle (`ecmwf.py`), but at the gauge cells drizzle is only 2.4 % 
 the two readers in the store biases a factor by about 1 % at most, which is below `min_change`. Each
 cell-hour records its reader (`src`), and `last_update.inputs.cells.by_reader` gives the mix. After
 about 30 days of daily updates, the window is all Open-Meteo.
+
+### The archive reader (rf-t26.22)
+
+`openmeteo-archive` (`src/river_finder/rainfall/omarchive.py`, `ArchiveReader`) is the last entry of
+`[scaling.ecmwf] readers`. Config validation keeps it after the run-based readers; `[ecmwf] reader`
+(the live buffers) does not accept it.
+
+- **What it reads.** `s3://openmeteo/data/ecmwf_ifs/precipitation/chunk_<n>.om`, Open-Meteo's
+  `ecmwf_ifs` `precipitation` on the O1280 grid as one hourly series per point, 504 h per file. The
+  value at index `i` of chunk `n` is the rain of the hour ending `504 n + i` hours after the epoch.
+  `data/ecmwf_ifs/static/meta.json` gives the chunk length, the time step, the grid and the newest run
+  written (`last_run_initialisation_time`). The reader checks all of them. Files run without a gap from
+  chunk 921 (2022-12-15). The yearly files for 2017-2022 are not read, so hours before 2022-12-15 stay
+  missing.
+- **How it reads.** Only the O1280 points of the bilinear stencils of the cells asked for (the
+  matrix of `openmeteo-s3`; 518-522 points for the 188-189 gauge cells), one file at a time. Points
+  at most 24 apart are read as one run, all 504 hours, through `RangeFile`. For the gauge cells:
+  13.9 MB in 64 range requests and ~28 s per file (21 days), ~16 MB of memory. A file that does not
+  exist leaves its hours missing.
+- **Which hours it fills.** `fill_ecmwf` runs the run-based readers first (the observed proxy's
+  rule). Then the archive fills only the cell-hours that are still empty, up to its settled limit:
+  lead 6 of the newest run in `meta.json`. Later hours are forecasts that the next run overwrites, so
+  they stay empty. The archive never replaces a value. It is the last resort: when its bucket still
+  fails after the retries, `rain scale` keeps what it read, leaves the other hours empty, reports it
+  (`last_update.fill.series.openmeteo-archive.error`) and goes on; the coverage guard (`min_usable`)
+  then decides whether the factors change. A malformed file stops the run.
+- **How the store records it.** `src` = the archive's reader code, `run_hour` = -1 and `lead` = -1
+  (the store's "not known"). The store summary counts these as `no_lead`. A run-based reader that has
+  the hour later replaces the value (-1 is older than every run). Only hours within
+  `SERIES_RECHECK_H` (48 h) of the fill's last hour are checked again for a run. Older archive hours
+  count as settled, so a re-run does not list every run of an archive-filled window again.
+- **Which windows it reaches.** From 2022-12-15 to lead 6 of Open-Meteo's newest run, which is about
+  6-12 h before now. The GRIB files start at 2026-10-20 06z and Open-Meteo's run files keep about 8
+  days, so in a daily run of the live window the archive reads nothing. It fills a window older than
+  the GRIB files (`--now` in the past, in a copy of the data root), and any hour that both run-based
+  readers lack. `rain validate` takes its readers from `[scaling.ecmwf] readers`, so it also gets the
+  archive for storms before 2026-10-20 (on every cell of the NZ window: more points per file than for
+  the gauges, not measured).
+- **Values.** Each hour comes from the newest run, at leads 1-6. This is the observed proxy's rule
+  with `[ecmwf] obs_leads` from 1. The archive and `openmeteo-s3` are the same numbers (checked below).
+- **Licence and attribution.** Open-Meteo, CC BY 4.0, the same as `openmeteo-s3`: "weather data by
+  Open-Meteo.com", on top of ECMWF's own (© ECMWF, CC BY 4.0; `docs/data-sources.md`). The archive
+  feeds only the cell store and the factors. It never feeds the buffers, so the attribution of the
+  published rain files (`rainfall/live.py`, by buffer source) does not change. If scaled values are
+  published (rf-t26.14), the credit of the factors also covers Open-Meteo, which `openmeteo-s3` gives
+  in any case.
+
+**Checks (2026-12-01).**
+
+- *Against the live cell store* (2026-10-23 04:00 .. 11-22 03:00Z, 189 cells; chunks 988 and 989, 27.9
+  MB in 129 requests, 55 s): on its 36,855 `openmeteo-s3` cell-hours the reader gives the same values,
+  100 % exact (max difference 0.000 mm). On its 99,225 `ecmwf-s3` cell-hours: archive / GRIB = 0.9964,
+  hourly r 0.944, 68 % within 0.05 mm, max difference 9.5 mm. GRIB splits 3-hour steps evenly, so the
+  hourly differences are timing within a step: over the 3-hour steps r is 0.9996 (max 3.0 mm), and
+  over UTC days 0.9998.
+- *A real `rain scale` run on an older window.* The data root was a scratch copy with links to the
+  national files and the gauge cache of rf-t26.18/19 (WCRC, TDC, ECan; 2026-09-19 08:00 .. 11-30
+  07:00Z), an empty cell store and no factors, with `apply = false` in a config copy: `rain scale --now
+  2026102203` (window 2 of "Second window": 2026-09-22 04:00 .. 10-22 03:00Z, 188 cells). 45 hours
+  came from GRIB (2026-10-20 07:00Z onward) and 675 from the archive (chunks 986-987). No hour was
+  missing. 47.3 MB in 405 requests, 3.6 min: about 240 of the requests are run listings, the archive
+  took 55 s, and the ECMWF bucket answered `503 SlowDown` 29 times (41 s of waits). A second run read
+  nothing: 717 hours settled, 3 checked again, 6 requests, 6 s.
+- *Its archive hours* equal the prototype's archive-only store of rf-t26.18/19 exactly (126,900
+  cell-hours). The 45 GRIB hours were nearly dry (0.14 mm per cell). There, GRIB is 1.19 x the
+  archive: drizzle in Open-Meteo's 0.1 mm steps, 4 mm of the window's 23,500 mm.
+- *Factors on that window* (ratio of sums, as in "Second window"): West Coast 1.082 (43 gauges; grid
+  9569.3 mm against 9565.9 mm on the archive alone), Tasman 1.000 (67 gauges), Otago 0.690 and
+  Canterbury divide 1.021 (1 gauge each, unity), Marlborough 1.434 (2 gauges, unity). These are the
+  rf-t26.18/19 numbers. The live factors (window 2026-10-23 .. 11-22) are West Coast 0.906 (v1; its
+  30-day ratio is 1.007), Tasman 1.037, Canterbury divide 1.195 and Canterbury east 0.800. Window 2
+  has no ECan gauges (its portal keeps one month), so Canterbury stays at unity there.
 
 ## Update schedule and the hourly job
 

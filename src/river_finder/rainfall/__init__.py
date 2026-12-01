@@ -43,6 +43,10 @@ Modules
   copies of one station counted once (``find_copies``), ratio of sums over 30 days with guard rails
   (``evaluate_region``, ``decide``), ``factors_<family>.json`` + an append-only version history, and
   ``factors_for(cfg, product, regions)`` for the buffers; ``docs/rainfall-scaling.md``.
+- :mod:`.omarchive` (rf-t26.22): ``ArchiveReader`` (``openmeteo-archive``), Open-Meteo's ``ecmwf_ifs``
+  time-series archive (one hourly series per O1280 point, 504 h per file, from 2022-12-15) read at the
+  stencil points of chosen cells; the cell store's last reader, filling only the hours the run-based
+  readers lack.
 - :mod:`.validate` (rf-t26.7): ``rain validate --event START END``: one past storm, ECMWF raw and
   gauge-scaled against the gauges (factor in use, window ratio, ratio without the storm, leave-out
   factors), over catchments (upstream totals against gauge-based estimates) and in timing;
