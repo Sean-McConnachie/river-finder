@@ -75,13 +75,20 @@ After `bd remember`: `bd export --include-memories | grep '"_type":"memory"' > .
 
 ## Project overview
 
-river-finder finds unexplored whitewater in NZ. It uses terrain (LINZ DEMs), rainfall and
-geology, starting from three reference regions (Kaimai Range, Karangahake Gorge, Tutamoe/Waima plateau).
+river-finder finds unexplored whitewater in NZ. It uses terrain (LINZ 1 m LiDAR DEMs, the 8 m DEM where there is
+no LiDAR), rainfall and geology over the whole country. It started from three reference regions (Kaimai Range,
+Karangahake Gorge, Tutamoe/Waima plateau); their 5 m per-region pipeline and the 8 m national scan were retired in
+rf-ek5 / rf-ek5.1 / rf-ek5.2 (what went and what moved: `docs/nz1m-finish.md` "Retired"; code before: commit 1e071bf^).
 
 - Plan: `docs/PLAN.md` · data: `docs/data-sources.md` · algorithms: `docs/flow-routing-algorithms.md`
 - Region definitions: `regions/*.toml` (bbox in WGS84, processing in EPSG:2193 NZTM)
 - Known runnability labels (status, grade, extent): `labels/known_runs.toml` (`labels.py`)
-- National data root: `config/national.toml` (`nz_dir()`; `data/nz1m` since the 1 m switch on 2026-11-28, `data/nz` is the 8 m scan; `$RIVER_FINDER_NZ` overrides)
+- National data root: `config/national.toml` (`nz_dir()`; `data/nz1m` since the 1 m switch on 2026-11-28; `data/nz` holds the retired 8 m scan, kept only as input
+  layers and the section audit's reference; `$RIVER_FINDER_NZ` overrides)
+- `data/` is gitignored, so a fresh clone has no data (the national root is ~19 GB). The site (gh-pages) and the
+  hourly live rain (branches `rain-inputs` and `rain`, run by GitHub Actions) keep working without it. Rebuilding the
+  root needs `nz fetch`, the 378 1 m tiles (~26 h: only with the user's go-ahead), the lake table, `nz1m merge` and
+  `nz1m finish` (docs/nz1m-tile-job.md, docs/nz1m-merge.md, docs/nz1m-finish.md)
 - Country profile: `config/country.toml` (`country.py`; New Zealand by default; `$RIVER_FINDER_COUNTRY` points at
   another profile file for one process, set before the process starts). It holds the working CRS (`country.crs()`,
   EPSG:2193), its name, the vertical datum (NZVD2016), the named national WGS84 boxes (`land`, `points`, `broad`) and
@@ -95,17 +102,16 @@ geology, starting from three reference regions (Kaimai Range, Karangahake Gorge,
 uv sync                                   # install (Python 3.12+)
 uv run pytest -q                          # unit tests (synthetic DEMs + pysheds cross-check)
 uv run ruff check src tests               # lint
-uv run river-finder run kaimai karangahake tutamoe  # fetch (8 m + 5 m LiDAR, REC2, geology, floods), route,
-                                          # validate, reaches, export, pooled score (~15 min)
-uv run river-finder score kaimai karangahake tutamoe  # re-score only (regression is pooled across the regions given)
-uv run river-finder nz fetch|tiles|score|viewer   # national 8 m scan in 64 km tiles (data/nz/, ~4 h)
+uv run river-finder nz fetch|score|viewer|export  # national layers (REC2, floods, GNS geology, councils), nz score, viewer
+                                          # data, GIS export (VRTs + .qml + GeoPackage) in the national root (steps of nz1m finish)
 uv run river-finder external fetch|attach   # OSM waterfalls/roads/tracks per reach via Overture S3 (~10 min)
-uv run river-finder hydro check|attach      # hydro-diverted/regulated/reservoir reaches from config/hydro.toml -> data/nz/hydro.pkl
+uv run river-finder hydro check|attach      # hydro-diverted/regulated/reservoir reaches from config/hydro.toml -> <root>/hydro.pkl
                                           # (~30 s; ml audit and web data --only hydro use it; docs/hydro.md)
 uv run river-finder lidar fetch|coverage   # 1 m LiDAR coverage from the nz-elevation STAC: survey footprints, per-reach and
                                           # catchment share, survey + year, gaps, summary -> data/analysis/lidar/ (~7 min; docs/lidar-coverage.md)
-uv run river-finder lidar bench stream|speed|route|compare|tiling|seam|lakes|report  # 1 m pipeline benchmark on tile
-                                          # x05y07 (lidarpipe.py pieces, lidarbench.py) -> data/analysis/lidar-bench/ (docs/lidar-pipeline.md)
+uv run river-finder lidar bench stream|speed|route|tiling|seam|lakes  # 1 m pipeline benchmark pieces (lidarpipe.py,
+                                          # lidarbench.py; stream peaks ~11 GB) -> data/analysis/lidar-bench/ (docs/lidar-pipeline.md;
+                                          # compare/profiles/report retired in rf-ek5.2)
 uv run river-finder nz1m plan|tile <qid...>|check  # 1 m rebuild per 32 km tile (rf-lxa.6): 1 m -> 2 m, sea/lakes, fallback, route,
                                           # reaches, 2 m + 1 m extraction -> data/nz1m/tiles/<qid>/ (~6 min, < 8 GB, ~50 MB per tile;
                                           # docs/nz1m-tile-job.md). 378 land tiles, ~26 h national: never run all without the user's go-ahead
@@ -115,14 +121,13 @@ uv run river-finder nz1m lakes survey <qid|x0,y0,x1,y1...>|build; nz1m merge [qi
 uv run river-finder nz1m finish [--steps ...]; nz1m status; nz1m switch [--back]  # after the 1 m merge: joins (LINZ
                                           # names, geology, survey), nz score, models table, viewer, external, hydro, lidar,
                                           # rf_lith geology, ml table + CV + cards v5 and v6 (v6 = site default), scores, web data,
-                                          # rain inputs, GIS, reference comparison, section audit -> data/nz1m (~3-4 h, < 8 GB,
+                                          # rain inputs, GIS, section audit -> data/nz1m (~3-4 h, < 8 GB,
                                           # resumable; docs/nz1m-finish.md)
-uv run river-finder xsec1m tiles|check|study|select|spacing|storage|figure  # 1 m LiDAR cross-sections (rf-lxa.4): sections every
-                                          # 25 m re-centred on the 1 m channel, channel-shape features, keep list, rf-lxa.3 storage
-                                          # spec -> data/analysis/lidar-xsec/ (14 tiles ~25 min, < 6 GB; docs/cross-sections-1m.md)
-uv run river-finder web data|build|serve|pages  # web app (Map, Top rivers, Models, Info) -> data/web/
-uv run river-finder nz xsec [tiles]; xsec <region>  # 8 m DEM cross-sections per reach (widths at 10/20 m stages, walls,
-                                          # constriction) -> data/nz/xsec.pkl (~65 min, < 2 GB, resumable; docs/cross-sections.md)
+uv run river-finder nz1m outlets          # dry run of the REC2 border-exit check (rf-lxa.15)
+uv run river-finder web data|tiles|build|serve|pages  # web app (Map, Top rivers, Models, Info) -> data/web/; tiles: zoom-11
+                                          # viewport tiles + overview + index (webtiles.py; build re-cuts them when stale)
+# Deploy: LINZ_BASEMAPS_KEY=<key> uv run river-finder web build (the public Basemaps key: read basemapsKey from the
+# deployed gh-pages index.html; never commit it; without it the LINZ basemaps vanish), then web pages --push
 uv run river-finder ml table|explore|cv|page|audit  # ML: features, grouped repeated 5-fold OOF + LORO, ML page (~10 min);
                                           # audit: top unlisted runs of a model -> models/audits/
 uv run river-finder models train --kind gbm --recipe gbm_terrain --name v3  # LightGBM registry card (+ v3.lgb.txt);
@@ -133,18 +138,19 @@ uv run river-finder nogo build              # known not-runnable stretches (guid
 uv run river-finder geology lookup|features|experiment  # cross-country lithology classes rf_lith (config/geology/): unit
                                           # lookup audit, per-reach side table <root>/geology_rf.parquet (~5 min; v6 reads it),
                                           # recipe experiment (~35 min) (docs/geology-rf-lith.md)
-uv run river-finder rain weights --grid gsmap|ecmwf|all; rain status  # rainfall: 0.1° cell -> local-catchment weights -> data/nz/rain/ (~4 min; config/rainfall.toml)
+uv run river-finder rain weights --grid gsmap|ecmwf|all; rain status  # rainfall: 0.1° cell -> local-catchment weights -> <root>/rain/ (~4 min; config/rainfall.toml)
 uv run river-finder rain ecmwf [--run latest|YYYYMMDDHH] [--obs] [--fc] [--reader openmeteo-s3|ecmwf-s3]  # ECMWF IFS hourly rain:
-                                          # observed proxy to now (each hour from the newest run, leads 1-18) + next 24 h -> data/nz/rain/obs|fc_ecmwf.npz + .json (~1 min, ~35 MB)
+                                          # observed proxy to now (each hour from the newest run, leads 1-18) + next 24 h -> <root>/rain/obs|fc_ecmwf.npz + .json (~1 min, ~35 MB)
 uv run river-finder rain gauges [--days N] [--council wcrc ecan tdc] [--sites-only] [--discover]  # rain gauges
                                           # (Hilltop: WCRC, TDC; ECan Open Data Portal): hourly totals, quality states, ECMWF cell and
-                                          # region per active gauge -> data/nz/rain/gauges/gauges_hourly.npz + .json (docs/rain-gauges.md)
+                                          # region per active gauge -> <root>/rain/gauges/gauges_hourly.npz + .json (docs/rain-gauges.md)
 uv run river-finder rain scale [--days 30] [--now YYYYMMDDHH] [--force] [--no-fetch]  # gauge scale factors per region: ECMWF
-                                          # at the gauge cells (incremental store), copies of one station counted once, ratio of sums
-                                          # with guard rails -> data/nz/rain/scaling/factors_ecmwf.json + .history.jsonl; re-scales the
+                                          # at the gauge cells (incremental store; readers openmeteo-s3, ecmwf-s3, then the
+                                          # openmeteo-archive series for older hours), copies of one station counted once, ratio of sums
+                                          # with guard rails -> <root>/rain/scaling/factors_ecmwf.json + .history.jsonl; re-scales the
                                           # buffers ([scaling] apply; publish = false until rf-t26.14; docs/rainfall-scaling.md)
 uv run river-finder rain totals [--windows 1 2 ..] [--raw]  # upstream mm + m3 per reach and window (past/next x h) down the
-                                          # network, missing-hour/product/scale flags -> data/nz/rain/totals.npz + .json (~10 s; rainfall/upstream.py)
+                                          # network, missing-hour/product/scale flags -> <root>/rain/totals.npz + .json (~10 s; rainfall/upstream.py)
 uv run river-finder rain inputs --out DIR; rain publish --out DIR  # live rain (docs/live-rain.md): the hourly job's inputs (~35 MB,
                                           # branch rain-inputs; refresh after a national rebuild) and per-region rain files + index.json
                                           # (branch rain, force-pushed hourly by .github/workflows/rain.yml; format in rainfall/live.py;
@@ -154,20 +160,20 @@ uv run river-finder rain inputs --out DIR; rain publish --out DIR  # live rain (
 Web app: `src/river_finder/web/` (contract and ownership in `web/README.md`; page briefs in
 `docs/ui/`). Edit only the page folder you own; `core/` changes go through the core owner.
 
-National tiles peak at ~12 GB: never run another heavy job (`nz viewer` with the reference areas, 5 m
-rasters) while `nz tiles` runs, or the OOM killer takes the tile run. It resumes where it
-stopped.
+The 1 m tile job (`nz1m tile`) peaks at ~7.5 GB: never run another heavy job (`lidar bench stream`, the `nz1m
+finish` steps; `cv` takes 6-8 GB) while it runs, or the OOM killer takes it. It resumes where it stopped.
 
-Outputs go to `data/<region>/` (gitignored): `area_km2.tif`, `validation_summary.json`, `gis/`
-(COG + .qml + GeoPackage). The web app (`web build` -> `data/web/`) reads the region data files `nz viewer` writes.
+Outputs go to the national root `data/nz1m/` (gitignored): `tiles/<qid>/`, `network.parquet`, `reaches.parquet`,
+`viewer_nz/` (region data files, viewport tiles, ML page), `rain/`, `gis/` (`nz export`). The web app (`web build` ->
+`data/web/`) reads the region data files `nz viewer` writes.
 Code: `src/river_finder/`. `routing.py` holds the graph algorithms (Priority-Flood, D8, flat
-resolution, Kahn accumulation), `reaches.py` the channel network and reach metrics, `scoring.py`
-the run finder, signature, composite and regression, and `context.py` the geology and flood
-fetchers. `ml.py` holds the CV evaluation (catchment folds, model zoo, metrics), `reachtype.py`
+resolution, Kahn accumulation), `lidarpipe.py` / `nz1m.py` the 1 m tile job (channel network and reach metrics),
+`nz1mmerge.py` the national merge, `scoring.py` the run finder, signature, composite and regression, and
+`national.py` the national layers (REC2, floods, GNS geology, councils). `ml.py` holds the CV evaluation (catchment folds, model zoo, metrics), `reachtype.py`
 the Montgomery & Buffington reach types used for style-matched AUC (spec: `docs/MB1997_reach_classification_spec.pdf`),
-`mlpage.py` the ML page (`data/viewer_nz/ml.html`) built from `models/cv/*.json`. The 1 m LiDAR rebuild: `lidarpipe.py` (reader, lean router,
+`mlpage.py` the ML page (`<root>/viewer_nz/ml.html`) built from `models/cv-1m/*.json`. The 1 m LiDAR rebuild: `lidarpipe.py` (reader, lean router,
 lakes, seams, profiles), `xsec1m.py` (1 m sections) and `lidarspec.py` (the one-pass field list, stores and reach ids;
-`docs/lidar-extraction-spec.md`). An 80 M-cell (5 m) region routes in about 100 s on this 4-core, 15 GB machine.
+`docs/lidar-extraction-spec.md`). A 32 km tile runs in about 6 min on a 4-core, 15 GB machine.
 
 ## Conventions & Patterns
 
