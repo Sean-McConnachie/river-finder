@@ -1,0 +1,89 @@
+# Proposed additions to labels/not_runnable.toml (rf-zmy.6: "locate 13 no-go spots"; desk research 2026-11-30).
+# NOT applied. Same layout as labels/not_runnable.toml ([lon, lat] WGS84; put_in = take_out for one spot).
+# All four are coords = "inferred" with LOW accuracy: the guide text gives an order or a vague distance, and the
+# point was put on the 1 m network (data/nz1m; reach midpoints) at the place the text and the 1 m long profile agree on. Each needs
+# Sean's (or imagery) check before it goes into nogo.TEXT_SPOTS. Write-up: docs/audits/leads-check-2026-11.md.
+# ids follow nogo.py's "riverguide:<record>:t<n>" pattern; the t-numbers are provisional (pick free ones).
+# Licence: NZ RiverGuide CC BY-SA 3.0 NZ (credit: WWNZ and Graham Charles, NZ Whitewater 4th ed. 2006).
+
+version = "2026-11-30-proposed"
+
+[[section]]
+id = "riverguide:610f5d5e0c6b920d29d9389e:t1"
+region = "Otago"
+river = "Teviot River"
+status = "not_runnable"
+kind = "portage"
+name = "Slot Machine"
+put_in = [169.5774, -45.55056]
+take_out = [169.5774, -45.55056]
+coords = "inferred"
+method = "'about half way' through the whitewater: the 1 m profile has the rapids in the first 3.2 km below the put-in marker (13-44 m/km, then < 8 m/km to the take-out), so the spot is put at km 1.6 (uncertain: anywhere from km 1.4 to 2.9; km 2.4-2.9 is the steepest pitch of the second half)"
+source = "riverguide text"
+record = "riverguide:610f5d5e0c6b920d29d9389e"
+section_title = "Teviot"
+url = "https://www.riverguide.co.nz/guides/kayaking/Teviot/610f5d5e0c6b920d29d9389e"
+snippet = "another compulsory portage"
+summary = "The guide calls Slot Machine a second compulsory portage (no channel wide enough for a boat), about half way down the run, after Wolf's Rocks. Placed half way through the rapids on the 1 m profile; the spot is approximate (low accuracy, about 1 km either way)."
+retrieved = "2026-11-30"
+reviewed = "2026-11-30 (agent, desk research; low accuracy; needs a check by Sean)"
+
+[[section]]
+id = "riverguide:5d16ba7b7b83b60017c668be:t0"
+region = "Southland"
+river = "Cleddau River"
+status = "not_runnable"
+kind = "un-run rapid"
+name = "Un-run rapid below The Chasm"
+put_in = [167.94998, -44.72129]
+take_out = [167.95417, -44.71817]
+coords = "inferred"
+method = "'not long after starting' below The Chasm (LINZ/OSM waterfall 'The Chasm' marks the start): the first 0.3-1.1 km below The Chasm reach"
+source = "riverguide text"
+record = "riverguide:5d16ba7b7b83b60017c668be"
+section_title = "The Chasm to Milford Lodge"
+url = "https://www.riverguide.co.nz/guides/kayaking/The%20Chasm%20to%20Milford%20Lodge/5d16ba7b7b83b60017c668be"
+snippet = "as yet un-run rapid"
+summary = "The guide says a very steep rapid, not yet run, comes not long after the start at The Chasm and is best portaged along the road. Placed as the 0.8 km below The Chasm reach; the rapid itself could also be the steeper pitch 1.1-1.8 km down (60-76 m/km on the 1 m profile). Low accuracy."
+retrieved = "2026-11-30"
+reviewed = "2026-11-30 (agent, desk research; low accuracy; needs a check by Sean)"
+
+[[section]]
+id = "riverguide:5d16ba7c7b83b60017c6690b:t1"
+region = "West Coast"
+river = "Jacobs (Makawhio) River"
+status = "not_runnable"
+kind = "boulder choke portage"
+name = "Stop Sign"
+put_in = [169.72562, -43.66255]
+take_out = [169.72562, -43.66255]
+coords = "inferred"
+method = "'the first big rapid' in the starting gorge below the Jumbo Creek confluence: the first steep pitch on the 1 m profile, 0.9 km below the confluence (40-46 m/km, steepest 50 m 115 m/km), which is also where the guide's own point sits"
+source = "riverguide text"
+record = "riverguide:5d16ba7c7b83b60017c6690b"
+section_title = "Jumbo Creek to SH6"
+url = "https://www.riverguide.co.nz/guides/kayaking/Jumbo%20Creek%20to%20SH6/5d16ba7c7b83b60017c6690b"
+snippet = "completely shut down"
+summary = "The guide's first big rapid, Stop Sign, is a portage: a rock completely shuts it down (it would become a run of class V drops if the rock moved). Placed at the first steep pitch below the Jumbo Creek confluence. Low accuracy. Not a man-made or wood feature, so it is a label under nogo.py's rules; REC2 names the river 'Jacobs (Makawhio) River'."
+retrieved = "2026-11-30"
+reviewed = "2026-11-30 (agent, desk research; low accuracy; needs a check by Sean)"
+
+[[section]]
+id = "riverguide:5d16ba7c7b83b60017c6690b:t2"
+region = "West Coast"
+river = "Jacobs (Makawhio) River"
+status = "not_runnable"
+kind = "un-run drop"
+name = "Slip rapid entrance drop below the slip lake"
+put_in = [169.70889, -43.64808]
+take_out = [169.70889, -43.64808]
+coords = "inferred"
+method = "outlet of the only ponded stretch on the run in the 1 m profile (about 0.7 km at ~0-1.5 m/km, 2.0-2.6 km below the guide's point) where it drops into a 25-29 m/km pitch: the guide's 'lake ... with a complex slip rapid at the end of it'"
+source = "riverguide text"
+record = "riverguide:5d16ba7c7b83b60017c6690b"
+section_title = "Jumbo Creek to SH6"
+url = "https://www.riverguide.co.nz/guides/kayaking/Jumbo%20Creek%20to%20SH6/5d16ba7c7b83b60017c6690b"
+snippet = "entrance drop has yet to be run"
+summary = "The guide describes a slip-dammed lake with a complex slip rapid at its end, whose entrance drop has not been run (the rest is class IV). Placed at the outlet of the ponded stretch the 1 m DEM shows; whether that flat is the lake needs imagery or Sean. Low accuracy."
+retrieved = "2026-11-30"
+reviewed = "2026-11-30 (agent, desk research; low accuracy; needs a check by Sean)"

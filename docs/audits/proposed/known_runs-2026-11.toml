@@ -1,0 +1,90 @@
+# Proposed additions/edits to labels/known_runs.toml (rf-eeu, rf-zmy.6; desk research 2026-11-30).
+# Status 2026-12-01: the four active entries below were APPLIED to labels/known_runs.toml (05edeb8); kept here for the commented Waima alternative.
+# NOT applied. Same layout as labels/known_runs.toml: points are [lon, lat] WGS84.
+# Only runs that a public source documents as paddled whitewater AND whose extent could be placed.
+# Write-up: docs/audits/leads-check-2026-11.md.
+#
+# Checks done on the live 1 m national table (data/nz1m/reaches.parquet, read only):
+#   every point was snapped to the network; distances along the river and drops are from that table.
+# Page access: riverguide.co.nz (API cache data/labels/nogo/riverguide.json, fetched 2026-11-30) and
+#   whitewater.nz were read directly. packraftingtrips.nz, doc.govt.nz, nzherald.co.nz could NOT be opened
+#   from this session (proxy: host not allowed); details from them come from web-search results that quote
+#   the pages. Those points/grades are marked "via search" and are worth a check by eye.
+#
+# The three "replaces" entries duplicate a guide_research.json section on the same reaches. That is
+# deliberate: they replace the name-only placement of Sean's reference runs (which drops or adds pieces;
+# docs/audits/sections-bl3-2026-11.md "Needs the user") with the guide's points. Apply only if Sean
+# confirms the reference run IS the guide section.
+
+# ---------------------------------------------------------------------------------------------------
+# REPLACES the known_runs.toml entry:  region = "kaimai", river = "Tuakopae Stream" (name-only, no grade)
+[[section]]
+region = "kaimai"
+river = "Tuakopae Stream"
+status = "runnable"
+grade = "4+"
+put_in = [175.96046, -37.85018]
+take_out = [175.99634, -37.8242]
+take_out_river = "Kaukaumoutiti Stream"   # without it the take-out snaps to the last Tuakopae reach, 2.4 km away
+coords = "inferred"
+source = "NZ RiverGuide 'Tuakopai' (Bay of Plenty; grade 4+, hardest 5; 5.5 km; 80 m/km; https://www.riverguide.co.nz/guides/kayaking/Tuakopai/5d16ba7c7b83b60017c66907): put-in 'the Tuakopae Bridge' on SH29, take-out 'next bridge on state highway 29' = the SH29 Kaukaumoutiti Stream bridge. Points: OSM SH29 x river at the two named bridges (high, < 100 m; same points as the rf-bl3 guide_research record). 5.6 km on the 1 m network (stated 5.5 km). Landowner permission and fee at the put-in (guide). Credits: WWNZ and Graham Charles (NZ Whitewater 4th ed. 2006), CC BY-SA 3.0 NZ."
+
+# ---------------------------------------------------------------------------------------------------
+# REPLACES the known_runs.toml entry:  region = "tutamoe", river = "Mangakahia River" (grade "3", whole steep river by name)
+[[section]]
+region = "tutamoe"
+river = "Mangakahia River"
+status = "runnable"
+grade = "3+"
+put_in = [173.7112, -35.6004]
+take_out = [173.7637, -35.6062]
+source = "NZ RiverGuide 'Mangakahia Gorge' (Northland; 3+; 8 km; 15 m/km; https://www.riverguide.co.nz/guides/kayaking/Mangakahia%20Gorge/5d16ba7b7b83b60017c668c5). Put-in: the guide's point, at the bridge where it says to park (OSM Kaikohe Rd bridge over the Mangakahia, 15 m away; high). Take-out: the guide's 'where the river first meets the Waimatenui road at G.Ref 799 214', read as NZMS260 (NZMG) E2579900 N6621400 -> 173.7637, -35.6062: 15 m from OSM Waimatenui Road and 51 m from the river, 8.3 km down the 1 m network from the put-in (stated 8 km). Accuracy ~100 m (grid-reference precision). The guide_research take-out (-35.63, 173.76, 'low') is 0.56 km off any reach; this point replaces it too. Credits: WWNZ and Graham Charles (NZ Whitewater 4th ed. 2006), CC BY-SA 3.0 NZ."
+
+# ---------------------------------------------------------------------------------------------------
+# REPLACES the known_runs.toml entry:  region = "kaimai", river = "Mangakarengorengo River" (held_out, name-only)
+# Sean's note says "not in online guides", but NZ RiverGuide has this section (classic BOP flood run). On REC2 the
+# only steep part of "Mangakarengorengo River" is these lower 3 km (the REC2 piece above the Ngamuwahine confluence
+# is LINZ's Te Ahuru Stream at ~2 m/km), so Sean's run is very probably this one. Keep held_out (v6 already puts the
+# RiverGuide record in the test split).
+[[section]]
+region = "kaimai"
+river = "Mangakarengorengo River"
+status = "runnable"
+held_out = true
+grade = "3"   # hardest 5 (The Abyss)
+put_in = [176.01601, -37.81733]
+put_in_river = "Ngamuwahine River"
+take_out = [176.04515, -37.80564]
+take_out_river = "Wairoa River"
+coords = "inferred"
+source = "NZ RiverGuide 'Ngamuwahine Bridge to McLaren Falls' (Mangakarengorengo River; grade 3, hardest 5; 3 km; https://www.riverguide.co.nz/guides/kayaking/Ngamuwahine%20Bridge%20to%20McLaren%20Falls/5d16ba7b7b83b60017c6682c). Put-in: 'start from the Ngamuwahine bridge' = SH29 over the Ngamuwahine (OSM; high, ~100 m: a service-road bridge sits 100 m upstream); the guide's alternative put-in up the Ngamuwahine dirt road (its point 176.0053, -37.8068) adds ~2 km of class 3. Take-out: 'McLaren Falls road ... park just before the bridge' = OSM McLaren Falls Rd bridge, on the Wairoa just below the confluence (high). 3.7 km on the 1 m network (stated 3 km). Credits: WWNZ and Graham Charles (NZ Whitewater 4th ed. 2006), CC BY-SA 3.0 NZ."
+
+# ---------------------------------------------------------------------------------------------------
+# NEW (lead from the v3 audit: Mikonui River, rank 83)
+[[section]]
+region = "West Coast"
+river = "Mikonui River"
+status = "runnable"
+grade = "2"   # packraft grade: II with one III (portageable)
+put_in = [170.85787, -43.00068]
+take_out = [170.76873, -42.90877]
+coords = "inferred"
+source = "packraftingtrips.nz Mikonui River (https://www.packraftingtrips.nz/?p=602; via search, page not opened): grade II under normal flows with one grade III rapid, all portageable; put-in where Totara Valley Rd ends at the Mikonui River flats (walk across the flats to the main channel); take-out river left at the SH6 Mikonui bridge, 4.5 km past Ross; no gauge, drops fast after rain. Whitewater NZ 'Road access to Mikonui and Totara in jeopardy' (https://whitewater.nz/road-access-to-mikonui-and-totara-in-jeopardy/) refers to the kayakers' put-in road for the Totara and Mikonui. Points: OSM Totara Valley Rd end (medium: 0.3 km from the nearest Mikonui reach; the guide's 'hut' variant may start higher) and OSM SH6 (Harihari Highway) x Mikonui (high). 16.9 km, 6 m/km on the 1 m network. Packraft grade; a hardshell grade may differ."
+
+# ---------------------------------------------------------------------------------------------------
+# NOT PROPOSED (documented but not placeable, or below the project's grade-2 floor) - see the audit doc:
+#   Otoko River (kayaked: Whitewater NZ 'Solo on the Otoko'; no section or grade published online).
+#   Dart, Moeraki, Poulter, Pyke, Clarke (packraft I/II, parse 1.5 < 2); Siberia Stream (packraft I+/III-, ends unclear).
+#
+# ALTERNATIVE, only if Sean's "Waima" is the RiverGuide run (a Kaihu tributary on the south side of the plateau),
+# not the Hokianga Waima that the name rule now keeps (outlet 173.583, -35.422). The RiverGuide section is already in
+# guide_research.json; the take-out there ('Donnellys Crossing settlement', -35.716, 173.609) is 0.7 km off the river.
+# [[section]]
+# region = "tutamoe"
+# river = "Waima River"
+# status = "runnable"
+# grade = "4+"   # hardest 5
+# put_in = [173.63472, -35.67542]    # OSM: top end of Waima River Road (guide: 'where the road becomes 4WD track'); the guide point is 0.4 km NE
+# take_out = [173.61887, -35.71015]  # OSM: Katui Rd bridge at Donnellys Crossing (Donnellys Station Rd junction); medium (guide names the locality only)
+# coords = "inferred"
+# source = "NZ RiverGuide 'Waima - To Donnellys Crossing' (4+, hardest 5, 6 km; 5d16ba7b7b83b60017c6689b). 7.4 km on the 1 m network."
