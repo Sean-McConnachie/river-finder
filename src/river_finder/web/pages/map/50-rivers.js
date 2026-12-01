@@ -251,10 +251,13 @@
       const deepest = Math.max(1, ...list.map((r) => r.layer));
       const sc = list.map((r) => r.score), lo = Math.min(...sc), hi = Math.max(...sc);
       const t = (r) => (pareto ? (deepest > 1 ? 1 - (r.layer - 1) / (deepest - 1) : 1) : hi > lo ? (r.score - lo) / (hi - lo) : 1);
+      // coordinates to 1e-6° (0.1 m): MapLibre sends the source to its worker as JSON text, and the smoothed lines' full
+      // doubles would make that text twice as long (an area's runs: Canterbury's hold about a million points)
+      const r6 = (v) => Math.round(v * 1e6) / 1e6;
       M.map.getSource("src-pred")?.setData({ type: "FeatureCollection", features: list.map((r, i) => {
         const line = r.path || RF.runs.path(M.Rof(r.region).segments, r.members);
         return { type: "Feature", properties: { i, t: t(r), listed: r.status === "listed" ? 1 : 0, front: r.layer === 1 ? 1 : 0 },
-          geometry: { type: "LineString", coordinates: line } };
+          geometry: { type: "LineString", coordinates: line.map((p) => [r6(p[0]), r6(p[1])]) } };
       }) });
       drawn = { list, pareto };
     }

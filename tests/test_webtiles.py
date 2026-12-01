@@ -284,7 +284,10 @@ await Promise.all(ix.tiles.map((t, i) => D.tiles.load(i)));
 const A = D.part('alpha'), B = D.part('beta');
 out.count = [A.count, B.count]; out.idx = Array.from(A.idx);
 out.g = Array.from(A.segments.g); out.d = Array.from(A.segments.d); out.a = Array.from(B.segments.a);
-out.c0 = A.segments.c[0]; out.z0 = A.segments.z[0]; out.dRoad = Array.from(A.segments.dRoad);
+out.c0 = A.segments.c[0]; out.dRoad = Array.from(A.segments.dRoad);
+// feature rows packed (zq times zs, nf per reach); whole-number columns in Int32Arrays
+out.z0 = Array.from(A.segments.zq.subarray(0, A.segments.nf), (v) => v * A.segments.zs);
+out.types = ['len', 'dRoad', 'g', 'a'].map((k) => A.segments[k].constructor.name);
 const sc = D.scoresOf(A, 'v6'); out.pct = Array.from(sc.pct); out.fallback = !!sc.fallback;
 out.sections = A.sections.length; out.secLines = D.tiles.lines(A.sections[0], 'l').length;
 // unload one tile: its reaches leave the region
@@ -318,6 +321,7 @@ def test_page_decodes_tiles_into_partial_regions(two_regions, tmp_path):
     np.testing.assert_allclose(got["a"], Sb["a"], rtol=5e-4)
     np.testing.assert_allclose(got["c0"], Sa["c"][0], atol=1e-5)
     np.testing.assert_allclose(got["z0"], [0.5, -1.0])
+    assert got["types"] == ["Int32Array", "Int32Array", "Float64Array", "Float64Array"]
     assert got["dRoad"] == [i * 30 for i in range(len(Sa["g"]))]
     np.testing.assert_allclose(got["pct"], [(i * 100 % 10000) / 100 for i in range(len(Sa["g"]))])
     assert got["fallback"] is False and got["sections"] == 1 and got["secLines"] == 2
@@ -400,6 +404,23 @@ await D.tiles.index();
 // over its byte budget (counted on the tiles still to download): refused before loading anything
 out.large = await A.runs({ kind: 'box', box: [171, -43, 173, -41] }, { budget: 10 })
   .then(() => 'ok', (e) => [e.code, D.tiles.loaded().length]);
+// a region (rf-7e7.1): its tiles load light (only its reaches, no lines), every reach in it is listed with its tile,
+// width, score and three points, and each run's line is packed (run.line) and smoothed when read
+const rg = await A.runs({ kind: 'region', region: 'gamma' }), G = D.part('gamma'), NG = await D.net('gamma');
+const recs = D.tiles.loaded(), L = rg.all, sc = RF.runs.reachScores(G, {});
+out.light = { tiles: recs.length, light: recs.every((r) => r.light && r.area && !r.linz),
+  alpha: D.part('alpha')?.count || 0,
+  gamma: G.count, n: L.n, reaches: rg.reaches, regions: L.regions, ri: Array.from(L.ri).every((i, k) => i === k),
+  tile: Array.from(L.ri).every((i, k) => L.tile[k] === NG.t[i]),
+  s: Array.from(L.ri).every((i, k) => L.s[k] === Math.round(sc[i])),
+  xy: [L.xy[0], L.xy[1]], first: G.segments.c[0][0], index: [A.indexOf(rg, 'gamma', 5), A.indexOf(rg, 'alpha', 5)],
+  lines: rg.runs.every((r) => r.line && JSON.stringify(r.path) === JSON.stringify(RF.runs.path(G.segments, r.members))),
+};
+// a whole load of one of them fetches it again for the other regions' reaches
+const t0 = recs.find((r) => r.ti === NG.t[0]);
+await D.tiles.load(t0.ti);
+out.upgraded = [t0.light, D.part('alpha')?.count || 0];
+recs.forEach((r) => D.tiles.drop(r.ti));
 // a small box over the first reaches of the long river (west tile) and two of alpha's rivers
 const box = { kind: 'box', box: [172.0, -42.035, 172.045, -41.995] };
 // the tiles of the box alone: the run finder cuts the long run at the tile edge
@@ -469,6 +490,13 @@ def test_area_runs_are_whole_and_ranked_in_the_area(area_regions, tmp_path):
     assert got["catch"]["bounds"][0] > 172.08                 # the tributary lies east of the tile edge
     assert got["large"] == ["large", 0]                       # over its byte budget: refused, nothing loaded
     assert got["held"] >= 2 and got["state"] == "box:172,-42.035,172.045,-41.995"
+    n_gamma = len(S["gamma"]["g"])
+    li = got["light"]
+    assert li["tiles"] >= 2 and li["light"] and li["alpha"] == 0 and li["gamma"] == n_gamma
+    assert li["n"] == li["reaches"] == n_gamma and li["regions"] == [{"id": "gamma", "start": 0, "end": n_gamma}]
+    assert li["ri"] and li["tile"] and li["s"] and li["lines"]
+    assert li["xy"] == [round(v / webtiles.Q) for v in li["first"]] and li["index"] == [5, -1]
+    assert got["upgraded"][0] is False and got["upgraded"][1] > 0
 
 
 def test_catchment_cut_flags_and_region_outline(two_regions):
@@ -514,3 +542,31 @@ def test_catchment_cut_flags_and_region_outline(two_regions):
         u = shapely.union_all(polys)
         mids = [c[1] for c in Sr["c"]]
         assert all(u.covers(shapely.Point(p)) for p in mids)
+
+
+def test_region_outlines_part_along_the_line_between_rivers():
+    """webtiles.region_outlines (rf-7e7.1): two neighbouring regions (rivers west of 172.00°, east of 172.02°) part near
+    the line between their rivers instead of each reaching 2 km past its own; each holds its reaches' middle vertices;
+    land more than OUTLINE_REACH_KM from any reach is left out; no spikes (no vertex far from the cells)."""
+    from types import SimpleNamespace
+
+    import shapely
+
+    def region(rid, lons):
+        lines = [np.column_stack([np.full(40, lon), np.linspace(-42.2, -42.0, 40)]) for lon in lons]
+        pts = np.round(np.concatenate(lines) / webtiles.Q).astype(np.int64)
+        return SimpleNamespace(id=rid, n=len(lines), pts=pts, mid=np.array([ln[20] for ln in lines]))
+
+    west, east = region("w", [171.90, 171.95, 172.00]), region("e", [172.02, 172.07, 172.12])
+    out = webtiles.region_outlines([west, east])
+    poly = {k: shapely.union_all([shapely.Polygon(np.cumsum(np.asarray(f).reshape(-1, 2), axis=0) * webtiles.Q)
+                                  for f in v]) for k, v in out.items()}
+    cell = webtiles.OUTLINE_CELL
+    assert poly["w"].bounds[2] < 172.01 + 2.5 * cell and poly["e"].bounds[0] > 172.01 - 2.5 * cell
+    both = poly["w"].intersection(poly["e"]).bounds                            # a strip of about two cells at most
+    assert both[2] - both[0] <= 2.5 * cell and both[0] > 172.0 and both[2] < 172.02
+    for R in (west, east):
+        assert all(poly[R.id].covers(shapely.Point(p)) for p in R.mid)
+    reach = webtiles.OUTLINE_REACH_KM / 111.0
+    assert poly["w"].bounds[0] > 171.90 - reach - 2.5 * cell and poly["w"].bounds[1] > -42.2 - reach - 2.5 * cell
+    assert not poly["w"].covers(shapely.Point(171.90 - 2 * reach, -42.1))

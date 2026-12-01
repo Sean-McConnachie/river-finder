@@ -15,7 +15,11 @@
    tributary at any reach), loads the tiles holding the next reaches (the region network files say which) and finds
    again; so a run is the same as in the whole region, never cut at a tile edge. Each reach is in one tile and one
    region, so no run appears twice. The runs are ranked within the area (Pareto layers over the area's runs). On the
-   artifact (no tiles) it loads the whole regions the area meets. Pure data: nothing here touches the DOM. */
+   artifact (no tiles) it loads the whole regions the area meets. Pure data: nothing here touches the DOM.
+   Memory (bead rf-7e7.1): the tiles load light (only the area's regions' reaches, no lines: RF.data.tiles.load with
+   only), each run keeps its line packed (run.line; run.path smooths it when read) and the result lists every reach in
+   the area compactly (res.all, for the score layer), so the map can unload the tiles it loaded only for the runs as soon
+   as they are found (15-view.js) and a large area is never drawn in detail all at once. */
 (() => {
   "use strict";
   const RF = window.RF;
@@ -268,6 +272,8 @@
     const scoreOf = async (id) => { if (!model) return null; try { return await RF.data.scores(id, model); } catch (e) { return null; } };
     const regionOf = (id) => RF.data.loaded(id) || (TILED ? RF.data.part(id) : null);
     const ix = TILED ? await RF.data.tiles.index() : null;
+    // the run finder needs only these regions' reaches: a tile loaded for it alone skips the others and the lines
+    const only = new Set(ids);
     /** Load tiles (once each) within the budget; false when they would pass it (first: throw instead). */
     const load = async (list, first) => {
       const todo = uniq(list).filter((t) => !st.tiles.has(t));
@@ -282,8 +288,10 @@
       st.requests += fresh.length;
       let done = 0;
       tell({ done, total: fresh.length, bytes: st.bytes, round: st.rounds });
-      await Promise.all(todo.map((t) => RF.data.tiles.load(t).then(() => {
+      await Promise.all(todo.map((t) => RF.data.tiles.load(t, { only }).then((rec) => {
         if (!fresh.includes(t)) return;
+        // loaded only to find the runs: the map unloads it once they are found, unless it is in view (15-view.js)
+        if (rec && !rec.viewed) rec.area = true;
         done++; st.bytes += ix.tiles[t][3]; st.loaded++;
         if (done % 8 === 0 || done === fresh.length) tell({ done, total: fresh.length, bytes: st.bytes, round: st.rounds });
       })));
@@ -305,7 +313,7 @@
         const sc = await scoreOf(id), inArea = test(A, R);
         const all = RF.runs.find(R, { params: p, model: sc, rankBy });
         const mine = all.filter((r) => r.members.some(inArea));
-        sel.set(id, { R, runs: mine, fallback: !!sc?.fallback });
+        sel.set(id, { R, runs: mine, sc, fallback: !!sc?.fallback });
         if (TILED && R.partial && mine.length) missing(R, await RF.data.net(id), all, mine, p, need);
       }
       if (!need.size) break;
@@ -313,24 +321,25 @@
       if (!(await load([...need], false))) break;
     }
     // the area's runs: one list, each run once, Pareto layers among them, ranked within the area
-    const runs = [], seen = new Set(), regions = [];
+    const runs = [], seen = new Set(), regions = [], within = [];
     let fallback = !model, reaches = 0, bounds = null;
     sel.forEach(({ R, runs: rs, fallback: fb }, id) => {
-      const S = R.segments, inArea = test(A, R), idx = R.partial ? R.idx : null, n = S.g.length;
-      let here = 0;
+      const S = R.segments, inArea = test(A, R), idx = R.partial ? R.idx : null, n = S.g.length, ms = [];
       for (let q = 0, N = idx ? idx.length : n; q < N; q++) {
         const i = idx ? idx[q] : q;
         if (!inArea(i)) continue;
-        here++;
+        ms.push(i);
         if (A.kind === "catch" && S.c[i]) S.c[i].forEach(([x, y]) => { bounds = bounds ? [Math.min(bounds[0], x), Math.min(bounds[1], y), Math.max(bounds[2], x), Math.max(bounds[3], y)] : [x, y, x, y]; });
       }
+      const here = ms.length;
+      if (here) within.push([id, ms]);
       reaches += here;
       if (here || rs.length) regions.push(id);
       if (rs.length && fb) fallback = true;
       rs.forEach((r) => {
         if (seen.has(r.id)) return;
         seen.add(r.id);
-        r.path = RF.runs.path(S, r.members);
+        linePath(r, S);
         r.lens = r.members.map((m) => S.len[m]);   // reach lengths (hydro shares), kept if the tiles are unloaded later
         runs.push(r);
       });
@@ -339,12 +348,65 @@
     const layers = RF.runs.paretoLayers(runs.map((r) => [Math.log10(Math.max(r.maf, 1e-3)), r.effG, r.ha]));
     runs.forEach((r, i) => { r.layer = layers[i]; });
     if (rankBy === "pareto") runs.sort((a, b) => a.layer - b.layer || b.ws - a.ws); else runs.sort((a, b) => b.score - a.score);
-    return { key: ctl.key, area: A, params: p, model, rankBy, runs, regions, reaches, fallback, bounds: bbox(A) || bounds, cut: st.cut,
+    const all = await reachList(within, sel, p, rankBy);
+    return { key: ctl.key, area: A, params: p, model, rankBy, runs, regions, reaches, all, fallback, bounds: bbox(A) || bounds, cut: st.cut,
+      size: runs.reduce((t, r) => t + (r.line ? r.line.length / 2 : 4 * r.members.length), 0) + all.n,
       stats: { tiles: st.tiles.size, loaded: st.loaded, requests: st.requests, bytes: st.bytes, rounds: st.rounds, ms: Math.round(now() - t0) } };
   }
 
+  /** A run's smoothed line (run.path, RF.runs.path) without holding it: its reaches' points joined, packed as integer
+   *  steps of 1e-5° (run.line; the map may unload the reaches), smoothed each time it is read: the same numbers, a
+   *  quarter of the points kept, none drawn until the map asks (Canterbury's 2 300 runs: 1.1 million points). */
+  function linePath(r, S) {
+    const pts = RF.runs.joined(S, r.members), line = new Int32Array(2 * pts.length);
+    for (let k = 0; k < pts.length; k++) {
+      const x = Math.round(pts[k][0] * 1e5), y = Math.round(pts[k][1] * 1e5);
+      if (x * 1e-5 !== pts[k][0] || y * 1e-5 !== pts[k][1]) { r.path = RF.runs.smooth(pts); return; }   // off the grid: kept
+      line[2 * k] = x; line[2 * k + 1] = y;
+    }
+    r.line = line;
+    Object.defineProperty(r, "path", { enumerable: true, configurable: true, get() {
+      const out = new Array(line.length / 2);
+      for (let k = 0; k < out.length; k++) out[k] = [line[2 * k] * 1e-5, line[2 * k + 1] * 1e-5];
+      return RF.runs.smooth(out);
+    } });
+  }
+
+  /** Every reach in the area, compact, so the map's score layer can colour them all after it unloads their tiles:
+   *  {n, regions: [{id, start, end}] (reaches grouped by region, in reach order), ri (reach in its region), tile, w (width
+   *  0..1 from the catchment area, as the map's network), s (the score runs take their best reach's, 0-100, under the
+   *  area's model and ranking), xy (the first, middle and last points of each reach: 6 integer steps of 1e-5°)}. */
+  async function reachList(within, sel, p, rankBy) {
+    const n = within.reduce((t, [, ms]) => t + ms.length, 0);
+    const L = { n, regions: [], ri: new Int32Array(n), tile: new Uint16Array(n), w: new Float64Array(n), s: new Uint8Array(n), xy: new Int32Array(6 * n) };
+    let o = 0;
+    for (const [id, ms] of within) {
+      const { R, sc } = sel.get(id), S = R.segments, N = TILED ? await RF.data.net(id).catch(() => null) : null;
+      const v = RF.runs.reachScores(R, { params: p, model: sc, rankBy });
+      L.regions.push({ id, start: o, end: o + ms.length });
+      for (const i of ms) {
+        const c = S.c[i], pts = [c[0], c[c.length >> 1], c[c.length - 1]];
+        L.ri[o] = i; L.tile[o] = N ? N.t[i] : 0;
+        L.w[o] = Math.min(1, Math.max(0, Math.log10(Math.max(S.a[i], 1)) / 3.5));
+        L.s[o] = Math.max(0, Math.min(100, Math.round(v[i] || 0)));
+        for (let k = 0; k < 3; k++) { L.xy[6 * o + 2 * k] = Math.round(pts[k][0] * 1e5); L.xy[6 * o + 2 * k + 1] = Math.round(pts[k][1] * 1e5); }
+        o++;
+      }
+    }
+    return L;
+  }
+  /** Index of reach i of region id in a result's reach list (res.all), or -1. */
+  function indexOf(res, id, i) {
+    const L = res?.all, g = L?.regions.find((x) => x.id === id);
+    if (!g) return -1;
+    let lo = g.start, hi = g.end;
+    while (lo < hi) { const m = (lo + hi) >> 1; if (L.ri[m] < i) lo = m + 1; else hi = m; }
+    return lo < g.end && L.ri[lo] === i ? lo : -1;
+  }
+
   // ---------- runs: cached per area, model, ranking and run-finder settings ----------
-  const runsCache = new Map();   // runKey -> ctl {key, params, promise, result, busy, tiles, listeners}
+  const runsCache = new Map();   // runKey -> ctl {key, params, promise, result, busy, tiles, listeners}, oldest first
+  const CACHE_SIZE = 2e6;
   const runKey = (A, model, rankBy) => `${key(A)}|${model || ""}|${rankBy}`;
   let dflt = null;   // one defaults object while no settings are chosen (results are cached by the settings object)
   const settings = (opts = {}) => {
@@ -370,6 +432,7 @@
       budget: opts.budget || budget() };
     ctl.promise = compute(a, p, model, rankBy, ctl).then((res) => {
       ctl.busy = false; ctl.result = res; ctl.listeners.clear();
+      trim(ctl);
       RF.emit("area-runs", { key: k, status: "ok", result: res });
       return res;
     }, (e) => {
@@ -379,12 +442,17 @@
       throw e;
     });
     runsCache.set(k, ctl);
-    while (runsCache.size > 4) {
-      const old = [...runsCache.values()].find((c) => !c.busy && c !== ctl);
-      if (!old) break;
-      runsCache.delete(old.key);
-    }
+    trim(ctl);
     return ctl.promise;
+  }
+  /** Forget the oldest finished results (never `keep` or one being found) while more than 4 are cached or they hold more
+   *  than CACHE_SIZE packed path points and listed reaches together (a Canterbury result holds about 0.4 million). */
+  function trim(keep) {
+    const size = () => [...runsCache.values()].reduce((t, c) => t + (c.result?.size || 0), 0);
+    for (const c of [...runsCache.values()]) {
+      if (runsCache.size <= 4 && size() <= CACHE_SIZE) break;
+      if (c !== keep && !c.busy) runsCache.delete(c.key);
+    }
   }
   /** The finished runs of an area for the current (or given) model and settings, or null (sync; starts nothing). */
   function result(A = RF.state.area, opts = {}) {
@@ -398,7 +466,8 @@
     const { p, model, rankBy } = settings(opts), hit = runsCache.get(runKey(a, model, rankBy));
     return hit && hit.params === p && hit.busy ? hit.progress || { status: "loading", done: 0, total: 0, bytes: 0 } : null;
   }
-  /** The tiles the area uses ({tiles: Set, busy, reaches}): the map keeps them while it can (and always while busy). */
+  /** The tiles the area uses ({tiles: Set, busy, reaches}): the map keeps them while its runs are being found (busy);
+   *  after that it unloads the ones it loaded only for them and keeps the rest as any other tile (15-view.js). */
   function held() {
     const tiles = new Set(), cur = key(RF.state.area);
     let busy = false;
@@ -416,15 +485,16 @@
     kinds: KINDS.slice(),
     budget,
     normalize, encode, decode, key, label, bbox, contains, test, prepare, regionIds,
-    runs, result, progress, held, busy,
+    runs, result, progress, held, busy, indexOf,
     /** The URL text of the current area ("" when none). */
     param: () => (TILED ? encode(RF.state.area) : ""),
     /** Pure helpers (tests): point in ring, box meets ring, reach masks. */
     geo: { inRing, boxMeetsRing, ringArea, ringBox, upMask, children },
   };
 
-  /** Make an area current (null: none). Emits "area" and writes it into the URL (not when it came from the URL:
-   *  opts.fromLink, so a pasted link keeps its view for the map to read). */
+  /** Make an area current (null: none). Emits "area" and writes it into the URL as a new history entry, so Back returns
+   *  to the area (and view) before; the entry before is brought up to date first (the view's URL lags the map by a
+   *  moment). Not when it came from the URL (opts.fromLink: a pasted link, Back / Forward), which keeps its entry. */
   RF.setArea = (A, opts = {}) => {
     const a = A ? normalize(A) : null;
     if (A && !a) return RF.state.area;
@@ -433,9 +503,10 @@
       if (a && cur && a.kind === "catch") Object.assign(cur, { name: a.name || cur.name, geometry: a.geometry || cur.geometry, bounds: a.bounds || cur.bounds });
       return RF.state.area;
     }
-    RF.state.area = a;
-    RF.emit("area", { area: a });
     if (!opts.fromLink) RF.link?.update();
+    RF.state.area = a;
+    if (!opts.fromLink) { if (RF.link?.push) RF.link.push(); else RF.link?.update(); }
+    RF.emit("area", { area: a });
     return a;
   };
 

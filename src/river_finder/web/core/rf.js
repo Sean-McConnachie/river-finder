@@ -246,11 +246,17 @@
         .map(([k, v]) => `${k}=${escq(v)}`).join("&");
       return `#${page}${q ? `?${q}` : ""}`;
     },
-    /** Write the current page's params into the URL (replaces the history entry: no new Back step). */
+    /** Write the current page's params into the URL (replaces the history entry: no new Back step; moving the map). */
     update() {
       if (!RF.state.page || RF.detail?.isOpen?.()) return;
       const h = RF.link.hash(RF.state.page);
       try { if (location.hash !== h) history.replaceState(history.state, "", h); } catch (e) { /* sandboxed */ }
+    },
+    /** Write them as a new history entry, so Back returns to the state before (a new area: RF.setArea). */
+    push() {
+      if (!RF.state.page || RF.detail?.isOpen?.()) return;
+      const h = RF.link.hash(RF.state.page);
+      try { if (location.hash !== h) history.pushState({ rfPage: RF.state.page }, "", h); } catch (e) { /* sandboxed */ }
     },
   };
 

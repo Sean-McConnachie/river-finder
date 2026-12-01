@@ -590,9 +590,9 @@
       RF.on("model", () => { if (list) reload(); else setModelLine(); });
       RF.on("runs", () => { cache.clear(); if (list) reload(); });
       RF.on("area", followArea);
-      // a pasted or edited link: its region (the area comes through RF.on("area"))
-      RF.on("link", ({ link, page, source }) => {
-        if (page !== "top" || source !== "hashchange" || !list) return;
+      // a pasted or edited link, or Back / Forward: its region (the area comes through RF.on("area"))
+      RF.on("link", ({ link, page }) => {
+        if (page !== "top" || !list) return;
         const r = link.q.get("r"), regions = RF.data.regions();
         if (r && r !== scope && (r === "all" ? regions.length > 1 : regions.some((x) => x.id === r))) setScope(r === "all" ? ALL : r);
       });

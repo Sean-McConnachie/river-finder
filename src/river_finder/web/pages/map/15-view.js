@@ -61,30 +61,38 @@
     if (z < DETAIL_ZOOM) mode = "overview";
     else if (bytes > BUDGET) mode = "budget";
     else { mode = "detail"; ids.forEach((i) => want.add(i)); }
-    const todo = [...want].filter((i) => !RF.data.tiles.get(i));
+    const todo = [...want].filter((i) => !RF.data.tiles.get(i) || RF.data.tiles.get(i).light);   // light: loaded for an area's runs only
     if (todo.length) {
       M.loader.log.push({ at: Math.round(performance.now()), event: "load", tiles: todo.length, bytes: todo.reduce((t, i) => t + ix.tiles[i][3], 0), zoom: +z.toFixed(2) });
       pending += todo.length;
-      todo.forEach((i) => RF.data.tiles.load(i).catch(() => {}).finally(() => { pending--; if (!pending) evict(); status(); }));
+      todo.forEach((i) => RF.data.tiles.load(i).then((r) => { if (r) r.viewed = true; }, () => {}).finally(() => { pending--; if (!pending) evict(); status(); }));
     }
-    ids.forEach((i) => { const r = RF.data.tiles.get(i); if (r) r.used = performance.now(); });
+    ids.forEach((i) => { const r = RF.data.tiles.get(i); if (r) { r.used = performance.now(); if (want.has(i)) r.viewed = true; } });
+    evict(!pending);   // e.g. zoomed out after an area's runs were found: its tiles go
     status();
     hint();
     focusRegion();
   }
 
-  /** Unload the least recently used tiles out of view while more than CAP reaches are loaded. The tiles of the area
-   *  (RF.area.held) stay while its runs are being found, and after that while they fit in CAP on their own. */
-  function evict() {
-    let total = RF.data.tiles.loaded().reduce((t, r) => t + r.n, 0);
-    if (total <= CAP()) return;
-    const held = RF.area?.held?.(), keep = held && (held.busy || held.reaches <= CAP()) ? held.tiles : null;
-    const old = RF.data.tiles.loaded().filter((r) => !want.has(r.ti) && !keep?.has(r.ti)).sort((a, b) => a.used - b.used);
-    let n = 0;
-    for (const r of old) { if (total <= CAP()) break; total -= r.n; RF.data.tiles.drop(r.ti); n++; }
+  /** Unload tiles out of view: first those loaded only to find an area's runs (rec.area, never in view since: its runs
+   *  keep their own lines and the score layer the area's reaches, core/area.js), so a large area is never drawn in
+   *  detail all at once (Canterbury would take the page from about 200 to 450 MB); then the least recently used while
+   *  more than CAP reaches are loaded. The tiles of an area whose runs are being found (RF.area.held, busy) stay. */
+  function evict(lru = true) {
+    const held = RF.area?.held?.(), keep = held?.busy ? held.tiles : null;
+    let n = 0, total = 0;
+    RF.data.tiles.loaded().forEach((r) => {
+      if (r.area && !r.viewed && !want.has(r.ti) && !keep?.has(r.ti)) { RF.data.tiles.drop(r.ti); n++; } else total += r.n;
+    });
+    if (lru && total > CAP()) {
+      const old = RF.data.tiles.loaded().filter((r) => !want.has(r.ti) && !keep?.has(r.ti)).sort((a, b) => a.used - b.used);
+      for (const r of old) { if (total <= CAP()) break; total -= r.n; RF.data.tiles.drop(r.ti); n++; }
+    }
     if (n) M.loader.log.push({ at: Math.round(performance.now()), event: "unload", tiles: n });
   }
-  M.evictTiles = () => { if (M.tiled && !pending) evict(); };
+  M.evictTiles = () => { if (M.tiled) evict(!pending); };   // while the view's tiles load, only an area's go
+  // an area's runs found (on the map or Top rivers): the tiles loaded only for them go before the map draws again
+  RF.on("area-runs", (e) => { if (e.status === "ok") M.evictTiles(); });
 
   function status() { M.setStatus?.(pending ? "Loading the rivers here…" : ""); }
   function hint() {

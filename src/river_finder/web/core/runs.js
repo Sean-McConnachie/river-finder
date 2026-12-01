@@ -73,9 +73,22 @@
     if (rankBy === "sig") return S.sig;
     if (rankBy === "comp") {
       const w = S.features.map((f) => p.featureWeights[f] ?? 0);
-      return percentiles(S.z.map((row) => row.reduce((acc, v, k) => acc + v * w[k], 0)), S.a.map((a) => a >= 2));
+      return percentiles(S.zq ? packedSums(S, w) : S.z.map((row) => row.reduce((acc, v, k) => acc + v * w[k], 0)), S.a.map((a) => a >= 2));
     }
     return Array.from(D.ws, (v) => 100 * v);
+  }
+
+  /** The feature-weighted sums of a partial region (feature rows packed in S.zq, times S.zs; data.js), the same
+   *  arithmetic as over the rows of a whole region; unloaded reaches stay holes, as their rows do. */
+  function packedSums(S, w) {
+    const n = S.has.length, nf = S.nf, zq = S.zq, zs = S.zs, out = new Array(n);
+    for (let i = 0; i < n; i++) {
+      if (!S.has[i]) continue;
+      let acc = 0;
+      for (let k = 0; k < nf; k++) acc = acc + zq[i * nf + k] * zs * w[k];
+      out[i] = acc;
+    }
+    return out;
   }
 
   function paretoLayers(pts) {
@@ -185,7 +198,10 @@
       const members = []; let gap = [], cur = s;
       while (cur >= 0 && runId[cur] < 0) {
         if (ok[cur]) { members.push(...gap, cur); gap = []; }
-        else { gap.push(cur); if (gap.length > p.maxGap) break; }
+        else {
+          if (has && !has[cur]) break;   // a reach not loaded ends the run: never bridged as a gap (its line is not here)
+          gap.push(cur); if (gap.length > p.maxGap) break;
+        }
         cur = S.d[cur];
       }
       if (members.reduce((t, m) => t + S.len[m], 0) / 1000 < p.minLen) continue;
@@ -238,6 +254,12 @@
    * percentile ("sig") or the percentile of the feature-weighted sum ("comp"). opts as find(); null without reaches.
    */
   function scores(R, opts = {}) { return R?.segments ? memoized(R, opts).scores : null; }
+  /** scores() without keeping the region (not memoized): for a region whose tiles are about to be unloaded (areas). */
+  function reachScores(R, opts = {}) {
+    const S = R?.segments; if (!S) return null;
+    const p = opts.params || RF.state.runParams || defaults(), model = opts.model || null, rankBy = opts.rankBy || rankOf(p, !!model);
+    return rankScores(S, segmentScores(S, p), rankBy, p, model);
+  }
 
   /** Two Chaikin passes: softens the 5-8 m grid staircase; keeps both end points. */
   function smooth(pts) {
@@ -296,6 +318,6 @@
     return mask;
   }
 
-  RF.runs = { defaults, find, findMany, measure, scores, pieces, path, chains, smooth, upstream, segmentScores, percentiles, paretoLayers,
+  RF.runs = { defaults, find, findMany, measure, scores, reachScores, pieces, path, joined: join, chains, smooth, upstream, segmentScores, percentiles, paretoLayers,
     rankings: RANKINGS, rankOf, features };
 })();

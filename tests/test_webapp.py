@@ -339,6 +339,91 @@ def test_score_layer_colours_every_reach_from_one_expression(tmp_path):
     assert got["wsum"][2] == ["at", ["get", "j"], ["literal", [5, 6, 7, 8]]]  # follows the ranking in use
 
 
+# pages/map/52-score.js with an area's result (rf-7e7.1): the area's list has reaches 1 and 3 of region r (tile 7,
+# loaded) and 0 and 2 of region s (tile 9, not loaded)
+AREA_SCORE_JS = """
+const out = { paint: {}, vis: {}, sources: {}, clicks: [], filters: {}, moved: [] };
+const handlers = {};
+const RF = { state: { model: 'v1', runParams: {}, area: { kind: 'region', region: 'r' } },
+  util: { el: () => ({}), fmt: { int: String }, css: () => '' },
+  runs: { rankOf: () => 'model', scores: (R, o) => o.model.pct },
+  on: (e, f) => { handlers[e] = f; }, models: { get: (id) => ({ title: id }) },
+  data: { scores: async () => ({ pct: [10, 20, 30, 40], role: null }), tiles: { loaded: () => [{ ti: 7 }] } } };
+const all = { n: 4, regions: [{ id: 'r', start: 0, end: 2 }, { id: 's', start: 2, end: 4 }],
+  ri: Int32Array.from([1, 3, 0, 2]), tile: Uint16Array.from([7, 7, 9, 9]),
+  w: Float64Array.from([0.1, 0.5, 0.3, 0.9]), s: Uint8Array.from([61, 62, 83, 84]),
+  xy: Int32Array.from([17200000, -4300000, 17200100, -4300100, 17200200, -4300200,
+    17200000, -4300000, 17200100, -4300100, 17200200, -4300200, 1, 2, 1, 2, 1, 2, 5, 6, 7, 8, 9, 10]) };
+const res = { key: 'k', all, fallback: false };
+RF.area = { key: () => 'region:r', indexOf: (rs, id, i) => {
+  const g = rs.all.regions.find((x) => x.id === id); if (!g) return -1;
+  for (let k = g.start; k < g.end; k++) if (rs.all.ri[k] === i) return k;
+  return -1;
+} };
+globalThis.window = { RF };
+const feats = [0, 1, 2, 3].map((i) => ({ type: 'Feature', properties: { rk: 0, i, j: i, w: i / 3 }, geometry: null }));
+const layers = {};
+const M = RF.mapkit = { prefs: { layers: {}, colors: {} }, savePrefs() {}, layerInits: [],
+  card: { reach: () => ({ lines: [] }) }, area: { active: () => true, result: () => res, test: () => () => true },
+  onData() {}, onTheme() {}, renderTree() {}, renderLegend() {}, updateNote() {},
+  rk: () => 0, ridOf: () => 'r', has: () => true,
+  addLayer: (def) => { layers[def.id] = def; }, vis: (id, on) => { out.vis[id] = on; },
+  clickable: (c) => { out.clicks.push(c); }, reachFeature: (i, rid) => ({ kind: 'reach', seg: i, region: rid }),
+  map: { addSource: (id, s) => { out.sources[id] = s; },
+    getLayer: (id) => layers[id] || (id === 'ov-line' ? {} : null),
+    getSource: (id) => ({ setData: (d) => { out.sources[id].data = d; } }),
+    getLayersOrder: () => ['score-line', 'ov-line', 'x'],
+    moveLayer: (id, before) => out.moved.push([id, before]), setFilter: (id, f) => { out.filters[id] = f; },
+    setPaintProperty: (id, k, v) => { out.paint[id] = v; } } };
+(0, eval)(%%PANEL%%);
+M.colorOf = (id, k) => `#${k}`;
+M.defineLayer({ id: 'pred', label: 'Predicted runs' });
+(0, eval)(%%SCORE%%);
+M.layerInits.forEach((f) => f());
+M.ready = true; const R = { id: 'r', segments: { g: [1, 1, 1, 1], reg: [1, 2, 3, 4] } };
+M.view = { regions: [R], version: 1 }; M.Rof = () => R;
+M.netData = { features: feats };
+const tick = () => new Promise((r) => setTimeout(r, 0));
+M.prefs.layers.score = true; M.nodes.get('score').apply(); await tick();
+out.net = out.paint['score-line'][2][2][1]; out.area = out.paint['score-area'][2][2][1];
+const src = (id) => out.sources[id].data.features;
+out.n = src('src-score-area').length; out.nlo = src('src-score-area-lo').length;
+out.line0 = src('src-score-area')[0].geometry.coordinates;
+out.count = M.nodes.get('score').count();
+const hit = (k) => out.clicks[1].feature({ properties: { j: k } }, null, [{ properties: { j: k } }]);
+out.tap = hit(2); out.visOn = Object.assign({}, out.vis);
+M.prefs.layers.score = false; M.nodes.get('score').apply();
+out.off = [src('src-score-area').length, out.vis['score-area']];
+console.log(JSON.stringify(out));
+"""
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
+def test_score_layer_colours_every_reach_of_an_area(tmp_path):
+    """pages/map/52-score.js with an area whose runs are found (rf-7e7.1): every reach in the area's list is coloured
+    with the list's score, the loaded ones on the network features (the others transparent), the rest from the area
+    source (first, middle and last points), which hides the loaded tiles and replaces the zoomed-out layer; a tap on it
+    gives the reach in its region; the layer turned off lets go of the area's lines."""
+    root = webapp.web_root()
+    js = AREA_SCORE_JS.replace("%%PANEL%%", json.dumps(root.joinpath("pages/map/30-panel.js").read_text()))
+    score = root.joinpath("pages/map/52-score.js").read_text()
+    (tmp_path / "run.mjs").write_text(js.replace("%%SCORE%%", json.dumps(score)))
+    r = subprocess.run(["node", str(tmp_path / "run.mjs")], capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    got = json.loads(r.stdout)
+    assert got["net"] == [-1, 61, -1, 62]                   # loaded reaches: in the area by its list, with its scores
+    assert got["area"] == [61, 62, 83, 84]                  # the area source: every reach in the list
+    assert got["n"] == 4 and got["nlo"] == 2                # zoomed out: w >= 0.422
+    assert got["line0"] == [[172, -43], [172.001, -43.001], [172.002, -43.002]]
+    assert got["filters"]["score-area"][2] == ["!", ["in", ["get", "t"], ["literal", [7]]]]   # loaded tiles: hidden
+    on = got["visOn"]
+    assert on["score-line"] and on["score-area"] and on["score-area-lo"] and on["score-line-lo"] is False
+    assert got["moved"] == [["score-area-lo", "x"], ["score-area", "x"]]   # over the national overview
+    assert got["count"] == 4
+    assert got["tap"] == {"kind": "reach", "seg": 0, "region": "s"}
+    assert got["off"] == [0, False]
+
+
 # Three rivers of six 250 m reaches: A big and steep, B smaller, C small and flat-sided (core/runs.js ranking test).
 RUNS_RANKING_JS = """
 const legacy = { run_params: { threshold: 0.5 }, default_weights: { gradient: 1, maf: 0.5 },
@@ -383,6 +468,17 @@ const out = {
     .filter((v, i) => i % 6 === 0).map(Math.round),
   features: RF.runs.features(),
 };
+// a partial region (map tiles: has marks the loaded reaches, feature rows packed in zq times zs): the same scores as
+// the rows; a reach not loaded ends a run instead of being bridged as a gap (rf-7e7.1)
+const part = (has) => ({ id: 'r', sections: [], segments: Object.assign({}, S, { has, z: undefined, nf: 2, zs: 0.5,
+  zq: Int8Array.from(S.z.flat().map((v) => v / 0.5)) }) });
+const comp = { params: P({ rankBy: 'comp', featureWeights: { gradient: 1, maf: 0.5 } }), model };
+out.packed = JSON.stringify(Array.from(RF.runs.reachScores(part(new Uint8Array(18).fill(1)), comp)))
+  === JSON.stringify(Array.from(RF.runs.scores(R, comp)));
+const holed = new Uint8Array(18).fill(1); holed[2] = 0;
+const short = { params: P({ minLen: 0.3 }), model };
+out.gap = [RF.runs.find(R, short), RF.runs.find(part(holed), short)]
+  .map((rs) => rs.filter((r) => r.name === 'A').map((r) => r.members).sort((a, b) => a[0] - b[0]));
 console.log(JSON.stringify(out));
 """
 
@@ -409,6 +505,8 @@ def test_runs_follow_the_ranking_in_the_run_params(tmp_path):
     assert got["scoresModel"] is True and got["scoresWsum"] == [100, 100, 65]
     assert got["features"] == [{"id": "gradient", "label": "Gradient", "weight": 1},
                                {"id": "maf", "label": "Flood", "weight": 0.5}]
+    assert got["packed"] is True
+    assert got["gap"] == [[[0, 1, 2, 3, 4, 5]], [[0, 1], [3, 4, 5]]]
 
 
 def test_site_carries_every_credit_and_the_disclaimer(tmp_path):
@@ -860,11 +958,11 @@ def test_rain_map_reads_the_overlay_files(tmp_path):
 # ------------------------------------------------------------------------------------- areas in links (rf-7e7 B)
 LINK_JS = """
 const DATA = %%DATA%%;
-let replaced = [];
+let replaced = [], pushed = [];
 globalThis.document = { getElementById: () => ({ textContent: JSON.stringify(DATA) }) };
 globalThis.location = { hash: %%HASH%% };
 globalThis.history = { state: null, replaceState: (s, t, h) => { replaced.push(h); location.hash = h; },
-  pushState: (s, t, h) => { location.hash = h; } };
+  pushState: (s, t, h) => { pushed.push(h); location.hash = h; } };
 globalThis.window = { addEventListener() {} };
 for (const f of %%FILES%%) (0, eval)(f);
 const RF = window.RF, A = RF.area, out = {};
@@ -899,9 +997,20 @@ RF.state.area = null; out.noArea = RF.link.hash('map');
 RF.setArea(kinds[3]); out.withArea = RF.link.hash('map'); out.event = 0;
 RF.on('area', () => { out.event++; });
 RF.setArea({ kind: 'region', region: 'alpha' }); RF.setArea({ kind: 'region', region: 'nowhere' });
-RF.state.page = 'map'; RF.setArea(kinds[0]); out.replaced = replaced.slice(-1)[0];
+// a new area is a new history entry (Back returns to the one before, whose URL is brought up to date first)
+RF.state.page = 'map'; RF.setArea(kinds[0]); out.replaced = replaced.slice(-1)[0]; out.pushed = pushed.slice();
+// the map moving replaces the entry; the same area again adds none
+RF.link.params.map = () => ({ area: RF.area.param(), at: '172.3,-43.2,10' }); RF.link.update(); RF.setArea(kinds[0]);
+out.moved = [replaced.slice(-1)[0], pushed.length];
+// Back / Forward (popstate) to an entry: its area comes back, and no entry is written
+const n0 = [replaced.length, pushed.length];
+const pop = (h) => RF.emit('link', { link: RF.link.parse(h), page: 'map', source: 'popstate' });
+pop(out.replaced); out.popBack = A.encode(RF.state.area);
+pop(pushed[0]); out.popForward = A.encode(RF.state.area);
+out.written = [replaced.length - n0[0], pushed.length - n0[1]];
+RF.link.params.map = () => ({ area: RF.area.param(), at: '172.1,-43.2,9.5', empty: '', none: null });
 out.escaped = (RF.link.params.x = () => ({ q: 'a&b=c#d e+f' }), RF.link.hash('x'));
-out.roundTrip = A.encode(A.decode(RF.link.parse(out.replaced).q.get('area')));
+out.roundTrip = A.encode(A.decode(RF.link.parse(out.pushed[0]).q.get('area')));
 // a pasted link with another area (or none) on the map replaces the current one; elsewhere it leaves it
 const paste = (h, page) => RF.emit('link', { link: RF.link.parse(h), page, source: 'hashchange' });
 paste('#map?area=region:beta', 'map'); out.pasted = A.encode(RF.state.area);
@@ -948,8 +1057,12 @@ def test_area_links_encode_decode_and_round_trip(tmp_path):
                             ["top", "", [["r", "all"]]], ["info", "", []], ["", "", []]]
     assert got["noArea"] == "#map?at=172.1,-43.2,9.5"
     assert got["withArea"] == "#map?area=region:alpha&at=172.1,-43.2,9.5"
-    assert got["event"] == 3   # a new box, the pasted region, none; not the same area again or an unknown region
-    assert got["replaced"] == "#map?area=box:171.9,-43.5,172.12346,-43.1&at=172.1,-43.2,9.5"
+    assert got["event"] == 5   # new box, Back, Forward, pasted region, none (not the same area or an unknown region)
+    assert got["replaced"] == "#map?area=region:alpha&at=172.1,-43.2,9.5"
+    assert got["pushed"] == ["#map?area=box:171.9,-43.5,172.12346,-43.1&at=172.1,-43.2,9.5"]
+    assert got["moved"] == ["#map?area=box:171.9,-43.5,172.12346,-43.1&at=172.3,-43.2,10", 1]
+    assert got["popBack"] == "region:alpha" and got["popForward"] == "box:171.9,-43.5,172.12346,-43.1"
+    assert got["written"] == [0, 0]
     assert got["escaped"] == "#x?q=a%26b%3Dc%23d%20e%2Bf"
     assert got["roundTrip"] == "box:171.9,-43.5,172.12346,-43.1"
     assert got["pasted"] == "region:beta" and got["info"] == "region:beta" and got["cleared"] is None

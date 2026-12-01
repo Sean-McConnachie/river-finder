@@ -19,8 +19,9 @@ whatever is in view instead of one region at a time. Cut from the region data fi
   every reach, and ``cut``: 1 where the reach's catchment is cut off by the region edge, ``catchment_cut``) for the
   catchment tool, river details, areas (``core/area.js``: whole runs in an area) and "load the tiles of these reaches".
 
-The index also gives each region an approximate ``outline`` (``region_outline``: the cells of about 2 km its reaches
-touch, closed and simplified), drawn when a region is the area the run finder works on.
+The index also gives each region an approximate ``outline`` (``region_outlines``: cells of about 500 m within 2.5 km
+of a reach, each going to the region of the nearest reach, so neighbours part along the line between their rivers;
+closed, grown and simplified by a cell), drawn when a region is the area the run finder works on.
 
 Every reach is in exactly one tile, so tiles never duplicate a reach. Region boxes overlap and their LINZ and road
 files repeat lines there (merged per region), so each tile takes its lines from one region: the one whose box holds the
@@ -45,7 +46,8 @@ TILE_Z = 11                 # slippy-map zoom of the detail tiles: about 15 km a
 OVERVIEW_KM2 = 20.0         # reaches drawn in the national overview: catchment from this area
 OVERVIEW_TOL_M = 40.0       # their simplification (Douglas-Peucker), metres
 FORMAT = "river-finder tiles v1.1"   # v1.1: region outlines (index), cut flags (network)
-OUTLINE_CELL = 0.02         # region outline: grid cell, degrees (about 2 km)
+OUTLINE_CELL = 0.005        # region outline: grid cell, degrees (about 500 m; region_outlines)
+OUTLINE_REACH_KM = 2.5      # ...the land: within this of a reach
 MAGIC = {"tile": b"RFT1", "overview": b"RFO1", "net": b"RFN1"}
 DT = {"i32": "<i4", "u8": "u1", "u16": "<u2", "u16log": "<u2", "u16null": "<u2", "i16": "<i2"}
 Q = 1e-5                    # coordinate step of the packed reaches and the LINZ / road lines, degrees
@@ -447,24 +449,56 @@ def catchment_cut(R: RegionData, data_dir: Path) -> np.ndarray | None:
     return cut
 
 
-def region_outline(R: RegionData, cell: float = OUTLINE_CELL) -> list[list[int]]:
-    """An approximate outline of the land a region's reaches cover: the grid cells (``cell`` degrees) any reach vertex
-    falls in, closed by half a cell, grown and simplified by a third of a cell, holes dropped. Outer rings as
-    ``flat_steps`` of integer steps of Q (largest first); the page draws it as the outline of a region area."""
+def region_outlines(regions: list[RegionData], cell: float = OUTLINE_CELL,
+                    reach_km: float = OUTLINE_REACH_KM) -> dict[str, list[list[int]]]:
+    """Approximate outlines of the land the regions' reaches cover, drawn when a region is the area the run finder works
+    on (bead rf-7e7.1). Grid cells of ``cell`` degrees within ``reach_km`` of a reach vertex (every other vertex) go to
+    the region of the nearest one (longitude scaled by the cosine of 41°), so neighbouring regions part along the line
+    between their rivers instead of overlapping; a region also keeps the cells of its own reaches' middle vertices.
+    Each region's cells are closed by half a cell, then grown by a cell and simplified by a cell (smooth, no spikes,
+    never into its cells), holes dropped. Outer rings as ``flat_steps`` of integer steps of Q (largest first), by region
+    id."""
     import shapely
+    from rasterio import features
+    from rasterio.transform import from_origin
+    from scipy.spatial import cKDTree
 
-    if not R.n:
-        return []
-    ll = R.pts * Q
-    x0, y0 = ll.min(axis=0) - cell
-    ij = np.unique(np.floor((ll - [x0, y0]) / cell).astype(np.int64), axis=0)
-    boxes = shapely.box(x0 + ij[:, 0] * cell, y0 + ij[:, 1] * cell, x0 + (ij[:, 0] + 1) * cell,
-                        y0 + (ij[:, 1] + 1) * cell)
-    g = shapely.union_all(boxes).buffer(cell / 2, join_style="mitre").buffer(-cell / 2, join_style="mitre")
-    g = g.buffer(cell / 3, join_style="mitre").simplify(cell / 3)   # simplified outside the cells, never into them
-    polys = [p for p in getattr(g, "geoms", [g]) if p.geom_type == "Polygon" and p.area >= 4 * cell * cell]
-    polys.sort(key=lambda p: -p.area)
-    return [flat_steps(np.round(np.asarray(p.exterior.coords) / Q).astype(np.int64)) for p in polys]
+    regions = [R for R in regions if R.n]
+    if not regions:
+        return {}
+    k0 = math.cos(math.radians(41.0))
+    pts = [R.pts[::2] * Q for R in regions]
+    lab_of = np.concatenate([np.full(len(p), i, np.int16) for i, p in enumerate(pts)])
+    pts = np.concatenate(pts)
+    tree = cKDTree(np.column_stack([pts[:, 0] * k0, pts[:, 1]]))
+    w, s = pts.min(axis=0) - 2 * cell - reach_km / 111.0
+    e, n = pts.max(axis=0) + 2 * cell + reach_km / 111.0
+    nx, ny = int(math.ceil((e - w) / cell)), int(math.ceil((n - s) / cell))
+    xs = w + (np.arange(nx) + 0.5) * cell
+    ys = n - (np.arange(ny) + 0.5) * cell                       # row 0 at the north edge
+    lab = np.full((ny, nx), -1, np.int16)
+    for r0 in range(0, ny, 256):
+        yy, xx = np.meshgrid(ys[r0:r0 + 256], xs, indexing="ij")
+        dist, j = tree.query(np.column_stack([xx.ravel() * k0, yy.ravel()]), distance_upper_bound=reach_km / 111.0)
+        near = np.isfinite(dist)
+        out = np.full(len(dist), -1, np.int16)
+        out[near] = lab_of[j[near]]
+        lab[r0:r0 + 256] = out.reshape(yy.shape)
+    tr = from_origin(w, n, cell, cell)
+    result = {}
+    for i, R in enumerate(regions):
+        m = (lab == i).astype(np.uint8)
+        q = np.clip(np.floor((R.mid[:, 0] - w) / cell).astype(np.int64), 0, nx - 1)
+        r = np.clip(np.floor((n - R.mid[:, 1]) / cell).astype(np.int64), 0, ny - 1)
+        m[r, q] = 1
+        polys = [shapely.Polygon(g["coordinates"][0]) for g, v in features.shapes(m, mask=m.astype(bool), transform=tr)
+                 if v == 1]
+        g = shapely.union_all(polys).buffer(cell / 2, join_style="mitre").buffer(-cell / 2, join_style="mitre")
+        g = g.buffer(cell, join_style="bevel").simplify(cell)   # smooth, outside the cells, never into them
+        out = [p for p in getattr(g, "geoms", [g]) if p.geom_type == "Polygon" and p.area >= 4 * cell * cell]
+        out.sort(key=lambda p: -p.area)
+        result[R.id] = [flat_steps(np.round(np.asarray(p.exterior.coords) / Q).astype(np.int64)) for p in out]
+    return result
 
 
 def _decode_area(path: Path, w: int, h: int) -> np.ndarray | None:
@@ -788,6 +822,7 @@ def build(data_dir: Path, out_dir: Path | None = None, z: int = TILE_Z, overview
                 keep_f.append(p)
         falls[R.id] = keep_f
     falls = {rid: [p for p in F if p is not None] for rid, F in falls.items()}
+    outlines = region_outlines([regions[k] for k in sorted(regions)])
     region_meta = []
     for k, e in enumerate(entries):
         R = regions.get(k)
@@ -795,7 +830,7 @@ def build(data_dir: Path, out_dir: Path | None = None, z: int = TILE_Z, overview
         si = m.get("segInfo", {})
         region_meta.append({"id": e["id"], "title": e["title"], "group": e.get("group"), "bounds": e["bounds"],
                             "n": R.n if R else 0, "tiled": R is not None,
-                            "outline": region_outline(R) if R else [],
+                            "outline": outlines.get(R.id, []) if R else [],
                             **{kk: m[kk] for kk in ("merc", "width", "height", "pixel_m", "code", "hillshade", "area",
                                                      "trunc", "catch", "description") if kk in m},
                             "rivers": si.get("rivers", []), "listed": si.get("listed", []),

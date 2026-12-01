@@ -103,8 +103,9 @@
   RF.page("map", {
     title: "Map",
     mount(pageEl) {
-      // the link the page opened with: #map/<region id> (older links) zooms to the region, at= sets the view
-      const L = RF.link.start;
+      // the link the map opens with (the page's first link, or a map entry reached with Back / Forward before the map was
+      // shown): #map/<region id> (older links) zooms to the region, at= sets the view
+      const L = RF.link.parse();
       if (L.page === "map") {
         if (/^[a-z0-9-]+$/i.test(L.path) && RF.data.entry(L.path)) hashRegion = L.path;
         linkAt = M.tiled ? parseAt(L.q.get("at")) : null;
@@ -139,9 +140,9 @@
     hide() {},
   });
 
-  // a pasted or edited link (same page): go to its view
-  RF.on("link", ({ link, page, source }) => {
-    if (page !== "map" || source !== "hashchange" || !M.ready || !M.tiled) return;
+  // a pasted or edited link, or Back / Forward (a new area is a history entry: core/area.js): go to its view
+  RF.on("link", ({ link, page }) => {
+    if (page !== "map" || !M.ready || !M.tiled) return;
     const at = parseAt(link.q.get("at"));
     if (at) { const c = M.map.getCenter(); if (Math.abs(c.lng - at.center[0]) > 1e-4 || Math.abs(c.lat - at.center[1]) > 1e-4 || Math.abs(M.map.getZoom() - at.zoom) > 0.01) M.map.jumpTo(at); }
     else if (link.path && RF.data.entry(link.path)) M.fitRegion(RF.data.entry(link.path));
