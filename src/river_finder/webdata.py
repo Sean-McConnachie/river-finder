@@ -48,9 +48,12 @@ RESEARCH = REPO_ROOT / "labels" / "guide_research.json"
 
 
 def source_group(s: Section) -> str:
-    """riverguide | packrafting | local | other: the Known-rivers layer's "by source" groups."""
-    p = str((s.extra or {}).get("primary_source") or "").lower()
-    if not s.extra:
+    """riverguide | packrafting | local | other: the Known-rivers layer's "by source" groups. A known_runs.toml entry is
+    "local" also when its ``extra`` holds the file's own keys (``put_in_river`` ..., ``coords``): only a research
+    record (``research.load_research``: ``id``, ``primary_source``, ``region_raw``) is grouped by its source."""
+    ex = s.extra or {}
+    p = str(ex.get("primary_source") or "").lower()
+    if not {"id", "primary_source", "region_raw"} & set(ex):
         return "local"
     if "riverguide" in p:
         return "riverguide"

@@ -109,6 +109,8 @@ def test_section_record_shapes_a_research_section():
     assert rec["links"] == [{"t": "NZ RiverGuide", "u": "https://www.riverguide.co.nz/x"}] and rec["m"] == [3, 4]
     local = Section(region="kaimai", river="Tuakopae Stream", status="runnable", source="Sean: top run")
     assert source_group(local) == "local" and section_record(local, [1], "name")["desc"] == "Sean: top run"
+    local.extra = {"take_out_river": "Kaukaumoutiti Stream", "coords": "inferred"}   # known_runs.toml's own keys
+    assert source_group(local) == "local" and section_record(local, [1], "name")["desc"] == "Sean: top run"
 
 
 def test_area_code_covers_every_land_cell():

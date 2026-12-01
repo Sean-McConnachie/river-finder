@@ -7,7 +7,7 @@ Desk research for two beads that asked for a human check:
   It also asks for two data checks: the Roaring Lion and the Waiapu.
 - **rf-zmy.6**: put-ins, take-outs and grades that "only Sean knows", and the 13 no-go spots without a place.
 
-No label or code file was changed. Proposed labels are in the session scratchpad:
+No label or code file was changed in this pass; the labels were applied on 2026-12-01 (see "Applied" at the end). Proposed labels are in the session scratchpad:
 `proposed_labels.toml` (4 runs) and `proposed_not_runnable.toml` (4 spots). Their content is repeated below.
 
 ## Method and limits
@@ -181,7 +181,7 @@ source names a place.
 Connection reset by peer` during the TLS handshake, the same block as before. The host is on the environment's
 allow-list, but the connection is reset, so the fix lies outside this session. I gave up as instructed.
 
-## Proposed labels (not applied)
+## Proposed labels (applied 2026-12-01, see below)
 
 `proposed_labels.toml` (scratchpad `…/scratchpad/leads/`). Each entry parses with `labels.load_sections` and
 places put-in to take-out with `models.map_section`:
@@ -200,7 +200,7 @@ places put-in to take-out with `models.map_section`:
 Not proposed, though documented: the Otoko (no extent), and the I/II packraft rivers (below grade 2): Dart,
 Moeraki, Poulter, Pyke and Clarke. Siberia is I+/III−, but its ends are unclear.
 
-## Fixes to `guide_research.json` found on the way (not made)
+## Fixes to `guide_research.json` found on the way (made 2026-12-01, but the Mohaka)
 
 - **Ngamuwahine Bridge to McLaren Falls** (riverguide:…6682c): add `put_in_river = "Ngamuwahine River"`, or move
   the put-in to the SH29 Ngamuwahine bridge. Today the put-in snaps to REC2's upper "Mangakarengorengo" (the Te
@@ -228,3 +228,32 @@ Moeraki, Poulter, Pyke and Clarke. Siberia is I+/III−, but its ends are unclea
 9. **OSM portages**: run `river-finder nogo build` from a machine that can reach Overpass.
 10. **Whether I/II packraft rivers should count** as positives. If they do, Dart, Poulter, Moeraki, Pyke and the
     lower Clarke can be added from the same pages.
+
+## Applied (2026-12-01)
+
+`labels/known_runs.toml`: the Tuakopae, Mangakahia and Mangakarengorengo entries replaced (each keeps its original
+note, then the guide, then "extent from the public guide, 2026-12-01; revert if Sean's run is a different section"),
+the Mikonui added; the Waima alternative and `proposed_not_runnable.toml` not applied. Two differences from the
+proposal: the Mangakarengorengo has **no** `take_out_river = "Wairoa River"` (that reach, with McLaren Falls, is the
+first reach of the Wairoa section, a training river, so the held-out test river would drop out of the guides-v1
+evaluation), and the Mangakahia has `coords = "inferred"` (the take-out's map sheet is assumed).
+`labels/guide_research.json` (data_notes "leads-check"): the "Ngamuwahine Bridge to McLaren Falls" put-in snaps to the
+Ngamuwahine (`put_in_river`), the Mangakahia Gorge take-out is the decoded grid reference, the Waima take-out the Katui
+Rd bridge.
+
+On the national 1 m table (put-in to take-out; km and drop along the network):
+
+| section | reaches | km (guide) | drop, m/km (guide) | before |
+|---|---|---|---|---|
+| Tuakopae Stream (known_runs, 4+) | 23 | 5.79 (5.5) | 210 m, 36 (80) | name rule, 11 reaches, 2.75 km |
+| Mangakarengorengo River (known_runs, 3, held out) | 15 | 3.54 (3) | 57 m, 16 | name rule, 12 reaches, 2.71 km |
+| Mangakahia River (known_runs, 3+) | 33 | 8.19 (8) | 121 m, 15 (15) | name rule, 59 reaches, 14.33 km |
+| Mikonui River (known_runs, 2) | 71 | 16.89 (–) | 102 m, 6 | new |
+| Ngamuwahine Bridge to McLaren Falls (research, 3) | 22 | 5.21 (3) | 78 m, 15 | 21 reaches, 5.0 km on the Te Ahuru |
+| Mangakahia Gorge (research, 3+) | 33 | 8.19 (8) | 121 m, 15 (15) | 34 reaches, 8.51 km |
+| Waima, To Donnellys Crossing (research, 4+) | 36 | 8.73 (6) | 199 m, 23 | 40 reaches, 9.76 km |
+
+The McLaren record keeps the guide's own put-in up the Ngamuwahine dirt road (the entry text's put-in; the guide's
+3 km is from the SH29 bridge), so its first 1.98 km are the Ngamuwahine record's reaches; the Waima's published put-in
+is 0.4 km above the road end. The refresh (`nz1m finish`) and the metric changes are in
+[`nz1m-finish.md`](../nz1m-finish.md) ("Labels from the leads check").

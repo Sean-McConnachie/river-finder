@@ -323,6 +323,35 @@ compare sections`: 84 min, peak 5.7 GB (`ml`; `viewer` 21.6 min, `cv` 15.9 min, 
 - The site (`web build`, no key) and the rain inputs (`rain-inputs/`, 41.7 MB, 1,237,584 rows) were rebuilt. Publish
   the two together, as in "The switch" above (rain-inputs step 3).
 
+## Labels from the leads check (rf-zmy.6, rf-eeu, 2026-12-01)
+
+The label changes of [`audits/leads-check-2026-11.md`](audits/leads-check-2026-11.md) ("Applied"): Tuakopae,
+Mangakahia and Mangakarengorengo placed from the public guides, the Mikonui added, three `guide_research.json` records
+re-placed. `nogo build` first (its stretches came out the same; only the version date moved), then the steps that
+read the labels: `--steps viewer external lidar ml cv v5 v6 evaluate scores web sections --web-only sections nogo`.
+`external` and `ml` do not read labels but must run after `viewer` (`cv` needs `ml`, `ml` needs `external`); `rain`
+does not read them and was left out (it is "not done" in `finish.json` until `--steps rain`; its inputs did not
+change). A container restart stopped the first run in `cv`; it was resumed from `cv`. Times: viewer 28.0 min, external
+12.6, cv 20.9, evaluate 2.4, scores 1.1, web 3.0 (and 2.3 again for the source-group fix below), lidar, ml and
+sections under 0.5 each; peak 5.3 GB (`ml`); disk in place (2.3 GB free throughout).
+
+- **Changed files**: the packed reaches and region files of Bay of Plenty, Northland and West Coast (`sta`, `gr`,
+  `lho`); their `_sections.json` and score files (only the bit-2 "guide section" flags: 8, 43 and 71 reaches; the
+  percentiles are byte-identical); every `_nogo.json` (the version date); 8 viewport tiles; the ML page. Every other
+  viewer file, `external.pkl` and the images are byte-identical. v5, v6, their boosters and `baseline-flow-1m` are
+  frozen (byte-identical).
+- **CV labels**: 14,664 -> 14,684 positive reaches, 199 rivers (the Mikonui joins; the Ngamuwahine and the
+  Mangakarengorengo become one river: the McLaren record now covers the Ngamuwahine section). `gbm_xsec_geo2` (v6's
+  recipe): auc 0.9647 -> 0.9644, style-matched 0.9482 -> 0.9488, style x size 0.8510 -> 0.8535, top-10 % 0.914 ->
+  0.911; every recipe within 0.003 auc.
+- **Evaluations** (guides-v1, any coordinates): 49 -> 48 test rivers (the same merge), 4,373 -> 4,326 test reaches
+  (the Mangakahia 72 -> 33). v6: auc 0.9757 and style-matched 0.9659 unchanged, size-matched 0.9008 -> 0.9003, style x
+  size 0.9019 -> 0.9015; v5 within 0.001. With sourced coordinates the Tuakopae test river goes from 11 to 23 reaches.
+- **Sections audit**: 347 sections (the Mikonui is new): 250 same, 80 changed, 16 moved, 1 new.
+- **Source group fix** (`webdata.source_group`): a known_runs.toml entry with `coords` or a `*_river` key was drawn as
+  "Other guides and reports" with no description, because those keys land in `Section.extra`; it is "Local knowledge"
+  again (only a research record, with `id`, `primary_source` or `region_raw`, is grouped by its source).
+
 ## Retired later (the 5 m outputs are gone; the code paths are still there)
 
 - The per-region 5 m pipeline: `river-finder run | score | xsec <region>`, `validate.py`, `export.py`,
