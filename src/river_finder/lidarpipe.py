@@ -275,11 +275,13 @@ class _Handles(threading.local):
         self.env = None
 
 
-def window_reader(gdal_env: dict | None = None, tries: int = 3):
+def window_reader(gdal_env: dict | None = None, tries: int = 6):
     """``read(job) -> (z, box_row0, box_col0)`` for the jobs of ``sheet_windows``: one rasterio handle per thread and
     sheet, ``z`` float32 with NaN for nodata. A failed read is retried ``tries`` times (GDAL retries HTTP errors
-    itself; this catches dropped connections). A request that hangs fails after 60 s (``GDAL_HTTP_TIMEOUT``; one
-    read of the rf-lxa.6 test tile waited 115 s without it)."""
+    itself; this catches dropped connections and truncated reads) after 5, 10, 20, 40 and 60 s: in the national
+    rebuild of 2026-12-01 four tiles failed after 30-100 min on "got N bytes, expected M" reads that the old three
+    tries 2 and 4 s apart did not outlast. A request that hangs fails after 60 s (``GDAL_HTTP_TIMEOUT``; one read of
+    the rf-lxa.6 test tile waited 115 s without it)."""
     import rasterio
     from rasterio.windows import Window
 
@@ -306,7 +308,7 @@ def window_reader(gdal_env: dict | None = None, tries: int = 3):
                 tl.ds.pop(href, None)
                 if k == tries - 1:
                     raise
-                time.sleep(2.0 * (k + 1))
+                time.sleep(min(60.0, 5.0 * 2 ** k))
         z[z <= NODATA_Z + 1] = np.nan
         return z, br, bc
 
