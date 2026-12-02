@@ -124,7 +124,7 @@ and memory are the older ones. `q24y33` was run again after the sea fix (below);
 - **About 6 minutes and 7.5 GB per full tile.** The peak is below the ~10 GB limit, so the 32 km tile fits; no smaller
   tile is needed. The peak comes when the filled and raw 2 m DEMs, the codes, the directions and the uint32 counts
   are in memory together (accumulate), or when the hole labels and the sea or Lake Rotorua masks are (lakes).
-  Disk written: only the outputs (no transient files).
+  Disk written: the outputs, and the raw 2 m DEM while it waits (below; deleted when the tile ends).
 - **Routing is half the time** (157-170 s of priority flood, single-threaded, as rf-lxa.2 measured: ~0.47 us per
   cell). Lake Rotorua's 60 M flat cells add only ~8 s (flats 19 s).
 - **The stream** (rf-lxa.7): with the 2 x 2 block mean computed inside the 32 reader threads, the whole 38 km box
@@ -135,6 +135,16 @@ and memory are the older ones. `q24y33` was run again after the sea fix (below);
 - Two memory fixes after the first tile: the cyclic garbage collector freed 3 GB of arrays (filled DEM, directions,
   reach raster) only at the end, and the reader threads' heaps kept ~2 GB. `nz1m.trim` (gc + `malloc_trim`) after
   the big frees brought the peak from 8.0 to 7.5 GB and the 1 m pass from 8.0 to 4.9 GB.
+- **Under the 6 GB cap** (AGENTS.md rule 9, from 2026-12-02; the rebuild runs with `MemoryMax=6G`,
+  `MemoryHigh=5900M`, `MemorySwapMax=2560M`) a full tile took ~35 min instead of ~23 min. The 2 m pass, with
+  6.7 GB of grids, ran in swap: 280-600 s instead of 30-50 s. Two changes (rf-488) brought `q22y32` from 2322 to
+  1689 s under the same cap, with every output file identical:
+  - `_pass2m` takes the reach cells as the `body_cells` pairs, not the int32 reach raster of `seg_of_cell`. Its own
+    int32 target grid holds `-3 - row` on reach cells (`seg_at` reads it back for the lake outlets), so the pass
+    holds 1.4 GB less. pass2m went from 602 to 87 s.
+  - The raw 2 m DEM waits on disk from the end of grids10 to the 1 m pass (`<tile>/_spill_zraw.npy`, written in
+    64 MB pieces that leave the page cache, deleted after it is read back; `run_tile` also deletes it when a tile
+    fails). Route, accumulate, reaches and pass2m hold 1.4 GB less (route peak 5.3 -> 3.75 GB).
 
 ### National estimate
 
@@ -148,7 +158,7 @@ disk per km2 of land, plus 20 s per tile that does not scale):
 | time on this machine, one tile at a time | **~26 h** (routing ~13 h, 1 m pass ~5 h, 2 m pass ~2.4 h, stream ~1.5 h) |
 | peak memory | **~7.5 GB** (box sized: the same on every tile; Rotorua-sized lakes add little) |
 | kept outputs | **~12 GB** (sections ~6.2 GB, area code ~2 GB, HAND ~1.2 GB, reach lines ~1.3 GB) |
-| transient disk | none |
+| transient disk | 1.4 GB per running tile (the raw 2 m DEM, rf-488) |
 
 That is about 1.7x the earlier ~15 h, mostly the single-threaded flood on more tiles. Two tiles at a time would need
 ~15 GB, which this 15 GB machine does not have; a 32 GB machine could run three or four at once (~7-9 h).

@@ -119,9 +119,12 @@ def test_reaches_cut_on_smoothed_length_and_local_areas():
     d2 = P.route_lean(zf, 2.0)
     assert np.array_equal(d2, d)
     z10 = np.zeros((80, 40), np.uint8)
-    out = N._pass2m(d, zf, soc, keep, np.full(d.shape, 100, np.uint8), z10, z10, z10, 5,
+    out = N._pass2m(d, zf, *N.body_cells(links, R), keep, np.full(d.shape, 100, np.uint8), z10, z10, z10, 5,
                     np.asarray(N.HAND_TH), len(R), lc10, h10)
     assert np.allclose(out[0] * 4e-6, ref)
+    # the returned grid gives each reach cell its reach (rf-488: it replaces the seg_of_cell raster)
+    allc = np.arange(d.size)
+    assert np.array_equal(N.seg_at(out[10], allc), soc.ravel())
     # brute force HAND <= 5 m for a few reaches
     off = P.offsets(d.shape[1])
     df, sf, zz = d.ravel(), soc.ravel(), zf.ravel()
@@ -526,3 +529,16 @@ def test_tile_with_no_reach_in_the_box_writes_empty_outputs(tmp_path):
     assert info["done"] and info["reaches_box"] == 0 and info["stations"] == 0
     assert len(pyogrio.read_dataframe(od / "segments_core.gpkg")) == 0
     assert feather.read_table(od / "profiles.arrow").num_rows == 0
+
+
+def test_raw_dem_spill_round_trip_and_cleanup(synth_tile, tmp_path):
+    """rf-488: the raw DEM waits on disk from grids10 to the 1 m pass. It comes back bit for bit, and a finished tile
+    leaves no spill file."""
+    od, _, _ = synth_tile
+    assert not (od / N.SPILL).exists()
+    a = np.random.default_rng(0).normal(0, 100, (37, 53)).astype(np.float32)
+    a[3, 4] = np.nan
+    p = tmp_path / N.SPILL
+    N.spill(p, a, chunk=256)                            # several pieces
+    b = N.unspill(p)
+    assert b.dtype == a.dtype and b.shape == a.shape and np.array_equal(a, b, equal_nan=True) and not p.exists()

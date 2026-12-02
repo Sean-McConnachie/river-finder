@@ -197,6 +197,34 @@ def trim() -> None:
         pass
 
 
+SPILL = "_spill_zraw.npy"   # the raw 2 m DEM while it waits on disk in the tile folder (rf-488); deleted after use
+
+
+def spill(path: Path, a: np.ndarray, chunk: int = 1 << 26) -> None:
+    """Write ``a`` to ``path`` (.npy) in 64 MB pieces, each flushed to disk and dropped from the page cache, so the
+    copy never holds the job's memory. Under the 6 GB cap (AGENTS.md rule 9) the raw DEM, which route, accumulate,
+    reaches and the 2 m pass never read, otherwise goes to swap and slows those steps (rf-488)."""
+    from numpy.lib import format as npf
+
+    a = np.ascontiguousarray(a)
+    flat = a.reshape(-1)
+    step = max(1, chunk // a.itemsize)
+    with open(path, "wb") as f:
+        npf.write_array_header_1_0(f, npf.header_data_from_array_1_0(a))
+        for i in range(0, flat.size, step):
+            f.write(flat[i:i + step].data)
+            f.flush()
+            os.fsync(f.fileno())
+            os.posix_fadvise(f.fileno(), 0, 0, os.POSIX_FADV_DONTNEED)
+
+
+def unspill(path: Path) -> np.ndarray:
+    """The array ``spill`` wrote, read back into memory; the file is deleted (and with it its page cache)."""
+    a = np.load(path)
+    path.unlink()
+    return a
+
+
 def _written() -> int:
     try:
         with open("/proc/self/io") as f:
@@ -620,21 +648,27 @@ def _area10(cnt, f):
 
 
 @njit(cache=True)
-def _pass2m(d, zf, soc, keep, wc, flat10, hard10, lakew10, f10, hand_th, nseg, lc10, hand10):
+def _pass2m(d, zf, rc, rs, keep, wc, flat10, hard10, lakew10, f10, hand_th, nseg, lc10, hand10):
     """The 2 m pass: each cell's first reach cell downstream (path compression), then per kept reach the local sums
     and HAND counts, and the 10 m local-catchment (reach row, -1) and HAND (0.25 m steps, 255 = higher or none)
-    values at the 10 m cell centres. Returns (n, zsum, zmax, nlidar, nlake, nflat, nhard, hand counts, cells with no
-    reach, cells of reaches not kept)."""
+    values at the 10 m cell centres. The reach cells come as ``reach_cells`` gives them (cell ``rc[j]`` is in reach
+    row ``rs[j]``; a later pair wins, as in ``seg_of_cell``). Returns (n, zsum, zmax, nlidar, nlake, nflat, nhard, hand
+    counts, cells with no reach, cells of reaches not kept, tgt).
+
+    One int32 grid ``tgt`` holds both the reach of each reach cell (``-3 - row``) and the result for every other
+    cell (its first reach cell downstream, or -1: none), so the pass needs no full-size reach raster: 1.4 GB less on
+    a 32 km tile (rf-488). ``tgt`` is returned for the lake outlets (``seg_at``)."""
     nr, nc = d.shape
     n = nr * nc
     df = d.ravel()
     zz = zf.ravel()
-    sc = soc.ravel()
     wf = wc.ravel()
     off = np.empty(8, np.int64)
     for k in range(8):
         off[k] = DR[k] * nc + DC[k]
     tgt = np.full(n, -2, np.int32)
+    for j in range(len(rc)):
+        tgt[rc[j]] = -3 - rs[j]
     cap = 4096
     stack = np.empty(cap, np.int64)
     for i in range(n):
@@ -642,7 +676,7 @@ def _pass2m(d, zf, soc, keep, wc, flat10, hard10, lakew10, f10, hand_th, nseg, l
             continue
         v = i
         k = 0
-        while tgt[v] == -2 and sc[v] < 0 and df[v] < 8:
+        while tgt[v] == -2 and df[v] < 8:
             if k == cap:
                 cap *= 2
                 st2 = np.empty(cap, np.int64)
@@ -651,13 +685,13 @@ def _pass2m(d, zf, soc, keep, wc, flat10, hard10, lakew10, f10, hand_th, nseg, l
             stack[k] = v
             k += 1
             v = v + off[df[v]]
-        if sc[v] >= 0:
+        if tgt[v] <= -3:
             t = v
         elif tgt[v] != -2:
             t = tgt[v]
         else:
             t = -1
-        tgt[v] = t
+            tgt[v] = -1
         for j in range(k):
             tgt[stack[j]] = t
     nth = len(hand_th)
@@ -681,7 +715,13 @@ def _pass2m(d, zf, soc, keep, wc, flat10, hard10, lakew10, f10, hand_th, nseg, l
         R = r // f10
         C = c // f10
         t = tgt[i]
-        s = sc[t] if t >= 0 else -1
+        if t <= -3:
+            s = -3 - t
+            t = i
+        elif t >= 0:
+            s = -3 - tgt[t]
+        else:
+            s = -1
         if r % f10 == half and c % f10 == half and R < R10 and C < C10:
             lc10[R, C] = s if (s >= 0 and keep[s]) else -1
             if t >= 0:
@@ -712,7 +752,7 @@ def _pass2m(d, zf, soc, keep, wc, flat10, hard10, lakew10, f10, hand_th, nseg, l
         for q in range(nth):
             if h <= hand_th[q]:
                 hc[s, q] += 1
-    return cnt, zsum, zmax, nlid, nlake, nflat, nhard, hc, lost, other
+    return cnt, zsum, zmax, nlid, nlake, nflat, nhard, hc, lost, other, tgt
 
 
 @njit(cache=True)
@@ -1394,7 +1434,8 @@ def build_reaches(d, cnt, ext_c, ext_v, tf, core, min_area_km2: float = MIN_AREA
 
 def seg_of_cell(shape, links, R: pd.DataFrame) -> np.ndarray:
     """int32 raster of the reach row whose body holds each channel cell (all its cells but the bottom one; -1 off
-    the network), as ``lidarpipe._seg_of_cell``."""
+    the network), as ``lidarpipe._seg_of_cell``. The tile job does not build it (rf-488): ``_pass2m`` takes the
+    ``body_cells`` pairs, in the same order, so a cell in two bodies gets the same (later) reach."""
     soc = np.full(shape, -1, np.int32)
     flat = soc.ravel()
     a, b, li = R["a"].to_numpy(), R["b"].to_numpy(), R["link"].to_numpy()
@@ -1402,6 +1443,12 @@ def seg_of_cell(shape, links, R: pd.DataFrame) -> np.ndarray:
         p = links[li[k]]["path"]
         flat[p[a[k]:b[k]] if b[k] > a[k] else p[a[k]:a[k] + 1]] = k
     return soc
+
+
+def seg_at(tgt: np.ndarray, cells: np.ndarray) -> np.ndarray:
+    """The reach row of each cell from the ``tgt`` grid ``_pass2m`` returns (-1: no reach cell)."""
+    v = tgt.ravel()[cells]
+    return np.where(v <= -3, -3 - v, -1)
 
 
 def body_cells(links, R: pd.DataFrame) -> tuple[np.ndarray, np.ndarray]:
@@ -1512,6 +1559,7 @@ def process(tile: Tile32, src, dem8, rec2, geology, od: Path, threads: int = 32,
     cr0, cc0 = int(round((box[3] - core[3]) / CELL)), int(round((core[0] - box[0]) / CELL))
     ch, cw = int(round((core[3] - core[1]) / CELL)), int(round((core[2] - core[0]) / CELL))
     od.mkdir(parents=True, exist_ok=True)
+    (od / SPILL).unlink(missing_ok=True)
     meter = Meter(log)
     t0 = time.time()
     info: dict = {"tile": tile.id, "build": BUILD, "box": list(box), "core": list(core), "cell_m": CELL,
@@ -1598,6 +1646,11 @@ def process(tile: Tile32, src, dem8, rec2, geology, od: Path, threads: int = 32,
         hs24 = np.where(hs8[:m3, :m3].reshape(m3 // 3, 3, m3 // 3, 3).max(axis=(1, 3)) > 0, np.clip(hs24, 1, 255), 0)
         hs24 = hs24.astype(np.uint8)
         del z8m, hs8
+        # the raw DEM to disk until the gorge depth and the 1 m pass (rf-488: 1.4 GB less from route to pass2m)
+        zpath = od / SPILL
+        spill(zpath, zraw)
+        del zraw
+        trim()
 
     # 5. route
     with meter.step("route"):
@@ -1675,11 +1728,12 @@ def process(tile: Tile32, src, dem8, rec2, geology, od: Path, threads: int = 32,
 
     # 7. the 2 m pass: local catchments, local sums, HAND; 10 m rasters
     with meter.step("pass2m"):
-        soc = seg_of_cell(d.shape, links, R)
+        bc_, br_ = body_cells(links, R)
         lc10 = np.full((H // F10, W // F10), -1, np.int32)
         hand10 = np.full((H // F10, W // F10), 255, np.uint8)
-        n_, zsum, zmax, nlid, nlake, nflat, nhard, hc, lost, other = _pass2m(
-            d, z, soc, inr, wc, flat10, hard10, lakew10, F10, np.asarray(HAND_TH, np.float64), nseg, lc10, hand10)
+        n_, zsum, zmax, nlid, nlake, nflat, nhard, hc, lost, other, tgt = _pass2m(
+            d, z, bc_, br_, inr, wc, flat10, hard10, lakew10, F10, np.asarray(HAND_TH, np.float64), nseg, lc10,
+            hand10)
         ca = CELL * CELL / 1e6
         R["local_km2"] = n_ * ca
         with np.errstate(invalid="ignore", divide="ignore"):
@@ -1694,21 +1748,21 @@ def process(tile: Tile32, src, dem8, rec2, geology, od: Path, threads: int = 32,
             R[name] = wq
         info["lost_km2"], info["halo_owned_km2"] = round(lost * ca, 3), round(other * ca, 3)
         # lake outlet reaches
-        socf = soc.ravel()
         for lk in lakes:
             if "outlet_cell" not in lk:
                 continue
             path = _walk(d, lk.pop("outlet_cell"), d.size)
-            hit = socf[path]
+            hit = seg_at(tgt, path)
             k = int(np.argmax(hit >= 0)) if (hit >= 0).any() else -1
             sid = int(hit[k]) if k >= 0 else -1
             lk.update(outlet_seg=sid, outlet_gid=int(R.at[sid, "gid"]) if sid >= 0 and inr[sid] else -1,
                       outlet_in_core=bool(sid >= 0 and inr[sid]))
-        del soc, socf
+        del tgt
         # gorge depth: mean over the reach body of the highest ground within +-150 m minus the channel cell
-        bc_, br_ = body_cells(links, R)
         rr, cc = np.divmod(bc_, W)
-        gd = zmax150[rr // F10, cc // F10] - zraw.ravel()[bc_]
+        zr = np.load(zpath, mmap_mode="r")
+        gd = zmax150[rr // F10, cc // F10] - zr.reshape(-1)[bc_]
+        del zr
         ok = np.isfinite(gd) & (gd > -1e8)
         R["gorge_depth_m"] = np.bincount(br_[ok], weights=gd[ok], minlength=nseg) / np.maximum(
             np.bincount(br_[ok], minlength=nseg), 1)
@@ -1734,6 +1788,7 @@ def process(tile: Tile32, src, dem8, rec2, geology, od: Path, threads: int = 32,
         trim()
     # 8. the 1 m pass
     with meter.step("extract1m"):
+        zraw = unspill(zpath)
         res1 = extract_1m(tile.id, src, links, R, zraw, wc, lake10, lakew10, seamd, box, tf, threads, log, pool)
     pool.shutdown()
     del zraw
@@ -2083,7 +2138,11 @@ def run_tile(tid: str, root: Path | None = None, threads: int = 32, force: bool 
     rec2 = rec2_near(t.box)
     geo = geology_near(t.box)
     lake_table = read_lake_table(t.box, root)
-    return process(t, src, lambda: fetch_dem8(t.box), rec2, geo, od, threads=threads, log=log, lake_table=lake_table)
+    try:
+        return process(t, src, lambda: fetch_dem8(t.box), rec2, geo, od, threads=threads, log=log,
+                       lake_table=lake_table)
+    finally:
+        (od / SPILL).unlink(missing_ok=True)       # a failed tile leaves no 1.4 GB spill file
 
 
 def read_lake_table(box, root: Path | None = None) -> list | None:
