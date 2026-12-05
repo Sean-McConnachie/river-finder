@@ -1,0 +1,856 @@
+{
+ "schema": 1,
+ "format": "river-finder live rain v1.1",
+ "generated": "2026-12-05T12:08:52Z",
+ "now": "2026-12-05 12:00Z",
+ "windows": [
+  1,
+  3,
+  6,
+  12,
+  24
+ ],
+ "observed": {
+  "products": [
+   "ECMWF_OBS"
+  ],
+  "sources": [
+   "openmeteo-s3"
+  ],
+  "runs": [
+   "2026-12-04 12:00Z",
+   "2026-12-04 18:00Z",
+   "2026-12-05 00:00Z",
+   "2026-12-05 06:00Z"
+  ],
+  "family": "ecmwf",
+  "scaled": false,
+  "scale": "raw",
+  "windows": {
+   "1": {
+    "start": "2026-12-05 11:00Z",
+    "end": "2026-12-05 12:00Z",
+    "hours_with_data": 1,
+    "missing_hours": [],
+    "products": {
+     "ECMWF_OBS": 1
+    },
+    "runs": [
+     "2026-12-05 06:00Z"
+    ],
+    "leads": [
+     6,
+     6
+    ],
+    "reaches_incomplete": 0
+   },
+   "3": {
+    "start": "2026-12-05 09:00Z",
+    "end": "2026-12-05 12:00Z",
+    "hours_with_data": 3,
+    "missing_hours": [],
+    "products": {
+     "ECMWF_OBS": 3
+    },
+    "runs": [
+     "2026-12-05 06:00Z"
+    ],
+    "leads": [
+     4,
+     6
+    ],
+    "reaches_incomplete": 0
+   },
+   "6": {
+    "start": "2026-12-05 06:00Z",
+    "end": "2026-12-05 12:00Z",
+    "hours_with_data": 6,
+    "missing_hours": [],
+    "products": {
+     "ECMWF_OBS": 6
+    },
+    "runs": [
+     "2026-12-05 06:00Z"
+    ],
+    "leads": [
+     1,
+     6
+    ],
+    "reaches_incomplete": 0
+   },
+   "12": {
+    "start": "2026-12-05 00:00Z",
+    "end": "2026-12-05 12:00Z",
+    "hours_with_data": 12,
+    "missing_hours": [],
+    "products": {
+     "ECMWF_OBS": 12
+    },
+    "runs": [
+     "2026-12-05 00:00Z",
+     "2026-12-05 06:00Z"
+    ],
+    "leads": [
+     1,
+     6
+    ],
+    "reaches_incomplete": 0
+   },
+   "24": {
+    "start": "2026-12-04 12:00Z",
+    "end": "2026-12-05 12:00Z",
+    "hours_with_data": 24,
+    "missing_hours": [],
+    "products": {
+     "ECMWF_OBS": 24
+    },
+    "runs": [
+     "2026-12-04 12:00Z",
+     "2026-12-04 18:00Z",
+     "2026-12-05 00:00Z",
+     "2026-12-05 06:00Z"
+    ],
+    "leads": [
+     1,
+     6
+    ],
+    "reaches_incomplete": 0
+   }
+  },
+  "window_end": "2026-12-05 12:00Z",
+  "hours_behind_now": 0
+ },
+ "forecast": {
+  "products": [
+   "ECMWF_FC"
+  ],
+  "sources": [
+   "openmeteo-s3"
+  ],
+  "runs": [
+   "2026-12-05 06:00Z"
+  ],
+  "family": "ecmwf",
+  "scaled": false,
+  "scale": "raw",
+  "windows": {
+   "1": {
+    "start": "2026-12-05 12:00Z",
+    "end": "2026-12-05 13:00Z",
+    "hours_with_data": 1,
+    "missing_hours": [],
+    "products": {
+     "ECMWF_FC": 1
+    },
+    "runs": [
+     "2026-12-05 06:00Z"
+    ],
+    "leads": [
+     7,
+     7
+    ],
+    "reaches_incomplete": 0
+   },
+   "3": {
+    "start": "2026-12-05 12:00Z",
+    "end": "2026-12-05 15:00Z",
+    "hours_with_data": 3,
+    "missing_hours": [],
+    "products": {
+     "ECMWF_FC": 3
+    },
+    "runs": [
+     "2026-12-05 06:00Z"
+    ],
+    "leads": [
+     7,
+     9
+    ],
+    "reaches_incomplete": 0
+   },
+   "6": {
+    "start": "2026-12-05 12:00Z",
+    "end": "2026-12-05 18:00Z",
+    "hours_with_data": 6,
+    "missing_hours": [],
+    "products": {
+     "ECMWF_FC": 6
+    },
+    "runs": [
+     "2026-12-05 06:00Z"
+    ],
+    "leads": [
+     7,
+     12
+    ],
+    "reaches_incomplete": 0
+   },
+   "12": {
+    "start": "2026-12-05 12:00Z",
+    "end": "2026-12-06 00:00Z",
+    "hours_with_data": 12,
+    "missing_hours": [],
+    "products": {
+     "ECMWF_FC": 12
+    },
+    "runs": [
+     "2026-12-05 06:00Z"
+    ],
+    "leads": [
+     7,
+     18
+    ],
+    "reaches_incomplete": 0
+   },
+   "24": {
+    "start": "2026-12-05 12:00Z",
+    "end": "2026-12-06 12:00Z",
+    "hours_with_data": 24,
+    "missing_hours": [],
+    "products": {
+     "ECMWF_FC": 24
+    },
+    "runs": [
+     "2026-12-05 06:00Z"
+    ],
+    "leads": [
+     7,
+     30
+    ],
+    "reaches_incomplete": 0
+   }
+  },
+  "start": "2026-12-05 12:00Z",
+  "run": "2026-12-05 06:00Z",
+  "run_age_hours": 6.1
+ },
+ "ecmwf": {
+  "reader": "openmeteo-s3",
+  "runs": [
+   {
+    "run": "2026-12-04 12:00Z",
+    "age_hours": 24.1,
+    "used_for": [
+     "observed"
+    ]
+   },
+   {
+    "run": "2026-12-04 18:00Z",
+    "age_hours": 18.1,
+    "used_for": [
+     "observed"
+    ]
+   },
+   {
+    "run": "2026-12-05 00:00Z",
+    "age_hours": 12.1,
+    "used_for": [
+     "observed"
+    ]
+   },
+   {
+    "run": "2026-12-05 06:00Z",
+    "age_hours": 6.1,
+    "used_for": [
+     "observed",
+     "forecast"
+    ]
+   }
+  ],
+  "newest_run": "2026-12-05 06:00Z",
+  "newest_run_age_hours": 6.1
+ },
+ "units": {
+  "mm": "upstream rain: mean depth over the reach's whole upstream catchment, mm (0.1 mm steps)",
+  "area_km2": "upstream pixel area the depths are averaged over, km2",
+  "m3": "mm / 1000 * area_km2 * 1e6",
+  "time": "UTC; an hour is named by its end; window x observed = (window_end - x h, window_end], forecast = (start, start + x h]",
+  "age_hours": "generated - run time, hours"
+ },
+ "products": {
+  "ECMWF_OBS": "ECMWF IFS short-lead hours used as an observed proxy",
+  "ECMWF_FC": "ECMWF IFS forecast hours (rain in the next x hours)"
+ },
+ "flags": {
+  "1": {
+   "name": "outlet",
+   "doc": "down < 0: the network ends here (the sea, an inland sink, or a tile_edge_outlet)"
+  },
+  "2": {
+   "name": "tile_edge_outlet",
+   "doc": "outlet at a tile edge that the national merge could not link to the next tile (outlet_kind 3): the river goes on, but its totals stop here"
+  },
+  "4": {
+   "name": "tile_edge_outlet_gt200km2",
+   "doc": "tile_edge_outlet with more than 200 km2 of catchment"
+  },
+  "8": {
+   "name": "drains_to_tile_edge",
+   "doc": "the reach drains to a tile_edge_outlet"
+  },
+  "16": {
+   "name": "area_short",
+   "doc": "the total misses part of the catchment: the merge marks the reach truncated (area enters a tile where no reach links in), or its upstream pixel area is >= 5 % and >= 1 km2 short of the table's area_km2"
+  }
+ },
+ "attribution": "Rain: ECMWF IFS open data, © ECMWF, CC BY 4.0 (www.ecmwf.int); modified: regridded and summed over the river catchments; hourly fields via Open-Meteo (open-meteo.com, CC BY 4.0).",
+ "licences": [
+  {
+   "name": "ECMWF IFS open data",
+   "licence": "CC BY 4.0",
+   "url": "https://www.ecmwf.int/en/forecasts/datasets/open-data"
+  },
+  {
+   "name": "Open-Meteo (hourly copy of the ECMWF IFS run)",
+   "licence": "CC BY 4.0",
+   "url": "https://open-meteo.com/"
+  }
+ ],
+ "regions": [
+  {
+   "id": "northland",
+   "title": "Northland",
+   "file": "northland.bin.gz",
+   "n": 29389,
+   "bytes": 56987,
+   "raw_bytes": 326975,
+   "sha256": "7d8d7e719206fcbe49026f85cb239b7ecd9f631686a74904acd21234dce09adc"
+  },
+  {
+   "id": "auckland",
+   "title": "Auckland",
+   "file": "auckland.bin.gz",
+   "n": 9089,
+   "bytes": 21269,
+   "raw_bytes": 85489,
+   "sha256": "9bd3fd04fc893effe26ee0f81506b21f0dba54a51fce2e4cdcf2394235ba5464"
+  },
+  {
+   "id": "waikato",
+   "title": "Waikato",
+   "file": "waikato.bin.gz",
+   "n": 65385,
+   "bytes": 236179,
+   "raw_bytes": 1507559,
+   "sha256": "411ea3555c2a0c56b2e88c90ba11750301cf1a1589ee6106f97d704363b7a150"
+  },
+  {
+   "id": "bay-of-plenty",
+   "title": "Bay of Plenty",
+   "file": "bay-of-plenty.bin.gz",
+   "n": 32434,
+   "bytes": 82067,
+   "raw_bytes": 684826,
+   "sha256": "bdbbad71aa809cd3b4d1987a17e204485f387c1db0d18867696054363ce80c4f"
+  },
+  {
+   "id": "gisborne",
+   "title": "Gisborne",
+   "file": "gisborne.bin.gz",
+   "n": 20876,
+   "bytes": 44649,
+   "raw_bytes": 233332,
+   "sha256": "13b70105cb80716c886129e0bc94daf55ad5c5bb9392b71b181cef97a155ba2f"
+  },
+  {
+   "id": "hawkes-bay",
+   "title": "Hawke's Bay",
+   "file": "hawkes-bay.bin.gz",
+   "n": 38872,
+   "bytes": 110138,
+   "raw_bytes": 897760,
+   "sha256": "130021ca1852384d38153056bc4797d4fb94669b74bcd9a1137ff1403204ae5f"
+  },
+  {
+   "id": "taranaki",
+   "title": "Taranaki",
+   "file": "taranaki.bin.gz",
+   "n": 22144,
+   "bytes": 122441,
+   "raw_bytes": 513016,
+   "sha256": "0c167b06f083dffa4a1bbb252b9da67b17a34c8d1d077cb2b5e6c63d1acdcbb8"
+  },
+  {
+   "id": "wanganui",
+   "title": "Wanganui",
+   "file": "wanganui.bin.gz",
+   "n": 38136,
+   "bytes": 185808,
+   "raw_bytes": 880832,
+   "sha256": "fe8a6a1b69afa6cd538630e7682a1483f6279f3b2798f2e0b2ee031ce0a39b97"
+  },
+  {
+   "id": "manawatu",
+   "title": "Manawatu",
+   "file": "manawatu.bin.gz",
+   "n": 22334,
+   "bytes": 104375,
+   "raw_bytes": 517386,
+   "sha256": "bef741703d8746da66e75e0fda20fd16c81bf095e2498f291fd43fce6907795c"
+  },
+  {
+   "id": "wellington",
+   "title": "Wellington",
+   "file": "wellington.bin.gz",
+   "n": 21499,
+   "bytes": 99170,
+   "raw_bytes": 498181,
+   "sha256": "71ae8b94905b64f061fe1ef7004bec5493200cc35f88114f25dfe3304b13a91a"
+  },
+  {
+   "id": "tasman",
+   "title": "Tasman",
+   "file": "tasman.bin.gz",
+   "n": 22621,
+   "bytes": 97683,
+   "raw_bytes": 523979,
+   "sha256": "c563c2c795dc3f92fe53836470a4648ed382047f3db33ff9be3d69eebb7dc8be"
+  },
+  {
+   "id": "marlborough",
+   "title": "Marlborough",
+   "file": "marlborough.bin.gz",
+   "n": 22512,
+   "bytes": 72589,
+   "raw_bytes": 521480,
+   "sha256": "b52c37ffbeed2c5b499e84eb2f060d6c5cfdd6e3394ffc59a552f05a688a894e"
+  },
+  {
+   "id": "west-coast",
+   "title": "West Coast",
+   "file": "west-coast.bin.gz",
+   "n": 54845,
+   "bytes": 306621,
+   "raw_bytes": 1265147,
+   "sha256": "563ee7fe5a9d4e44be0043dc6e8ff82709c3cd03d8ffe4bcfe0f2c09c272a757"
+  },
+  {
+   "id": "canterbury",
+   "title": "Canterbury",
+   "file": "canterbury.bin.gz",
+   "n": 125542,
+   "bytes": 407039,
+   "raw_bytes": 2891178,
+   "sha256": "b22b66b03f9b5b33a6f3332bd89b940c491f10fa36ca825d3425c9ef697796f0"
+  },
+  {
+   "id": "otago",
+   "title": "Otago",
+   "file": "otago.bin.gz",
+   "n": 71412,
+   "bytes": 286249,
+   "raw_bytes": 1646180,
+   "sha256": "7852f7147769013bb78d4e48f371ee13ddc3247b05549b90cc9ec29b57435201"
+  },
+  {
+   "id": "southland",
+   "title": "Southland",
+   "file": "southland.bin.gz",
+   "n": 70345,
+   "bytes": 402676,
+   "raw_bytes": 1621647,
+   "sha256": "928b291eaf3f4e5073a3ac6d8a8e2ef47512603366ee68c9b1c75d26a7e89ee1"
+  }
+ ],
+ "omitted": {},
+ "totals": {
+  "created": "2026-12-05T12:08:47+00:00",
+  "rows": 1237584,
+  "rows_digest": "175bdf581cd9b566",
+  "scaled": false,
+  "values": "scaled"
+ },
+ "scaling": {
+  "publish": false,
+  "apply": true,
+  "scaled": false,
+  "withheld": false,
+  "note": "no gauge scale factor applied (factor version 0 everywhere)"
+ },
+ "overlay": {
+  "format": "river-finder rain overlay v1",
+  "family": "ecmwf",
+  "crs": "EPSG:4326",
+  "grid": {
+   "name": "ecmwf",
+   "lon0": 165.8,
+   "lat0": -33.8,
+   "dlon": 0.1,
+   "dlat": -0.1,
+   "nx": 133,
+   "ny": 141
+  },
+  "bounds": [
+   165.75,
+   -47.85,
+   179.05,
+   -33.75
+  ],
+  "corners": [
+   [
+    165.75,
+    -33.75
+   ],
+   [
+    179.05,
+    -33.75
+   ],
+   [
+    179.05,
+    -47.85
+   ],
+   [
+    165.75,
+    -47.85
+   ]
+  ],
+  "width": 133,
+  "height": 141,
+  "rows": "north to south, one 0.1 degree row each (uniform in latitude, not in Web Mercator: place each row by its latitude)",
+  "breaks_mm": [
+   0.2,
+   0.5,
+   2.0,
+   5.0,
+   10.0,
+   25.0,
+   50.0,
+   100.0
+  ],
+  "palette": [
+   "#c9efd9",
+   "#8ddabf",
+   "#4ec3bd",
+   "#00a4bd",
+   "#067fbb",
+   "#1a5ea7",
+   "#1f4184",
+   "#16255c"
+  ],
+  "classes": "pixel value (palette index) 0: under breaks_mm[0], or no value in any hour of the window (transparent); k = 1..8: breaks_mm[k-1] <= mm < breaks_mm[k] (8: 100 mm and more)",
+  "values": "raw",
+  "scaled": false,
+  "rounding_mm": 0.01,
+  "note": "ECMWF IFS model rain on its 0.1 degree grid (about 8 x 11 km cells), not radar and not rain gauges. The past hours are the first hours of recent IFS runs (the model's short-range forecast), standing in for observed rain; the next hours are one run's forecast. Raw model values: no gauge scaling.",
+  "bytes": 14391,
+  "images": {
+   "obs": {
+    "1": {
+     "file": "rainmap_obs_1h.png",
+     "start": "2026-12-05 11:00Z",
+     "end": "2026-12-05 12:00Z",
+     "hours": 1,
+     "hours_with_data": 1,
+     "missing_hours": [],
+     "runs": [
+      "2026-12-05 06:00Z"
+     ],
+     "leads": [
+      6,
+      6
+     ],
+     "products": {
+      "ECMWF_OBS": 1
+     },
+     "max_mm": 8.4,
+     "wet_cells": 2711,
+     "cells": 18753,
+     "bytes": 999,
+     "sha256": "01a5232938102ba8a52cedab759926035e49d8d4da3f9777c3162042f6e5eccc"
+    },
+    "3": {
+     "file": "rainmap_obs_3h.png",
+     "start": "2026-12-05 09:00Z",
+     "end": "2026-12-05 12:00Z",
+     "hours": 3,
+     "hours_with_data": 3,
+     "missing_hours": [],
+     "runs": [
+      "2026-12-05 06:00Z"
+     ],
+     "leads": [
+      4,
+      6
+     ],
+     "products": {
+      "ECMWF_OBS": 3
+     },
+     "max_mm": 18.4,
+     "wet_cells": 4559,
+     "cells": 18753,
+     "bytes": 1305,
+     "sha256": "eda7888c3f7d97c34a1dd741648fb92436ea16a5c1350fd3c99f17e063187242"
+    },
+    "6": {
+     "file": "rainmap_obs_6h.png",
+     "start": "2026-12-05 06:00Z",
+     "end": "2026-12-05 12:00Z",
+     "hours": 6,
+     "hours_with_data": 6,
+     "missing_hours": [],
+     "runs": [
+      "2026-12-05 06:00Z"
+     ],
+     "leads": [
+      1,
+      6
+     ],
+     "products": {
+      "ECMWF_OBS": 6
+     },
+     "max_mm": 28.3,
+     "wet_cells": 5962,
+     "cells": 18753,
+     "bytes": 1484,
+     "sha256": "1ab8c57e8d4ae69d3b193e4567f1a24daa280e98c74e7e022cd040715ff7ee2c"
+    },
+    "12": {
+     "file": "rainmap_obs_12h.png",
+     "start": "2026-12-05 00:00Z",
+     "end": "2026-12-05 12:00Z",
+     "hours": 12,
+     "hours_with_data": 12,
+     "missing_hours": [],
+     "runs": [
+      "2026-12-05 00:00Z",
+      "2026-12-05 06:00Z"
+     ],
+     "leads": [
+      1,
+      6
+     ],
+     "products": {
+      "ECMWF_OBS": 12
+     },
+     "max_mm": 34.0,
+     "wet_cells": 6937,
+     "cells": 18753,
+     "bytes": 1683,
+     "sha256": "da046ff9c7706cb77d227c4c138761a961aab1b9184c0c20836a4ffbbe521bb0"
+    },
+    "24": {
+     "file": "rainmap_obs_24h.png",
+     "start": "2026-12-04 12:00Z",
+     "end": "2026-12-05 12:00Z",
+     "hours": 24,
+     "hours_with_data": 24,
+     "missing_hours": [],
+     "runs": [
+      "2026-12-04 12:00Z",
+      "2026-12-04 18:00Z",
+      "2026-12-05 00:00Z",
+      "2026-12-05 06:00Z"
+     ],
+     "leads": [
+      1,
+      6
+     ],
+     "products": {
+      "ECMWF_OBS": 24
+     },
+     "max_mm": 97.5,
+     "wet_cells": 9166,
+     "cells": 18753,
+     "bytes": 2066,
+     "sha256": "1bf24862fe3e30edad6407aa7bb853d07cc6dfde81e588daf113f7ad469ec160"
+    }
+   },
+   "fc": {
+    "1": {
+     "file": "rainmap_fc_1h.png",
+     "start": "2026-12-05 12:00Z",
+     "end": "2026-12-05 13:00Z",
+     "hours": 1,
+     "hours_with_data": 1,
+     "missing_hours": [],
+     "runs": [
+      "2026-12-05 06:00Z"
+     ],
+     "leads": [
+      7,
+      7
+     ],
+     "products": {
+      "ECMWF_FC": 1
+     },
+     "max_mm": 8.4,
+     "wet_cells": 2575,
+     "cells": 18753,
+     "bytes": 992,
+     "sha256": "16a475bca459b8e25d1de07cc21c5165d4b248589aff85faaf887dd200f8ebda"
+    },
+    "3": {
+     "file": "rainmap_fc_3h.png",
+     "start": "2026-12-05 12:00Z",
+     "end": "2026-12-05 15:00Z",
+     "hours": 3,
+     "hours_with_data": 3,
+     "missing_hours": [],
+     "runs": [
+      "2026-12-05 06:00Z"
+     ],
+     "leads": [
+      7,
+      9
+     ],
+     "products": {
+      "ECMWF_FC": 3
+     },
+     "max_mm": 16.8,
+     "wet_cells": 4245,
+     "cells": 18753,
+     "bytes": 1206,
+     "sha256": "ee03852126b5501c3fcdc5318446123864e898955d39db4de922ec609289c155"
+    },
+    "6": {
+     "file": "rainmap_fc_6h.png",
+     "start": "2026-12-05 12:00Z",
+     "end": "2026-12-05 18:00Z",
+     "hours": 6,
+     "hours_with_data": 6,
+     "missing_hours": [],
+     "runs": [
+      "2026-12-05 06:00Z"
+     ],
+     "leads": [
+      7,
+      12
+     ],
+     "products": {
+      "ECMWF_FC": 6
+     },
+     "max_mm": 20.8,
+     "wet_cells": 5385,
+     "cells": 18753,
+     "bytes": 1385,
+     "sha256": "26b4df4d011a17c60c2bd2631b32afb87a685dd081347c10d2caa38f96440aac"
+    },
+    "12": {
+     "file": "rainmap_fc_12h.png",
+     "start": "2026-12-05 12:00Z",
+     "end": "2026-12-06 00:00Z",
+     "hours": 12,
+     "hours_with_data": 12,
+     "missing_hours": [],
+     "runs": [
+      "2026-12-05 06:00Z"
+     ],
+     "leads": [
+      7,
+      18
+     ],
+     "products": {
+      "ECMWF_FC": 12
+     },
+     "max_mm": 41.6,
+     "wet_cells": 6642,
+     "cells": 18753,
+     "bytes": 1523,
+     "sha256": "b4485f1593c019207967d7853728b14d11e8dc8264873308811e7b1e524d3574"
+    },
+    "24": {
+     "file": "rainmap_fc_24h.png",
+     "start": "2026-12-05 12:00Z",
+     "end": "2026-12-06 12:00Z",
+     "hours": 24,
+     "hours_with_data": 24,
+     "missing_hours": [],
+     "runs": [
+      "2026-12-05 06:00Z"
+     ],
+     "leads": [
+      7,
+      30
+     ],
+     "products": {
+      "ECMWF_FC": 24
+     },
+     "max_mm": 53.8,
+     "wet_cells": 8537,
+     "cells": 18753,
+     "bytes": 1748,
+     "sha256": "6c09bb26b20df15fe8b98155a6efa49fc25315f9b1d91e2a538400e71c16ca87"
+    }
+   }
+  }
+ },
+ "inputs": {
+  "created": "2026-11-30T23:22:19Z",
+  "code": "275540555f7cc44b9701121927acbbc6ce55d285",
+  "national_build": {
+   "segments_table": {
+    "file": "segments_table.pkl",
+    "mtime": "2026-11-30T22:16:18Z",
+    "bytes": 680180705
+   },
+   "weights": {
+    "ecmwf": {
+     "built": "2026-11-30T23:22:06Z",
+     "rows_digest": "175bdf581cd9b566",
+     "grid": {
+      "name": "ecmwf",
+      "lon0": 165.8,
+      "lat0": -33.8,
+      "dlon": 0.1,
+      "dlat": -0.1,
+      "nx": 133,
+      "ny": 141
+     }
+    }
+   },
+   "network_built": "2026-11-30T23:22:16+00:00",
+   "viewer_index": {
+    "file": "regions_index.json",
+    "mtime": "2026-11-30T22:37:54Z"
+   },
+   "scaling_zones": {
+    "file": "scaling_zones.npz",
+    "built": "2026-11-30T23:22:15Z",
+    "zones": [
+     "Auckland",
+     "Bay of Plenty",
+     "Canterbury divide",
+     "Canterbury east",
+     "Gisborne",
+     "Hawke's Bay",
+     "Manawatu",
+     "Marlborough",
+     "Northland",
+     "Otago",
+     "Southland",
+     "Taranaki",
+     "Tasman",
+     "Waikato",
+     "Wanganui",
+     "Wellington",
+     "West Coast"
+    ],
+    "splits": [
+     {
+      "region": "Canterbury",
+      "divide_km": 15.0,
+      "near": "Canterbury divide",
+      "far": "Canterbury east"
+     }
+    ],
+    "divide": {
+     "west": [
+      "West Coast",
+      "Tasman"
+     ],
+     "east": [
+      "Canterbury",
+      "Otago"
+     ]
+    }
+   }
+  },
+  "rows_digest": "175bdf581cd9b566"
+ },
+ "job": {
+  "run": "https://github.com/Sean-McConnachie/river-finder/actions/runs/47517957947",
+  "commit": "a5d5735211a797dde1f79b59386fc7269c075d8d",
+  "event": "workflow_dispatch"
+ },
+ "summary": "Rain 2026-12-05 12:00Z; observed to 2026-12-05 12:00Z from ECMWF runs 2026-12-04 12:00Z, 2026-12-04 18:00Z, 2026-12-05 00:00Z, 2026-12-05 06:00Z; forecast from run 2026-12-05 06:00Z (6.1 h old) [openmeteo-s3]"
+}
