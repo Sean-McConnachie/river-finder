@@ -1,0 +1,50 @@
+{
+ "built": "2026-12-08T08:01:57Z",
+ "build": {
+  "tiles": 378,
+  "pixels_assigned": 2623778062,
+  "pixels_unknown_gid": 0,
+  "land_pixels": 2690101519,
+  "land_unassigned": 118906582,
+  "strip_rows": 512,
+  "lattice_step_px": 64,
+  "gids_mapped": 0,
+  "build_seconds": 101.1,
+  "pixel_area_m2": 100.0
+ },
+ "interp_max_error_m": 0.00876138781714937,
+ "interp_checked_pixels": 1548288,
+ "interp_cell_mismatches": 1,
+ "pixels_outside_grid": 0,
+ "lattice_blocks": 1360800,
+ "lattice_blocks_split_by_cell_edge": 181453,
+ "fallback_rows_without_cell": 0,
+ "checks": {
+  "rows": 1238996,
+  "nnz": 1408634,
+  "grid_cells": 18753,
+  "rows_empty": 0,
+  "weight_sum_max_abs_dev": 2.220446049250313e-16,
+  "cells_per_catchment_mean": 1.137,
+  "cells_per_catchment_max": 4,
+  "catchments_in_one_cell": 1079470,
+  "missing_no_pixels": 12744,
+  "tiny_lt_0.001_km2": 2636,
+  "small_lt_0.01_km2": 37200,
+  "pixel_area_km2_total": 262377.8,
+  "table_local_km2_total": 262377.8,
+  "table_outlet_area_km2_total": 262377.8,
+  "table_local_negative": 3,
+  "area_ratio_rows_compared": 1188811,
+  "area_ratio_q05_q25_q50_q75_q95": [
+   0.9884,
+   0.9975,
+   1.0,
+   1.0025,
+   1.0116
+  ],
+  "area_ratio_within_10pct": 0.9988,
+  "area_ratio_within_25pct": 0.9998
+ },
+ "file_bytes": 20963003
+}
